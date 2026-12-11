@@ -16,6 +16,9 @@ import { rutasAuditoria } from './modules/auditoria/rutas';
 import { rutasArchivos } from './modules/archivos/rutas';
 import { rutasProduccion } from './modules/produccion/rutas';
 import { rutasMantenimiento } from './modules/mantenimiento/rutas';
+import { rutasSupervision } from './modules/supervision/rutas';
+import { rutasPreventivo } from './modules/preventivo/rutas';
+import { procesarPreventivo } from './modules/preventivo/servicio';
 import { rutasNotificaciones } from './modules/notificaciones/rutas';
 import { procesarAlertas } from './modules/notificaciones/servicio';
 import websocket from '@fastify/websocket';
@@ -77,6 +80,8 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasArchivos, { prefix: '/api' });
   await app.register(rutasProduccion, { prefix: '/api' });
   await app.register(rutasMantenimiento, { prefix: '/api' });
+  await app.register(rutasSupervision, { prefix: '/api' });
+  await app.register(rutasPreventivo, { prefix: '/api' });
   await app.register(rutasNotificaciones, { prefix: '/api' });
 
   // Tiempo real (6.2): WebSocket autenticado por la cookie de sesión; los avisos llegan por LISTEN/NOTIFY.
@@ -100,8 +105,15 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
       ocupado = true;
       procesarAlertas(db, config).catch((e) => app.log.error({ err: e }, 'Error al procesar alertas')).finally(() => { ocupado = false; });
     };
+    // Preventivo (sección 13): generación de órdenes y avisos de próximas y atrasadas, cada minuto.
+    let ultimoPreventivo = 0;
+    const revisarPreventivo = () => {
+      if (Date.now() - ultimoPreventivo < 60_000) return;
+      ultimoPreventivo = Date.now();
+      procesarPreventivo(db).catch((e) => app.log.error({ err: e }, 'Error al procesar el preventivo'));
+    };
     let reloj: NodeJS.Timeout | null = null;
-    app.addHook('onReady', async () => { reloj = setInterval(revisar, config.alertasIntervaloSeg * 1000); });
+    app.addHook('onReady', async () => { reloj = setInterval(() => { revisar(); revisarPreventivo(); }, config.alertasIntervaloSeg * 1000); });
     tiempoReal.alAviso((a) => { if (a.t === 'notificacion' && a.id) setTimeout(revisar, 200); });
     app.addHook('onClose', async () => { if (reloj) clearInterval(reloj); });
   }

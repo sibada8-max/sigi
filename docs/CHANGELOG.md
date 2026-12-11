@@ -2,6 +2,35 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.4.0] Etapa 4: supervisión, asignación, mantenimiento preventivo e indicadores · 2026-12-11
+
+Informe completo en `docs/etapas/etapa-4.md`.
+
+### Agregado
+- **Supervisión** (menú "Supervisión", permiso `supervision.panel`): panel de planta con turno vigente, máquinas detenidas, fallas activas, solicitudes sin técnico, asignadas, en ejecución (con espera de técnico y estado LOTO), técnicos disponibles, ocupados o fuera de turno, detenciones activas y actividades programadas del día. Se actualiza en tiempo real.
+- **Asignación por supervisor** (`POST /solicitudes/:id/asignar`): el supervisor elige al técnico entre los candidatos con alcance sobre la máquina (disponible, ocupado o fuera de turno). Puede reasignar con motivo obligatorio mientras el responsable no haya llegado; la intervención anterior queda marcada como reemplazada, nunca se borra. El técnico recibe alerta que debe reconocer.
+- **Cambio de prioridad** con motivo (`POST /solicitudes/:id/prioridad`), registrado como evento con prioridad anterior y nueva.
+- **"Iniciar reparación (estoy en la máquina)"** para el técnico asignado por el supervisor.
+- **Mantenimiento preventivo** (menú "Preventivo y órdenes"): planes por calendario (diaria a anual) o por horómetro y ciclos, con procedimiento adjunto (PDF o Excel), responsable, especialidad y aviso anticipado. SIGI genera las órdenes de trabajo (`OT-AAAA-NNNNNN`), avisa cuando se acercan y cuando se atrasan, y genera la siguiente al ejecutar.
+- **Órdenes de trabajo**: agenda semanal con filtros (especialidad, turno, mías) y atrasadas; asignar responsable, reprogramar (una orden atrasada queda **incumplida** y se crea una nueva enlazada), registrar incumplimiento, anular, iniciar y "Trabajo finalizado" con clave o PIN, repuestos y lectura del contador.
+- **LOTO completo en preventivos** (decisión de Luis Sibada): toda orden que interviene el equipo exige el flujo LOTO con **firma de prevención**; no existe autoverificación para órdenes (restricción en la base de datos). La bandeja de prevención y las alertas incluyen las órdenes.
+- **Programas de mantención (carta Gantt)**: el supervisor registra la detención programada con su fecha, el PDF de la carta Gantt y lo que se solicita a producción, y agrega cada trabajo con equipo, ejecutores, horario y LOTO.
+- **Horómetros y ciclos**: lecturas manuales que nunca pueden disminuir; al alcanzar el intervalo se genera la orden.
+- **Indicadores** por rango de fechas, nave, especialidad y técnico: solicitudes, tiempos de respuesta y reparación, por técnico, por máquina y por especialidad, y cumplimiento preventivo general y por técnico.
+- El panel del técnico muestra sus **tareas programadas reales** de los próximos 7 días.
+- Los archivos aceptan PDF y Excel además de imágenes (procedimientos y cartas Gantt).
+- Migración `007_supervision.sql`.
+
+### Cambiado
+- **El administrador ya no acepta ni atiende solicitudes** (decisión de Luis Sibada): se quitó `solicitud.atender` al perfil Administrador. Sigue pudiendo crear técnicos.
+- El panel de producción indica "Mantenimiento terminó y entregó la máquina. Producción debe confirmar la puesta en marcha" cuando falta ese paso, en vez de "espera de mantenimiento".
+
+### Corregido
+- El bloqueo de exclusión del trabajador de alertas podía tomarse y liberarse en conexiones distintas del pool; ahora usa una sola conexión.
+
+### Pruebas
+- 8 pruebas de API nuevas (85 en total). Recorrido `e2e/recorrido-etapa4.mjs` (8 pasos) y `recorrido-tomar-solicitud.mjs` actualizado (ahora asigna un supervisor).
+
 ## [0.3.5] Aceptar e iniciar, "Trabajo finalizado" con clave y tomar una solicitud · 2026-12-11
 
 Pedido de Luis Sibada: un botón para que el técnico acepte el llamado e inicie su tiempo de reparación, que luego cambie a "Trabajo finalizado" y pida la clave de acceso para confirmar.

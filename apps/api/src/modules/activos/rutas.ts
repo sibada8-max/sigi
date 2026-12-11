@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { exigirPermiso, exigirSesionActiva } from '../../core/acceso';
 import { noEncontrado } from '../../core/errores';
-import { consultaMaquinas } from './consultas';
+import { columnasEstadoMaquina, consultaMaquinas } from './consultas';
 
 const idParam = z.object({ id: z.string().uuid('Identificador inválido') });
 
@@ -21,15 +21,7 @@ export const rutasActivos: FastifyPluginAsync = async (app) => {
       consulta = consulta.where((eb) => eb.or([eb('m.nombre', 'ilike', patron), eb('m.codigo', 'ilike', patron)]));
     }
     // Estado operativo para las tarjetas: detención abierta y fallas con solicitud abierta (se ve en rojo en el inicio).
-    return consulta.select([
-      sql<string | null>`(SELECT d.categoria FROM detencion d WHERE d.maquina_id = m.id AND d.fin IS NULL)`.as('detencion_categoria'),
-      sql<Date | null>`(SELECT d.inicio FROM detencion d WHERE d.maquina_id = m.id AND d.fin IS NULL)`.as('detenida_desde'),
-      sql<number>`(SELECT count(*)::int FROM solicitud_mantenimiento s WHERE s.maquina_id = m.id AND s.cerrada_en IS NULL)`.as('solicitudes_abiertas'),
-      sql<string | null>`(SELECT e.nombre FROM solicitud_mantenimiento s JOIN estado_solicitud e ON e.codigo = s.estado WHERE s.maquina_id = m.id AND s.cerrada_en IS NULL
-        ORDER BY CASE s.prioridad WHEN 'CRITICA' THEN 1 WHEN 'ALTA' THEN 2 WHEN 'MEDIA' THEN 3 ELSE 4 END, s.creada_en LIMIT 1)`.as('solicitud_estado'),
-      sql<boolean>`EXISTS (SELECT 1 FROM solicitud_mantenimiento s JOIN falla f ON f.id = s.falla_id WHERE s.maquina_id = m.id AND s.cerrada_en IS NULL
-        AND f.estado_maquina = 'OPERANDO_RESTRINGIDA')`.as('restringida'),
-    ]).orderBy('pl.nombre').orderBy('nv.nombre').orderBy('ar.nombre').orderBy('m.nombre').execute();
+    return consulta.select(columnasEstadoMaquina()).orderBy('pl.nombre').orderBy('nv.nombre').orderBy('ar.nombre').orderBy('m.nombre').execute();
   });
 
   /** Ficha digital de la máquina (sección 12). En la etapa 1 incluye identificación, ubicación,

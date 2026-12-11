@@ -70,7 +70,7 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
     const [intervenciones, acciones, loto, repuestos, tiempos, fotos] = await Promise.all([
       db.selectFrom('intervencion as i').innerJoin('usuario as t', 't.id', 'i.tecnico_id').leftJoin('especialidad as es', 'es.id', 't.especialidad_id')
         .select(['i.id', 'i.tecnico_id', 'i.rol', 'i.aceptada_en', 'i.llegada_en', 'i.finalizada_en', 'i.diagnostico', 'i.causa', 'i.trabajo_realizado',
-          'i.observaciones', 'i.estado_final', 'i.reemplazada_en', 'i.motivo_reemplazo', 't.nombres', 't.apellidos', 'es.nombre as especialidad'])
+          'i.observaciones', 'i.estado_final', 'i.reemplazada_en', 'i.motivo_reemplazo', 'i.asignada_por', 't.nombres', 't.apellidos', 'es.nombre as especialidad'])
         .where('i.solicitud_id', '=', id).orderBy('i.aceptada_en').execute(),
       db.selectFrom('solicitud_accion as a').innerJoin('usuario as us', 'us.id', 'a.usuario_id').leftJoin('especialidad as es', 'es.id', 'a.especialidad_id')
         .select(['a.id', 'a.tipo', 'a.motivo', 'a.ocurrido_en', 'a.usuario_id', 'us.nombres', 'us.apellidos', 'es.nombre as especialidad'])
@@ -142,8 +142,16 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
         .select(['p.id', 'p.codigo', 'p.solicitud_id', 'm.nombre as maquina', 'p.iniciado_en', 'p.terminado_en', 'p.firmado_en', 'p.rechazado_en', 'p.motivo_rechazo'])
         .where('p.retiro_declarado_en', 'is', null).execute(),
     ]);
-    return { hora_servidor: new Date().toISOString(), pendientes, mias, apoyo, historial, loto,
-      programadas: { disponible_en_etapa: 4, mensaje: 'Tareas programadas y mantenimientos preventivos se habilitan en la etapa 4.' } };
+    // Tareas programadas (etapa 4): órdenes abiertas asignadas a mí, o sin responsable de mi especialidad, hasta 7 días adelante.
+    const programadas = await db.selectFrom('orden_trabajo as o').innerJoin('maquina as m', 'm.id', 'o.maquina_id')
+      .select(['o.id', 'o.codigo', 'o.titulo', 'o.estado', 'o.fecha_programada', 'o.requiere_loto', 'o.responsable_id', 'm.nombre as maquina',
+        sql<number>`(o.fecha_programada - sigi_hoy_maquina(o.maquina_id))`.as('dias')])
+      .where('o.maquina_id', 'in', visibles).where('o.estado', 'in', ['PROGRAMADA', 'ESPERA_BLOQUEO', 'EN_EJECUCION'])
+      .where(sql<boolean>`o.fecha_programada <= sigi_hoy_maquina(o.maquina_id) + 7`)
+      .where((eb) => eb.or([eb('o.responsable_id', '=', u.id), eb('o.iniciada_por', '=', u.id),
+        eb.and([eb('o.responsable_id', 'is', null), eb.or([eb('o.especialidad_id', 'is', null), eb('o.especialidad_id', '=', yo.especialidad_id)])])]))
+      .orderBy('o.fecha_programada').limit(50).execute();
+    return { hora_servidor: new Date().toISOString(), pendientes, mias, apoyo, historial, loto, programadas };
   });
 
   /** Catálogo de repuestos para registrar consumos. */

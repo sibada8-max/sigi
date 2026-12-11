@@ -20,7 +20,7 @@ export const rutasNotificaciones: FastifyPluginAsync = async (app) => {
     const f = z.object({ solo_pendientes: z.coerce.boolean().default(false) }).parse(req.query);
     let q = db.selectFrom('notificacion_destinatario as nd').innerJoin('notificacion as n', 'n.id', 'nd.notificacion_id')
       .leftJoin('politica_alerta as p', 'p.prioridad', 'n.prioridad')
-      .select(['n.id', 'n.tipo', 'n.titulo', 'n.cuerpo', 'n.prioridad', 'n.solicitud_id', 'n.maquina_id', 'n.creada_en', 'n.requiere_reconocimiento',
+      .select(['n.id', 'n.tipo', 'n.titulo', 'n.cuerpo', 'n.prioridad', 'n.solicitud_id', 'n.orden_id', 'n.maquina_id', 'n.creada_en', 'n.requiere_reconocimiento',
         'nd.motivo', 'nd.vista_en', 'nd.reconocida_en', 'nd.repeticiones', 'nd.push_enviado_en', 'p.repetir_seg', sql<boolean>`${VIGENTE}`.as('alerta_activa')])
       .where('nd.usuario_id', '=', u.id);
     if (f.solo_pendientes) q = q.where(VIGENTE);

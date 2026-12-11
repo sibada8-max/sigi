@@ -236,9 +236,11 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
   app.get('/loto/pendientes', { preHandler: prevencion }, async (req) => {
     const u = req.usuario!;
     const visibles = consultaMaquinas(db, u, true).clearSelect().select('m.id');
-    return db.selectFrom('permiso_loto as p').innerJoin('solicitud_mantenimiento as s', 's.id', 'p.solicitud_id').innerJoin('maquina as m', 'm.id', 'p.maquina_id')
+    return db.selectFrom('permiso_loto as p').leftJoin('solicitud_mantenimiento as s', 's.id', 'p.solicitud_id').leftJoin('orden_trabajo as o', 'o.id', 'p.orden_id')
+      .innerJoin('maquina as m', 'm.id', 'p.maquina_id')
       .innerJoin('usuario as t', 't.id', 'p.iniciado_por').leftJoin('usuario as c', 'c.id', 'p.en_camino_por')
-      .select(['p.id', 'p.codigo', 'p.solicitud_id', 's.codigo as solicitud_codigo', 's.prioridad', 'm.nombre as maquina', 'm.ubicacion', 'p.iniciado_en', 'p.terminado_en',
+      .select(['p.id', 'p.codigo', 'p.solicitud_id', 'p.orden_id', 's.codigo as solicitud_codigo', 'o.codigo as orden_codigo', 'o.titulo as orden_titulo',
+        sql<string>`coalesce(s.prioridad, 'MEDIA')`.as('prioridad'), 'm.nombre as maquina', 'm.ubicacion', 'p.iniciado_en', 'p.terminado_en',
         'p.candados', 'p.en_camino_en', 'p.firmado_en', 'p.rechazado_en', 'p.motivo_rechazo',
         sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino')])
       .where('p.maquina_id', 'in', visibles).where('p.retiro_declarado_en', 'is', null)

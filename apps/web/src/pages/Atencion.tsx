@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ESTADOS_FINALES, NOMBRES_ESTADO_FINAL } from '@sigi/shared';
+import { ESTADOS_FINALES, NOMBRES_ESTADO_FINAL, NOMBRES_PRIORIDAD } from '@sigi/shared';
 import { api, ErrorApi, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import type { Catalogo } from '../lib/tipos';
@@ -10,7 +10,7 @@ import { CampoCredencial, type Credencial } from '../components/Credencial';
 export interface Intervencion {
   id: string; tecnico_id: string; rol: 'PRINCIPAL' | 'APOYO'; aceptada_en: string; llegada_en: string | null; finalizada_en: string | null;
   diagnostico: string | null; causa: string | null; trabajo_realizado: string | null; observaciones: string | null; estado_final: string | null;
-  nombres: string; apellidos: string; especialidad: string | null; reemplazada_en: string | null; motivo_reemplazo: string | null;
+  nombres: string; apellidos: string; especialidad: string | null; reemplazada_en: string | null; motivo_reemplazo: string | null; asignada_por?: string | null;
 }
 export interface PermisoLoto {
   id: string; codigo: string; iniciado_en: string; terminado_en: string | null; candados: string | null; llaves_en_caja: boolean;
@@ -23,7 +23,7 @@ export interface Accion { id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; 
 
 /** Datos de la solicitud que necesita el panel de acciones. */
 export interface DatosAtencion {
-  id: string; codigo: string; estado: string; maquina_id: string; cerrada_en: string | null;
+  id: string; codigo: string; estado: string; prioridad?: keyof typeof NOMBRES_PRIORIDAD; maquina_id: string; cerrada_en: string | null;
   maquina: { nombre: string; codigo: string; area: string; ubicacion: string | null };
   intervenciones: Intervencion[]; acciones: Accion[]; loto: PermisoLoto[];
   mi_intervencion: Intervencion | null; rechazada_por_mi: boolean; responsable_sin_llegar?: boolean;
@@ -33,7 +33,7 @@ const ANTES_DE_ASIGNAR = ['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'SOLICITUD_RE
 const PUEDE_INICIAR_LOTO = ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'];
 
 type Dialogo = null | 'autoverificar' | 'rechazar' | 'derivar' | 'apoyo' | 'llegada' | 'espera-rep' | 'espera-aut' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar'
-  | 'loto-rechazar' | 'finalizar' | 'entregar' | 'puesta' | 'tomar';
+  | 'loto-rechazar' | 'finalizar' | 'entregar' | 'puesta' | 'tomar' | 'asignar' | 'prioridad';
 
 /**
  * Acciones disponibles sobre una solicitud según su estado, el papel del usuario en ella y sus permisos.
@@ -77,8 +77,11 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
     }
   }
   if (mia && !mia.finalizada_en) {
-    if (principal && s.estado === 'TECNICO_ASIGNADO') b('cam', 'Voy en camino', () => simple.mutate({ ruta: 'en-camino', ok: 'Registrado: en camino.' }));
-    if (!mia.llegada_en) b('lleg', 'Registrar llegada', () => setDialogo('llegada'), 'btn exito');
+    if (principal && !mia.llegada_en && ['TECNICO_ASIGNADO', 'TECNICO_EN_CAMINO'].includes(s.estado)) {
+      b('inic', 'Iniciar reparación (estoy en la máquina)', () => simple.mutate({ ruta: 'iniciar', ok: 'Su tiempo de reparación comenzó. Al terminar presione "Trabajo finalizado".' }), 'btn exito grande');
+    }
+    if (principal && s.estado === 'TECNICO_ASIGNADO') b('cam', 'Voy en camino', () => simple.mutate({ ruta: 'en-camino', ok: 'Registrado: en camino.' }), 'btn secundario');
+    if (!mia.llegada_en) b('lleg', principal ? 'Registrar llegada con clave' : 'Registrar llegada', () => setDialogo('llegada'), principal ? 'btn secundario' : 'btn exito');
     if (mia.llegada_en && principal) {
       if (['TECNICO_EN_LUGAR', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'].includes(s.estado)) b('diag', 'Diagnóstico', () => simple.mutate({ ruta: 'estado', cuerpo: { estado: 'DIAGNOSTICO' }, ok: 'Estado: diagnóstico.' }));
       if (loto?.firmado_en && ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'].includes(s.estado)) {
@@ -105,6 +108,13 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       b('pcorr', 'Pedir corrección de bloqueos', () => setDialogo('loto-rechazar'), 'btn secundario');
     }
   }
+  if (puede('solicitud.asignar')) {
+    const responsable = s.intervenciones.find((i) => i.rol === 'PRINCIPAL' && !i.reemplazada_en);
+    if (ANTES_DE_ASIGNAR.includes(s.estado) || (responsable && !responsable.llegada_en && ['TECNICO_ASIGNADO', 'TECNICO_EN_CAMINO'].includes(s.estado) && responsable.tecnico_id !== yo?.id)) {
+      b('asig', responsable ? 'Reasignar técnico (supervisión)' : 'Asignar técnico (supervisión)', () => setDialogo('asignar'), 'btn secundario');
+    }
+    b('prio', 'Cambiar prioridad', () => setDialogo('prioridad'), 'btn secundario');
+  }
   if (s.estado === 'PENDIENTE_PUESTA_EN_MARCHA' && puede('puesta_marcha.confirmar')) b('pm', 'Confirmar puesta en marcha', () => setDialogo('puesta'), 'btn exito');
 
   const nombreYo = yo ? `${yo.nombres} ${yo.apellidos}` : '';
@@ -126,7 +136,7 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       {mia && principal && mia.llegada_en && !mia.finalizada_en && <TiempoReparacion desde={mia.llegada_en} />}
       {s.responsable_sin_llegar && !mia && atiende && (() => {
         const r = s.intervenciones.find((i) => i.rol === 'PRINCIPAL' && !i.reemplazada_en);
-        return r ? <p style={{ fontSize: '0.9rem' }}>{r.nombres} {r.apellidos} aceptó esta solicitud el {fechaHora(r.aceptada_en)} pero aún no registra su llegada. Si usted la atenderá, puede tomarla indicando el motivo.</p> : null;
+        return r ? <p style={{ fontSize: '0.9rem' }}>{r.nombres} {r.apellidos} {r.asignada_por ? 'fue asignado por supervisión' : 'aceptó esta solicitud'} el {fechaHora(r.aceptada_en)} pero aún no registra su llegada. Si usted la atenderá, puede tomarla indicando el motivo.</p> : null;
       })()}
       {siguientePaso(s, atiende, puede) && <p style={{ margin: '0 0 8px' }}><b>Siguiente paso:</b> {siguientePaso(s, atiende, puede)}</p>}
       {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
@@ -144,6 +154,8 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       {dialogo === 'loto-terminar' && loto && <DialogoLotoTerminar id={s.id} loto={loto} alListo={() => hecho('Bloqueos terminados: prevención fue notificada para revisar y firmar.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-firmar' && loto && <DialogoLotoFirmar id={s.id} loto={loto} nombre={nombreYo} alListo={() => hecho('Permiso LOTO firmado: el trabajo puede comenzar y se notificó a los ejecutores.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta="loto/rechazar" id={s.id} ayuda="Los técnicos recibirán el motivo y deberán declarar de nuevo el término de los bloqueos." alListo={() => hecho('Corrección solicitada a los técnicos.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'asignar' && <DialogoAsignarTecnico id={s.id} reasignar={s.intervenciones.some((i) => i.rol === 'PRINCIPAL' && !i.reemplazada_en)} alListo={() => hecho('Técnico asignado: recibió la alerta.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'prioridad' && <DialogoPrioridad id={s.id} actual={s.prioridad ?? 'MEDIA'} alListo={() => hecho('Prioridad actualizada y notificada.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'tomar' && <DialogoMotivo titulo="Tomar la solicitud" ruta="tomar" extra={{ iniciar: true }} id={s.id}
         ayuda="El técnico que la aceptó queda registrado como reemplazado y recibe un aviso. Usted pasa a ser el responsable y su tiempo de reparación comienza ahora."
         alListo={() => hecho('Usted tomó la solicitud: su tiempo de reparación comenzó. Al terminar presione "Trabajo finalizado".')} alCerrar={() => setDialogo(null)} />}
@@ -174,7 +186,7 @@ function siguientePaso(s: DatosAtencion, atiende: boolean, puede: (...p: string[
     return s.responsable_sin_llegar ? 'si usted atenderá la máquina, tome la solicitud.' : null;
   }
   if (mia.finalizada_en) return null;
-  if (!mia.llegada_en) return 'cuando esté en la máquina, registre su llegada.';
+  if (!mia.llegada_en) return mia.rol === 'PRINCIPAL' ? 'cuando esté en la máquina, presione "Iniciar reparación".' : 'cuando esté en la máquina, registre su llegada.';
   if (mia.rol === 'APOYO') return 'al terminar su parte, presione "Finalizar mi parte".';
   if (s.estado === 'REPARACION_TERMINADA') return 'entregue la máquina a producción.';
   if (s.estado === 'ESPERA_BLOQUEO' && loto) return !loto.terminado_en ? 'termine de colocar los candados y declare los bloqueos.' : loto.autoverificacion_disponible ? 'autorice el trabajo (no hay prevencionista activo) o espere la firma.' : 'espere la firma de prevención.';
@@ -484,5 +496,57 @@ export function PasosLoto({ p }: { p: PermisoLoto }) {
         : paso(!!p.firmado_en, p.firmado_en ? <>Firmado por {p.firmado_por} · {fechaHora(p.firmado_en)}{p.observaciones_prevencion ? ` · ${p.observaciones_prevencion}` : ''}</> : 'Pendiente de firma de prevención')}
       {paso(!!p.retiro_declarado_en, p.retiro_declarado_en ? <>Retiro de candados declarado · {fechaHora(p.retiro_declarado_en)}</> : 'Retiro de candados pendiente (al finalizar)')}
     </div>
+  );
+}
+
+interface Candidato { id: string; nombres: string; apellidos: string; especialidad: string | null; turnos: string | null; en_turno: boolean; disponible: boolean; especialidad_requerida: boolean;
+  trabajo: { codigo: string; maquina: string }[] }
+
+/** Supervisión (etapa 4): asignar o reasignar el técnico responsable de una solicitud. */
+export function DialogoAsignarTecnico({ id, reasignar, alListo, alCerrar }: { id: string; reasignar: boolean; alListo: () => void; alCerrar: () => void }) {
+  const cand = useQuery({ queryKey: ['candidatos', id], queryFn: () => api.get<Candidato[]>(`/solicitudes/${id}/candidatos`) });
+  const [tec, setTec] = useState(''); const [motivo, setMotivo] = useState('');
+  const m = useMutation({ mutationFn: () => api.post(`/solicitudes/${id}/asignar`, { tecnico_id: tec, motivo: motivo || undefined }), onSuccess: alListo });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={reasignar ? 'Reasignar técnico' : 'Asignar técnico'} alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        {cand.isLoading ? <p>Cargando técnicos…</p> : (
+          <div className="campo"><label>Técnico *</label>
+            {cand.data?.length === 0 && <p className="vacio">No hay técnicos con alcance sobre esta máquina.</p>}
+            {cand.data?.map((t) => (
+              <label key={t.id} className="casilla">
+                <input type="radio" name="tec" value={t.id} checked={tec === t.id} onChange={() => setTec(t.id)} />
+                <span><b>{t.nombres} {t.apellidos}</b> · {t.especialidad ?? 'sin especialidad'}{t.turnos ? ` · ${t.turnos}` : ''}{' '}
+                  <span className={`estado ${t.disponible ? 'verde' : t.en_turno ? 'amarillo' : 'gris'}`}>{t.disponible ? 'Disponible' : t.en_turno ? `Ocupado (${t.trabajo.map((w) => w.maquina).join(', ')})` : 'Fuera de turno'}</span>
+                  {!t.especialidad_requerida && <span className="estado gris" style={{ marginLeft: 4 }}>Otra especialidad</span>}</span>
+              </label>
+            ))}
+            {e.tecnico_id && <span className="error">{e.tecnico_id}</span>}
+          </div>
+        )}
+        <div className="campo"><label htmlFor="as-mot">Motivo{reasignar ? ' *' : ' (opcional)'}</label><textarea id="as-mot" required={reasignar} minLength={reasignar ? 3 : undefined} value={motivo} onChange={(x) => setMotivo(x.target.value)} />{e.motivo && <span className="error">{e.motivo}</span>}</div>
+        <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>El técnico recibe una alerta que se repite hasta que la reconoce. Queda registrado quién asignó.</p>
+        <button className="btn" type="submit" disabled={m.isPending || !tec}>{reasignar ? 'Reasignar' : 'Asignar'}</button>
+      </form>
+    </Modal>
+  );
+}
+
+/** Supervisión (etapa 4): priorizar una solicitud con motivo. */
+export function DialogoPrioridad({ id, actual, alListo, alCerrar }: { id: string; actual: string; alListo: () => void; alCerrar: () => void }) {
+  const [p, setP] = useState(actual); const [motivo, setMotivo] = useState('');
+  const m = useMutation({ mutationFn: () => api.post(`/solicitudes/${id}/prioridad`, { prioridad: p, motivo }), onSuccess: alListo });
+  return (
+    <Modal titulo="Cambiar prioridad" alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="pr-p">Prioridad *</label>
+          <select id="pr-p" value={p} onChange={(x) => setP(x.target.value)}>{Object.entries(NOMBRES_PRIORIDAD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+        <div className="campo"><label htmlFor="pr-m">Motivo *</label><textarea id="pr-m" required minLength={3} value={motivo} onChange={(x) => setMotivo(x.target.value)} /></div>
+        <button className="btn" type="submit" disabled={m.isPending || p === actual}>Guardar</button>
+      </form>
+    </Modal>
   );
 }

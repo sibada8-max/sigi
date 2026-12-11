@@ -10,7 +10,9 @@ const MENU: { grupo: string; items: Item[] }[] = [
   { grupo: 'Operación', items: [
     { a: '/app', texto: 'Inicio' },
     { a: '/app/produccion', texto: 'Producción y fallas', permisos: ['produccion.registrar', 'falla.registrar', 'produccion.ver'] },
+    { a: '/app/supervision', texto: 'Supervisión', permisos: ['supervision.panel'] },
     { a: '/app/mantenimiento', texto: 'Mantenimiento (técnico)', permisos: ['solicitud.atender'] },
+    { a: '/app/preventivo', texto: 'Preventivo y órdenes', permisos: ['preventivo.gestionar', 'solicitud.atender', 'supervision.panel'] },
     { a: '/app/solicitudes', texto: 'Solicitudes', permisos: ['solicitud.ver'] },
     { a: '/app/loto', texto: 'Permisos LOTO', permisos: ['loto.autorizar'] },
     { a: '/app/turnos', texto: 'Calendario de turnos' },

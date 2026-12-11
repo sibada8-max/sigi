@@ -211,6 +211,10 @@ export const esquemaDerivar = z.object({ motivo, especialidad_id: uuid });
 export const esquemaAceptar = z.object({ iniciar: z.boolean().default(false) });
 /** Tomar una solicitud que aceptó otro técnico que todavía no llega a la máquina. El motivo queda registrado. */
 export const esquemaTomar = z.object({ motivo, iniciar: z.boolean().default(false) });
+/** Supervisión (etapa 4): asignar un técnico responsable. Reasignar a otro técnico exige motivo. */
+export const esquemaAsignar = z.object({ tecnico_id: uuid, motivo: z.string().trim().max(500).optional() });
+/** Supervisión: cambiar la prioridad de una solicitud abierta, con motivo. */
+export const esquemaPrioridad = z.object({ prioridad: z.enum(['BAJA', 'MEDIA', 'ALTA', 'CRITICA']), motivo });
 
 export const esquemaLlegada = z.object({ credencial: esquemaCredencial, maquina_id: uuid, confirma_ubicacion: z.literal(true, { errorMap: () => ({ message: 'Confirme que está en el lugar' }) }) });
 
@@ -309,4 +313,72 @@ export const esquemaCambioCalendario = z.object({
   horario_id: uuid,
   turno_id: uuid.nullable(),
   motivo: z.string().trim().min(3, 'Indique el motivo').max(300),
+});
+
+// ---------------------------------------------------------------------
+// Mantenimiento preventivo y planificado (sección 13, etapa 4)
+// ---------------------------------------------------------------------
+const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato AAAA-MM-DD');
+export const FRECUENCIAS = ['DIARIA', 'SEMANAL', 'MENSUAL', 'TRIMESTRAL', 'SEMESTRAL', 'ANUAL', 'HORAS', 'CICLOS'] as const;
+export const NOMBRES_FRECUENCIA: Record<(typeof FRECUENCIAS)[number], string> = {
+  DIARIA: 'Diaria', SEMANAL: 'Semanal', MENSUAL: 'Mensual', TRIMESTRAL: 'Trimestral', SEMESTRAL: 'Semestral', ANUAL: 'Anual',
+  HORAS: 'Por horas de funcionamiento', CICLOS: 'Por ciclos de producción',
+};
+export const esPorContador = (f: string) => f === 'HORAS' || f === 'CICLOS';
+
+export const esquemaPlanPreventivo = z.object({
+  maquina_id: uuid,
+  titulo: z.string().trim().min(3, 'Mínimo 3 caracteres').max(200),
+  descripcion: textoOpcional(4000),
+  especialidad_id: uuidOpcional,
+  responsable_id: uuidOpcional,
+  frecuencia: z.enum(FRECUENCIAS),
+  intervalo: z.coerce.number().int().min(1, 'Mínimo 1').max(1000000),
+  duracion_estimada_min: z.coerce.number().int().min(1, 'Indique la duración estimada').max(10080),
+  requiere_loto: z.boolean(),
+  proxima_fecha: fecha.nullable().optional(),
+  contador_base: z.coerce.number().min(0).nullable().optional(),
+  aviso_dias: z.coerce.number().int().min(0).max(60).default(3),
+  procedimiento_id: uuidOpcional,
+  activo: z.boolean().optional(),
+}).refine((d) => esPorContador(d.frecuencia) || !!d.proxima_fecha, { message: 'Indique la fecha de la primera ejecución', path: ['proxima_fecha'] });
+
+export const esquemaOrdenManual = z.object({
+  maquina_id: uuid,
+  titulo: z.string().trim().min(3, 'Mínimo 3 caracteres').max(200),
+  descripcion: textoOpcional(4000),
+  especialidad_id: uuidOpcional,
+  responsable_id: uuidOpcional,
+  fecha_programada: fecha,
+  duracion_estimada_min: z.coerce.number().int().min(1).max(10080),
+  requiere_loto: z.boolean(),
+  programa_id: uuidOpcional,
+  equipo: textoOpcional(120),
+  ejecutores: textoOpcional(300),
+  hora_inicio: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
+  hora_fin: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
+}).refine((d) => !d.hora_inicio || !d.hora_fin || d.hora_fin > d.hora_inicio, { message: 'La hora de término debe ser posterior al inicio', path: ['hora_fin'] });
+
+/** Programa de mantención (carta Gantt de una detención programada). */
+export const esquemaPrograma = z.object({
+  titulo: z.string().trim().min(3, 'Mínimo 3 caracteres').max(200),
+  fecha,
+  descripcion: textoOpcional(2000),
+  requisitos_produccion: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
+  archivo_id: uuidOpcional,
+});
+
+export const esquemaLectura = z.object({
+  maquina_id: uuid, tipo: z.enum(['HORAS', 'CICLOS']), valor: z.coerce.number().min(0, 'La lectura no puede ser negativa'), observaciones: textoOpcional(500),
+});
+export const esquemaAsignarOrden = z.object({ responsable_id: uuid });
+export const esquemaReprogramar = z.object({ fecha_programada: fecha, motivo });
+export const esquemaCerrarOrden = z.object({ motivo });
+export const esquemaTerminarOrden = z.object({
+  credencial: esquemaCredencial,
+  trabajo_realizado: z.string().trim().min(3, 'Registre el trabajo realizado').max(4000),
+  observaciones: textoOpcional(2000),
+  contador_valor: z.coerce.number().min(0).nullable().optional(),
+  repuestos: z.array(esquemaRepuestoUsado).max(50).default([]),
+  retiro_candados: z.boolean().optional(),
 });

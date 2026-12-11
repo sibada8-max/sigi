@@ -10,6 +10,7 @@ export type MotivoDestino = 'ESPECIALIDAD' | 'RESPONSABLE' | 'ESCALAMIENTO' | 'P
 export interface NuevaNotificacion {
   tipo: string;
   solicitudId?: string | null;
+  ordenId?: string | null;
   maquinaId?: string | null;
   prioridad: string;
   titulo: string;
@@ -28,7 +29,7 @@ export async function crearNotificacion(trx: Trx, n: NuevaNotificacion): Promise
   const vistos = new Map<string, MotivoDestino>();
   for (const d of n.destinatarios) if (!vistos.has(d.usuarioId)) vistos.set(d.usuarioId, d.motivo);
   const noti = await trx.insertInto('notificacion').values({
-    tipo: n.tipo, solicitud_id: n.solicitudId ?? null, maquina_id: n.maquinaId ?? null, prioridad: n.prioridad,
+    tipo: n.tipo, solicitud_id: n.solicitudId ?? null, orden_id: n.ordenId ?? null, maquina_id: n.maquinaId ?? null, prioridad: n.prioridad,
     titulo: n.titulo, cuerpo: n.cuerpo, requiere_reconocimiento: n.requiereReconocimiento ?? false,
   }).returning('id').executeTakeFirstOrThrow();
   const usuarios = [...vistos.keys()];
@@ -155,7 +156,9 @@ export const VIGENTE = sql<boolean>`(
     WHEN n.tipo = 'SIN_RESPUESTA'
       THEN EXISTS (SELECT 1 FROM solicitud_mantenimiento s WHERE s.id = n.solicitud_id AND s.estado IN ('FALLA_REPORTADA', 'TECNICO_NOTIFICADO'))
     WHEN n.tipo = 'SOLICITUD_BLOQUEO'
-      THEN EXISTS (SELECT 1 FROM permiso_loto b WHERE b.solicitud_id = n.solicitud_id AND b.firmado_en IS NULL AND b.en_camino_en IS NULL AND b.retiro_declarado_en IS NULL)
+      THEN EXISTS (SELECT 1 FROM permiso_loto b WHERE (b.solicitud_id = n.solicitud_id OR b.orden_id = n.orden_id) AND b.firmado_en IS NULL AND b.en_camino_en IS NULL AND b.retiro_declarado_en IS NULL)
+    WHEN n.tipo = 'PREVENTIVO_ATRASADO'
+      THEN EXISTS (SELECT 1 FROM orden_trabajo o WHERE o.id = n.orden_id AND o.estado = 'PROGRAMADA')
     ELSE true END)`;
 
 export interface ResultadoAlertas { push: number; repeticiones: number; escaladas: number }
@@ -197,12 +200,14 @@ async function enviarPush(db: Db, config: Config, usuarioId: string, carga: Reco
  */
 export async function procesarAlertas(db: Db, config: Config): Promise<ResultadoAlertas> {
   const res: ResultadoAlertas = { push: 0, repeticiones: 0, escaladas: 0 };
-  const lock = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(735001) AS ok`.execute(db);
+  // El bloqueo consultivo es de sesión: se toma y se libera en la misma conexión del pool.
+  return db.connection().execute(async (c) => {
+  const lock = await sql<{ ok: boolean }>`SELECT pg_try_advisory_lock(735001) AS ok`.execute(c);
   if (!lock.rows[0]!.ok) return res;
   try {
     // 1) Push de notificaciones nuevas.
     const nuevas = await db.selectFrom('notificacion_destinatario as nd').innerJoin('notificacion as n', 'n.id', 'nd.notificacion_id')
-      .select(['nd.id', 'nd.usuario_id', 'n.id as notificacion_id', 'n.titulo', 'n.cuerpo', 'n.solicitud_id', 'n.prioridad', 'n.requiere_reconocimiento'])
+      .select(['nd.id', 'nd.usuario_id', 'n.id as notificacion_id', 'n.titulo', 'n.cuerpo', 'n.solicitud_id', 'n.orden_id', 'n.prioridad', 'n.requiere_reconocimiento'])
       .where('nd.push_enviado_en', 'is', null).where('nd.push_error', 'is', null)
       .where('nd.enviada_en', '>', sql<Date>`now() - interval '1 hour'`).limit(200).execute();
     for (const x of nuevas) {
@@ -212,8 +217,8 @@ export async function procesarAlertas(db: Db, config: Config): Promise<Resultado
     }
 
     // 2) Repetición mientras no se reconozca (sonido en la app y push).
-    const repetir = await sql<{ id: string; usuario_id: string; notificacion_id: string; titulo: string; cuerpo: string; solicitud_id: string | null; prioridad: string; requiere_reconocimiento: boolean }>`
-      SELECT nd.id, nd.usuario_id, n.id AS notificacion_id, n.titulo, n.cuerpo, n.solicitud_id, n.prioridad, n.requiere_reconocimiento
+    const repetir = await sql<{ id: string; usuario_id: string; notificacion_id: string; titulo: string; cuerpo: string; solicitud_id: string | null; orden_id: string | null; prioridad: string; requiere_reconocimiento: boolean }>`
+      SELECT nd.id, nd.usuario_id, n.id AS notificacion_id, n.titulo, n.cuerpo, n.solicitud_id, n.orden_id, n.prioridad, n.requiere_reconocimiento
         FROM notificacion_destinatario nd JOIN notificacion n ON n.id = nd.notificacion_id JOIN politica_alerta p ON p.prioridad = n.prioridad
        WHERE ${VIGENTE} AND nd.repeticiones < p.max_repeticiones
          AND clock_timestamp() - coalesce(nd.ultima_repeticion_en, nd.enviada_en) >= make_interval(secs => p.repetir_seg)
@@ -268,12 +273,13 @@ export async function procesarAlertas(db: Db, config: Config): Promise<Resultado
       res.escaladas += 1;
     }
   } finally {
-    await sql`SELECT pg_advisory_unlock(735001)`.execute(db);
+    await sql`SELECT pg_advisory_unlock(735001)`.execute(c);
   }
   return res;
+  });
 }
 
-function cargaPush(x: { notificacion_id: string; titulo: string; cuerpo: string; solicitud_id: string | null; prioridad: string; requiere_reconocimiento: boolean }) {
+function cargaPush(x: { notificacion_id: string; titulo: string; cuerpo: string; solicitud_id: string | null; orden_id?: string | null; prioridad: string; requiere_reconocimiento: boolean }) {
   return { id: x.notificacion_id, titulo: x.titulo, cuerpo: x.cuerpo, prioridad: x.prioridad, requiere: x.requiere_reconocimiento,
-    url: x.solicitud_id ? `/app/solicitudes/${x.solicitud_id}` : '/app/notificaciones' };
+    url: x.solicitud_id ? `/app/solicitudes/${x.solicitud_id}` : x.orden_id ? `/app/ordenes/${x.orden_id}` : '/app/notificaciones' };
 }

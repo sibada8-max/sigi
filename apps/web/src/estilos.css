@@ -181,3 +181,21 @@ fieldset { border: 1px solid var(--gris-1); border-radius: 6px; padding: 4px 12p
 .maquina.con-detencion { border-top-color: var(--rojo); background: #fff6f5; }
 .maquina.con-detencion h3, .maquina.con-falla h3 { color: var(--rojo); }
 .maquina.con-falla { border-top-color: var(--amarillo-texto, #b7791f); }
+
+/* Etapa 4: supervisión, agenda e indicadores */
+.indicadores { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.indicador { background: var(--blanco); border-radius: var(--radio); box-shadow: var(--sombra); padding: 12px 14px; border-top: 4px solid var(--azul-3); display: flex; flex-direction: column; gap: 2px; }
+.indicador span { font-size: 0.8rem; color: var(--gris-3); }
+.indicador b { font-size: 1.4rem; color: var(--azul); }
+.indicador small { font-size: 0.75rem; color: var(--gris-3); }
+.indicador.rojo { border-top-color: var(--rojo); } .indicador.rojo b { color: var(--rojo); }
+.indicador.amarillo { border-top-color: var(--amarillo); }
+.lista-limpia { list-style: none; padding: 0; margin: 0; }
+.lista-limpia li { padding: 6px 0; border-bottom: 1px solid var(--gris-1); }
+.agenda { display: grid; grid-template-columns: repeat(7, minmax(140px, 1fr)); gap: 8px; overflow-x: auto; }
+.agenda-dia { background: var(--blanco); border-radius: var(--radio); box-shadow: var(--sombra); padding: 8px; min-height: 140px; }
+.agenda-dia.hoy { outline: 2px solid var(--azul-3); }
+.agenda-titulo { font-weight: 700; color: var(--azul); margin-bottom: 6px; font-size: 0.9rem; }
+.agenda-orden { display: block; text-decoration: none; color: inherit; border-left: 3px solid var(--azul-3); background: #f4f8fc; padding: 6px; border-radius: 4px; margin-bottom: 6px; font-size: 0.85rem; }
+.agenda-orden:hover { background: #e8f0fa; }
+@media (max-width: 900px) { .agenda { grid-template-columns: 1fr; } }

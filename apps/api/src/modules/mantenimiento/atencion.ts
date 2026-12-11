@@ -158,6 +158,21 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
     });
   });
 
+  /** Iniciar reparación: el responsable (por ejemplo, asignado por supervisión) está en la máquina y comienza su tiempo de reparación. */
+  app.post('/solicitudes/:id/iniciar', { preHandler: atender }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    return enTransaccion(db, u.id, async (trx) => {
+      const s = await solicitudParaAccion(trx, u, id);
+      const i = await exigirPrincipal(trx, id, u.id);
+      if (i.llegada_en) throw new ErrorSigi(409, 'YA_LLEGO', 'La reparación ya está iniciada');
+      if (!['TECNICO_ASIGNADO', 'TECNICO_EN_CAMINO'].includes(s.estado)) throw new ErrorSigi(409, 'ESTADO', 'La solicitud no está esperando al técnico');
+      await reconocerAlertas(trx, id, u.id);
+      await iniciarEnLugar(trx, s, i.id, u, req.ip);
+      await avisarParticipantes(trx, id, 'TECNICO_EN_INTERVENCION', 'Reparación iniciada', `${nombre(u)} inició la reparación.`, { excluir: u.id, supervisores: true });
+      return { ok: true };
+    });
+  });
+
   /** Rechazar con motivo: no vuelve a recibir la alerta de esta solicitud. */
   app.post('/solicitudes/:id/rechazar', { preHandler: atender }, async (req) => {
     const u = req.usuario!; const { id } = idParam.parse(req.params); const { motivo } = esquemaMotivo.parse(req.body);

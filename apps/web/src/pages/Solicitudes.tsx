@@ -58,7 +58,7 @@ export function Solicitudes() {
   );
 }
 
-interface Detalle extends Omit<Solicitud, 'maquina'>, Omit<DatosAtencion, 'maquina' | 'codigo' | 'estado' | 'maquina_id' | 'cerrada_en' | 'id'> {
+interface Detalle extends Omit<Solicitud, 'maquina'>, Omit<DatosAtencion, 'maquina' | 'codigo' | 'estado' | 'maquina_id' | 'cerrada_en' | 'id' | 'prioridad'> {
   categoria: string; observaciones: string | null; foto_id: string | null; reportado_nombres: string; reportado_apellidos: string;
   detencion_codigo: string | null; detencion_inicio: string | null; detencion_fin: string | null;
   maquina: { nombre: string; codigo: string; planta: string; nave: string; area: string; ubicacion: string | null };

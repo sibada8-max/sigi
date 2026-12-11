@@ -1,0 +1,521 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { sql } from 'kysely';
+import { z } from 'zod';
+import {
+  esquemaAsignarOrden, esquemaCerrarOrden, esquemaFirmarLoto, esquemaIniciarBloqueos, esquemaLectura, esquemaMotivo, esquemaOrdenManual,
+  esquemaPlanPreventivo, esquemaPrograma, esquemaReprogramar, esquemaTerminarBloqueos, esquemaTerminarOrden,
+} from '@sigi/shared';
+import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
+import { verificarCredencial } from '../../core/credencial';
+import { enTransaccion, type Db, type Trx } from '../../core/db';
+import { ErrorSigi, noEncontrado } from '../../core/errores';
+import { registrarEvento } from '../../core/eventos';
+import { consultaMaquinas } from '../activos/consultas';
+import { crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino, type MotivoDestino } from '../notificaciones/servicio';
+import { tecnicosPlanta } from '../supervision/rutas';
+import { actualizarBaseContador, codigoOrden, codigoPlan, destinatariosOrden, esContador, generarOrdenes, ultimaLectura } from './servicio';
+
+const idParam = z.object({ id: z.string().uuid() });
+const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
+const fechaQ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/** Valida que el usuario sea un técnico activo con alcance sobre la máquina (sin importar su turno). */
+async function exigirTecnico(trx: Trx, tecnicoId: string, maquinaId: string, campo = 'responsable_id') {
+  const r = (await sql<{ ok: boolean }>`
+    SELECT (u.activo AND sigi_tiene_permiso(u.id, 'solicitud.atender') AND EXISTS (
+      SELECT 1 FROM usuario_alcance ua JOIN maquina m ON m.id = ${maquinaId}::uuid JOIN area ar ON ar.id = m.area_id JOIN nave nv ON nv.id = ar.nave_id
+       WHERE ua.usuario_id = u.id AND ua.planta_id = nv.planta_id AND (ua.nave_id IS NULL OR ua.nave_id = nv.id) AND (ua.area_id IS NULL OR ua.area_id = ar.id))) AS ok
+      FROM usuario u WHERE u.id = ${tecnicoId}::uuid`.execute(trx)).rows[0];
+  if (!r?.ok) throw new ErrorSigi(400, 'VALIDACION', 'El responsable debe ser un técnico activo con alcance sobre la máquina', { campos: { [campo]: 'Técnico sin alcance sobre la máquina' } });
+}
+
+async function maquinaVisible(db: Db | Trx, u: UsuarioSesion, maquinaId: string) {
+  const m = await consultaMaquinas(db as Db, u, true).where('m.id', '=', maquinaId).executeTakeFirst();
+  if (!m) throw noEncontrado('Máquina');
+  return m;
+}
+
+async function ordenParaAccion(trx: Trx, u: UsuarioSesion, id: string) {
+  const o = await trx.selectFrom('orden_trabajo').selectAll().select(sql<string>`to_char(sigi_hoy_maquina(maquina_id), 'YYYY-MM-DD')`.as('hoy'))
+    .where('id', '=', id).forUpdate().executeTakeFirst();
+  if (!o) throw noEncontrado('Orden de trabajo');
+  await maquinaVisible(trx, u, o.maquina_id).catch(() => { throw noEncontrado('Orden de trabajo'); });
+  return o;
+}
+type Orden = Awaited<ReturnType<typeof ordenParaAccion>>;
+
+async function permisoActivoOrden(trx: Trx, ordenId: string) {
+  return trx.selectFrom('permiso_loto').selectAll().where('orden_id', '=', ordenId).where('retiro_declarado_en', 'is', null).forUpdate().executeTakeFirst();
+}
+
+/** Técnicos que ejecutan la orden: el responsable y quien la inició o comenzó sus bloqueos. */
+async function ejecutoresOrden(trx: Trx, o: Orden): Promise<{ usuarioId: string; motivo: MotivoDestino }[]> {
+  const ids = new Set<string>();
+  if (o.responsable_id) ids.add(o.responsable_id);
+  if (o.iniciada_por) ids.add(o.iniciada_por);
+  const p = await trx.selectFrom('permiso_loto').select('iniciado_por').where('orden_id', '=', o.id).execute();
+  for (const x of p) ids.add(x.iniciado_por);
+  return [...ids].map((usuarioId) => ({ usuarioId, motivo: 'PARTICIPANTE' as const }));
+}
+
+const columnasOrden = (db: Db) => db.selectFrom('orden_trabajo as o')
+  .innerJoin('maquina as m', 'm.id', 'o.maquina_id').innerJoin('area as ar', 'ar.id', 'm.area_id').innerJoin('nave as nv', 'nv.id', 'ar.nave_id')
+  .leftJoin('especialidad as es', 'es.id', 'o.especialidad_id').leftJoin('usuario as r', 'r.id', 'o.responsable_id').leftJoin('plan_preventivo as p', 'p.id', 'o.plan_id')
+  .select(['o.id', 'o.codigo', 'o.tipo', 'o.titulo', 'o.descripcion', 'o.estado', 'o.fecha_programada', 'o.duracion_estimada_min', 'o.requiere_loto', 'o.plan_id',
+    'o.maquina_id', 'o.responsable_id', 'o.especialidad_id', 'o.iniciada_en', 'o.ejecutada_en', 'o.motivo_cierre', 'o.reprogramada_desde',
+    'm.nombre as maquina', 'ar.nombre as area', 'nv.nombre as nave', 'es.nombre as especialidad', 'p.codigo as plan_codigo', 'p.frecuencia',
+    sql<string | null>`r.nombres || ' ' || r.apellidos`.as('responsable'),
+    sql<number>`(o.fecha_programada - sigi_hoy_maquina(o.maquina_id))`.as('dias'),
+    sql<string | null>`(SELECT CASE WHEN l.firmado_en IS NOT NULL THEN 'FIRMADO' WHEN l.terminado_en IS NOT NULL THEN 'POR_FIRMAR' ELSE 'EN_CURSO' END
+                         FROM permiso_loto l WHERE l.orden_id = o.id AND l.retiro_declarado_en IS NULL LIMIT 1)`.as('loto')]);
+
+/**
+ * Mantenimiento preventivo y planificado (sección 13): planes, órdenes de trabajo, ejecución con LOTO completo,
+ * incumplimientos, reprogramación, lecturas de horómetro y agenda.
+ */
+export const rutasPreventivo: FastifyPluginAsync = async (app) => {
+  const { db, config } = app;
+  const gestionar = exigirPermiso('preventivo.gestionar');
+  const ver = exigirPermiso('preventivo.gestionar', 'solicitud.atender', 'supervision.panel', 'loto.autorizar');
+  const ejecutar = exigirPermiso('solicitud.atender');
+  const prevencion = exigirPermiso('loto.autorizar');
+
+  // ------------------------------------------------------------- Planes
+  app.get('/preventivo/planes', { preHandler: ver }, async (req) => {
+    const visibles = consultaMaquinas(db, req.usuario!, true).clearSelect().select('m.id');
+    const planes = await db.selectFrom('plan_preventivo as p').innerJoin('maquina as m', 'm.id', 'p.maquina_id')
+      .leftJoin('especialidad as es', 'es.id', 'p.especialidad_id').leftJoin('usuario as r', 'r.id', 'p.responsable_id').leftJoin('archivo as a', 'a.id', 'p.procedimiento_id')
+      .selectAll('p').select(['m.nombre as maquina', 'es.nombre as especialidad', 'a.nombre_original as procedimiento_nombre', sql<string | null>`r.nombres || ' ' || r.apellidos`.as('responsable'),
+        sql<string | null>`(SELECT max(l.valor)::text FROM maquina_lectura l WHERE l.maquina_id = p.maquina_id AND l.tipo = p.frecuencia)`.as('lectura_actual'),
+        sql<{ id: string; codigo: string; fecha_programada: string; estado: string } | null>`(SELECT json_build_object('id', o.id, 'codigo', o.codigo, 'fecha_programada', o.fecha_programada, 'estado', o.estado)
+          FROM orden_trabajo o WHERE o.plan_id = p.id AND o.estado IN ('PROGRAMADA', 'ESPERA_BLOQUEO', 'EN_EJECUCION') LIMIT 1)`.as('orden_abierta')])
+      .where('p.maquina_id', 'in', visibles).orderBy('p.activo', 'desc').orderBy('m.nombre').orderBy('p.titulo').execute();
+    return planes;
+  });
+
+  const validarPlan = async (trx: Trx, u: UsuarioSesion, d: z.infer<typeof esquemaPlanPreventivo>) => {
+    await maquinaVisible(trx, u, d.maquina_id);
+    if (d.responsable_id) await exigirTecnico(trx, d.responsable_id, d.maquina_id);
+    if (d.procedimiento_id && !(await trx.selectFrom('archivo').select('id').where('id', '=', d.procedimiento_id).executeTakeFirst())) {
+      throw new ErrorSigi(400, 'VALIDACION', 'Procedimiento inválido', { campos: { procedimiento_id: 'Archivo inválido' } });
+    }
+  };
+
+  app.post('/preventivo/planes', { preHandler: gestionar }, async (req, reply) => {
+    const u = req.usuario!; const d = esquemaPlanPreventivo.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      await validarPlan(trx, u, d);
+      const contador = esContador(d.frecuencia);
+      const base = contador ? (d.contador_base ?? (await ultimaLectura(trx, d.maquina_id, d.frecuencia as 'HORAS' | 'CICLOS')) ?? 0) : null;
+      const p = await trx.insertInto('plan_preventivo').values({
+        codigo: await codigoPlan(trx), maquina_id: d.maquina_id, titulo: d.titulo, descripcion: d.descripcion ?? null, especialidad_id: d.especialidad_id ?? null,
+        responsable_id: d.responsable_id ?? null, frecuencia: d.frecuencia, intervalo: d.intervalo, duracion_estimada_min: d.duracion_estimada_min,
+        requiere_loto: d.requiere_loto, proxima_fecha: contador ? null : d.proxima_fecha!, contador_base: base, aviso_dias: d.aviso_dias,
+        procedimiento_id: d.procedimiento_id ?? null, activo: d.activo ?? true, creado_por: u.id,
+      }).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'PLAN_PREVENTIVO_CREADO', usuarioId: u.id, entidad: 'plan_preventivo', entidadId: p.id, maquinaId: p.maquina_id, observaciones: p.titulo, ip: req.ip });
+      const generadas = await generarOrdenes(trx, p.id);
+      return { ...p, ordenes_generadas: generadas.length };
+    });
+    return reply.status(201).send(r);
+  });
+
+  /** Editar un plan: afecta a las órdenes futuras; la orden abierta se ajusta aparte (reprogramar o asignar). */
+  app.put('/preventivo/planes/:id', { preHandler: gestionar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaPlanPreventivo.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const p = await trx.selectFrom('plan_preventivo').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
+      if (!p) throw noEncontrado('Plan');
+      await maquinaVisible(trx, u, p.maquina_id).catch(() => { throw noEncontrado('Plan'); });
+      if (d.maquina_id !== p.maquina_id) throw new ErrorSigi(400, 'VALIDACION', 'La máquina de un plan no se cambia: cree un plan nuevo', { campos: { maquina_id: 'No se puede cambiar' } });
+      await validarPlan(trx, u, d);
+      const contador = esContador(d.frecuencia);
+      const act = await trx.updateTable('plan_preventivo').set({
+        titulo: d.titulo, descripcion: d.descripcion ?? null, especialidad_id: d.especialidad_id ?? null, responsable_id: d.responsable_id ?? null,
+        frecuencia: d.frecuencia, intervalo: d.intervalo, duracion_estimada_min: d.duracion_estimada_min, requiere_loto: d.requiere_loto,
+        proxima_fecha: contador ? null : d.proxima_fecha!,
+        contador_base: contador ? (d.contador_base ?? p.contador_base ?? (await ultimaLectura(trx, p.maquina_id, d.frecuencia as 'HORAS' | 'CICLOS')) ?? 0) : null,
+        aviso_dias: d.aviso_dias, procedimiento_id: d.procedimiento_id ?? null, activo: d.activo ?? p.activo,
+      }).where('id', '=', id).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'PLAN_PREVENTIVO_MODIFICADO', usuarioId: u.id, entidad: 'plan_preventivo', entidadId: id, maquinaId: p.maquina_id, observaciones: d.titulo, ip: req.ip });
+      if (act.activo) await generarOrdenes(trx, id);
+      return act;
+    });
+  });
+
+  // ------------------------------------------------------------- Lecturas de horómetro / ciclos
+  app.post('/preventivo/lecturas', { preHandler: exigirPermiso('preventivo.gestionar', 'solicitud.atender', 'produccion.registrar') }, async (req, reply) => {
+    const u = req.usuario!; const d = esquemaLectura.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      await maquinaVisible(trx, u, d.maquina_id);
+      const anterior = await ultimaLectura(trx, d.maquina_id, d.tipo);
+      if (anterior !== null && d.valor < anterior) throw new ErrorSigi(400, 'VALIDACION', `La lectura no puede ser menor que la anterior (${anterior})`, { campos: { valor: `Mínimo ${anterior}` } });
+      const l = await trx.insertInto('maquina_lectura').values({ maquina_id: d.maquina_id, tipo: d.tipo, valor: d.valor, observaciones: d.observaciones ?? null, registrada_por: u.id })
+        .returningAll().executeTakeFirstOrThrow();
+      const planes = await trx.selectFrom('plan_preventivo').select('id').where('maquina_id', '=', d.maquina_id).where('frecuencia', '=', d.tipo).where('activo', '=', true).execute();
+      let generadas = 0;
+      for (const p of planes) generadas += (await generarOrdenes(trx, p.id)).length;
+      return { ...l, ordenes_generadas: generadas };
+    });
+    return reply.status(201).send(r);
+  });
+
+  /** Técnicos con alcance sobre la máquina, para elegir responsables de planes y órdenes. */
+  app.get('/maquinas/:id/tecnicos', { preHandler: ver }, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const m = await maquinaVisible(db, req.usuario!, id);
+    return (await tecnicosPlanta(db, [m.planta_id], id)).filter((t) => t.alcance_maquina);
+  });
+
+  app.get('/maquinas/:id/lecturas', { preHandler: ver }, async (req) => {
+    const { id } = idParam.parse(req.params);
+    await maquinaVisible(db, req.usuario!, id);
+    return db.selectFrom('maquina_lectura as l').innerJoin('usuario as u', 'u.id', 'l.registrada_por')
+      .select(['l.id', 'l.tipo', 'l.valor', 'l.origen', 'l.observaciones', 'l.registrada_en', sql<string>`u.nombres || ' ' || u.apellidos`.as('registrada_por')])
+      .where('l.maquina_id', '=', id).orderBy('l.registrada_en', 'desc').limit(50).execute();
+  });
+
+  // ------------------------------------------------------------- Órdenes y agenda
+  /** Órdenes por rango de fechas y filtros (agenda por técnico, turno y especialidad, sección 8). Incluye siempre las atrasadas. */
+  app.get('/ordenes', { preHandler: ver }, async (req) => {
+    const u = req.usuario!;
+    const f = z.object({
+      desde: fechaQ.optional(), hasta: fechaQ.optional(), estado: z.string().optional(), tecnico_id: z.string().uuid().optional(),
+      especialidad_id: z.string().uuid().optional(), turno_id: z.string().uuid().optional(), maquina_id: z.string().uuid().optional(), mias: z.coerce.boolean().optional(),
+    }).parse(req.query);
+    let q = columnasOrden(db).where('o.maquina_id', 'in', consultaMaquinas(db, u, true).clearSelect().select('m.id'));
+    if (f.desde && f.hasta) {
+      q = q.where((eb) => eb.or([
+        eb.and([eb('o.fecha_programada', '>=', f.desde!), eb('o.fecha_programada', '<=', f.hasta!)]),
+        eb.and([eb('o.estado', '=', 'PROGRAMADA'), eb('o.fecha_programada', '<', f.desde!)]),
+      ]));
+    }
+    if (f.estado) q = q.where('o.estado', 'in', f.estado.split(',') as never[]);
+    if (f.tecnico_id) q = q.where('o.responsable_id', '=', f.tecnico_id);
+    if (f.mias) q = q.where((eb) => eb.or([eb('o.responsable_id', '=', u.id), eb('o.iniciada_por', '=', u.id)]));
+    if (f.especialidad_id) q = q.where('o.especialidad_id', '=', f.especialidad_id);
+    if (f.maquina_id) q = q.where('o.maquina_id', '=', f.maquina_id);
+    if (f.turno_id) q = q.where((eb) => eb.exists(eb.selectFrom('usuario_alcance as ua').select('ua.usuario_id').whereRef('ua.usuario_id', '=', 'o.responsable_id').where('ua.turno_id', '=', f.turno_id!)));
+    return q.orderBy('o.fecha_programada').orderBy('m.nombre').limit(1000).execute();
+  });
+
+  app.get('/ordenes/:id', { preHandler: ver }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    const o = await columnasOrden(db).where('o.id', '=', id).where('o.maquina_id', 'in', consultaMaquinas(db, u, true).clearSelect().select('m.id'))
+      .select(['o.trabajo_realizado', 'o.observaciones', 'o.contador_valor', 'o.iniciada_por', 'o.ejecutada_por', 'o.creada_en', 'o.creada_por']).executeTakeFirst();
+    if (!o) throw noEncontrado('Orden de trabajo');
+    const [loto, repuestos, eventos, plan] = await Promise.all([
+      db.selectFrom('permiso_loto as p').innerJoin('usuario as t', 't.id', 'p.iniciado_por').leftJoin('usuario as f', 'f.id', 'p.firmado_por').leftJoin('usuario as c', 'c.id', 'p.en_camino_por')
+        .selectAll('p').select([sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`f.nombres || ' ' || f.apellidos`.as('firmado_por_nombre'),
+          sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino_por_nombre')])
+        .where('p.orden_id', '=', id).orderBy('p.iniciado_en').execute(),
+      db.selectFrom('orden_repuesto').selectAll().where('orden_id', '=', id).orderBy('registrado_en').execute(),
+      db.selectFrom('evento as e').leftJoin('usuario as us', 'us.id', 'e.usuario_id')
+        .select(['e.id', 'e.tipo', 'e.ocurrido_en', 'e.observaciones', sql<string | null>`us.nombres || ' ' || us.apellidos`.as('usuario')])
+        .where('e.entidad', 'in', ['orden_trabajo', 'permiso_loto']).where((eb) => eb.or([eb('e.entidad_id', '=', id),
+          eb('e.entidad_id', 'in', eb.selectFrom('permiso_loto').select(sql<string>`id::text`.as('id')).where('orden_id', '=', id))]))
+        .orderBy('e.ocurrido_en').execute(),
+      o.plan_id ? db.selectFrom('plan_preventivo as p').leftJoin('archivo as a', 'a.id', 'p.procedimiento_id')
+        .select(['p.id', 'p.codigo', 'p.frecuencia', 'p.intervalo', 'p.procedimiento_id', 'a.nombre_original as procedimiento_nombre']).where('p.id', '=', o.plan_id).executeTakeFirst() : null,
+    ]);
+    const activo = loto.find((p) => !p.retiro_declarado_en) ?? null;
+    return { ...o, loto, repuestos, eventos, plan, hora_servidor: new Date().toISOString(),
+      soy_responsable: o.responsable_id === u.id, inicio_loto_mio: !!activo && activo.iniciado_por === u.id };
+  });
+
+  /** Orden programada manual (sin plan): trabajos planificados puntuales. */
+  app.post('/ordenes', { preHandler: gestionar }, async (req, reply) => {
+    const u = req.usuario!; const d = esquemaOrdenManual.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      await maquinaVisible(trx, u, d.maquina_id);
+      if (d.responsable_id) await exigirTecnico(trx, d.responsable_id, d.maquina_id);
+      if (d.programa_id) {
+        const pr = await trx.selectFrom('programa_mantencion').select(['id', 'fecha']).where('id', '=', d.programa_id).executeTakeFirst();
+        if (!pr) throw new ErrorSigi(400, 'VALIDACION', 'Programa inválido', { campos: { programa_id: 'Programa inválido' } });
+        if (pr.fecha !== d.fecha_programada) throw new ErrorSigi(400, 'VALIDACION', 'La orden debe tener la fecha del programa', { campos: { fecha_programada: `El programa es del ${pr.fecha}` } });
+      }
+      const o = await trx.insertInto('orden_trabajo').values({ codigo: await codigoOrden(trx), maquina_id: d.maquina_id, tipo: 'PROGRAMADA', titulo: d.titulo,
+        descripcion: d.descripcion ?? null, especialidad_id: d.especialidad_id ?? null, responsable_id: d.responsable_id ?? null, fecha_programada: d.fecha_programada,
+        duracion_estimada_min: d.duracion_estimada_min, requiere_loto: d.requiere_loto, creada_por: u.id, programa_id: d.programa_id ?? null,
+        equipo: d.equipo ?? null, ejecutores: d.ejecutores ?? null, hora_inicio: d.hora_inicio ?? null, hora_fin: d.hora_fin ?? null }).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'ORDEN_CREADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: o.id, maquinaId: o.maquina_id, observaciones: `${o.codigo} · ${o.titulo}`, ip: req.ip });
+      if (o.responsable_id && o.responsable_id !== u.id) await avisarAsignacion(trx, o, u);
+      return o;
+    });
+    return reply.status(201).send(r);
+  });
+
+  async function avisarAsignacion(trx: Trx, o: { id: string; codigo: string; titulo: string; maquina_id: string; responsable_id: string | null; fecha_programada: string }, u: UsuarioSesion) {
+    if (!o.responsable_id) return;
+    const m = await trx.selectFrom('maquina').select('nombre').where('id', '=', o.maquina_id).executeTakeFirstOrThrow();
+    await crearNotificacion(trx, { tipo: 'ORDEN_ASIGNADA', ordenId: o.id, maquinaId: o.maquina_id, prioridad: 'MEDIA',
+      titulo: `Orden asignada · ${m.nombre} · ${o.codigo}`, cuerpo: `${nombre(u)} le asignó "${o.titulo}" para el ${o.fecha_programada}.`,
+      destinatarios: [{ usuarioId: o.responsable_id, motivo: 'RESPONSABLE' }] });
+  }
+
+  /** Asignar o cambiar el técnico responsable de una orden abierta (distribuir tareas, sección 8). */
+  app.post('/ordenes/:id/asignar', { preHandler: gestionar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaAsignarOrden.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', 'Solo se asigna una orden que aún no comienza');
+      await exigirTecnico(trx, d.responsable_id, o.maquina_id);
+      const act = await trx.updateTable('orden_trabajo').set({ responsable_id: d.responsable_id }).where('id', '=', id).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'ORDEN_ASIGNADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id,
+        datos: { anterior: o.responsable_id, nuevo: d.responsable_id }, ip: req.ip });
+      if (d.responsable_id !== u.id) await avisarAsignacion(trx, act, u);
+      return act;
+    });
+  });
+
+  /**
+   * Reprogramar con motivo. Si la orden ya estaba atrasada, queda registrada como incumplida y se crea una nueva orden
+   * para la nueva fecha (así el incumplimiento no se pierde); si aún no vencía, solo cambia la fecha.
+   */
+  app.post('/ordenes/:id/reprogramar', { preHandler: gestionar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaReprogramar.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', 'Solo se reprograma una orden que aún no comienza');
+      if (d.fecha_programada < o.hoy) throw new ErrorSigi(400, 'VALIDACION', 'La nueva fecha no puede ser anterior a hoy', { campos: { fecha_programada: 'Elija hoy o una fecha futura' } });
+      if (o.fecha_programada < o.hoy) {
+        await trx.updateTable('orden_trabajo').set({ estado: 'INCUMPLIDA', motivo_cierre: `Reprogramada al ${d.fecha_programada}: ${d.motivo}`, cerrada_por: u.id }).where('id', '=', id).execute();
+        const nueva = await trx.insertInto('orden_trabajo').values({ codigo: await codigoOrden(trx), plan_id: o.plan_id, maquina_id: o.maquina_id, tipo: o.tipo, titulo: o.titulo,
+          descripcion: o.descripcion, especialidad_id: o.especialidad_id, responsable_id: o.responsable_id, fecha_programada: d.fecha_programada,
+          duracion_estimada_min: o.duracion_estimada_min, requiere_loto: o.requiere_loto, reprogramada_desde: o.id, creada_por: u.id }).returningAll().executeTakeFirstOrThrow();
+        await registrarEvento(trx, { tipo: 'ORDEN_INCUMPLIDA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id, observaciones: d.motivo,
+          datos: { reprogramada_en: nueva.id, fecha: d.fecha_programada }, ip: req.ip });
+        await registrarEvento(trx, { tipo: 'ORDEN_REPROGRAMADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: nueva.id, maquinaId: o.maquina_id, observaciones: d.motivo,
+          datos: { desde: o.id, fecha_anterior: o.fecha_programada, fecha: d.fecha_programada }, ip: req.ip });
+        return { ...nueva, incumplida: o.id };
+      }
+      const act = await trx.updateTable('orden_trabajo').set({ fecha_programada: d.fecha_programada, aviso_proximo_en: null, aviso_atraso_en: null })
+        .where('id', '=', id).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'ORDEN_REPROGRAMADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id, observaciones: d.motivo,
+        datos: { fecha_anterior: o.fecha_programada, fecha: d.fecha_programada }, ip: req.ip });
+      return act;
+    });
+  });
+
+  /** Registrar un incumplimiento (con motivo) o anular una orden. El plan continúa con el periodo siguiente. */
+  for (const accion of ['incumplir', 'anular'] as const) {
+    app.post(`/ordenes/:id/${accion}`, { preHandler: gestionar }, async (req) => {
+      const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaCerrarOrden.parse(req.body);
+      return enTransaccion(db, u.id, async (trx) => {
+        const o = await ordenParaAccion(trx, u, id);
+        if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', 'Solo se cierra así una orden que aún no comienza');
+        const estado = accion === 'incumplir' ? 'INCUMPLIDA' : 'ANULADA';
+        await trx.updateTable('orden_trabajo').set({ estado, motivo_cierre: d.motivo, cerrada_por: u.id }).where('id', '=', id).execute();
+        await registrarEvento(trx, { tipo: accion === 'incumplir' ? 'ORDEN_INCUMPLIDA' : 'ORDEN_ANULADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id,
+          maquinaId: o.maquina_id, observaciones: d.motivo, ip: req.ip });
+        await actualizarBaseContador(trx, o.plan_id, null);
+        const siguiente = o.plan_id ? await generarOrdenes(trx, o.plan_id) : [];
+        return { ok: true, estado, siguiente: siguiente[0] ?? null };
+      });
+    });
+  }
+
+  // ------------------------------------------------------------- Ejecución
+  /** Iniciar la ejecución. Si la orden requiere LOTO (o tiene bloqueos en curso), exige el permiso firmado por prevención. */
+  app.post('/ordenes/:id/iniciar', { preHandler: ejecutar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', 'La orden no está pendiente de inicio');
+      const p = await permisoActivoOrden(trx, id);
+      if (o.requiere_loto || p) throw new ErrorSigi(409, 'LOTO_REQUERIDO', 'Esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe firmar antes de iniciar');
+      await trx.updateTable('orden_trabajo').set({ estado: 'EN_EJECUCION', iniciada_por: u.id, iniciada_en: sql`clock_timestamp()` as never }).where('id', '=', id).execute();
+      await registrarEvento(trx, { tipo: 'ORDEN_INICIADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id, ip: req.ip });
+      await publicarAviso(trx, { t: 'orden', id });
+      return { ok: true };
+    });
+  });
+
+  /** Terminar: trabajo realizado, repuestos, lectura del contador (planes por horas o ciclos), retiro de candados y clave o PIN. */
+  app.post('/ordenes/:id/terminar', { preHandler: ejecutar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaTerminarOrden.parse(req.body);
+    await verificarCredencial(db, config, u.id, d.credencial, req.ip);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      if (o.estado !== 'EN_EJECUCION') throw new ErrorSigi(409, 'ESTADO', 'La orden no está en ejecución');
+      const plan = o.plan_id ? await trx.selectFrom('plan_preventivo').select(['frecuencia']).where('id', '=', o.plan_id).executeTakeFirst() : null;
+      const porContador = !!plan && esContador(plan.frecuencia);
+      if (porContador) {
+        if (d.contador_valor == null) throw new ErrorSigi(400, 'VALIDACION', 'Registre la lectura del contador al terminar', { campos: { contador_valor: 'Lectura obligatoria' } });
+        const anterior = await ultimaLectura(trx, o.maquina_id, plan!.frecuencia as 'HORAS' | 'CICLOS');
+        if (anterior !== null && d.contador_valor < anterior) throw new ErrorSigi(400, 'VALIDACION', `La lectura no puede ser menor que la anterior (${anterior})`, { campos: { contador_valor: `Mínimo ${anterior}` } });
+        if (anterior === null || d.contador_valor > anterior) {
+          await trx.insertInto('maquina_lectura').values({ maquina_id: o.maquina_id, tipo: plan!.frecuencia as 'HORAS' | 'CICLOS', valor: d.contador_valor, registrada_por: u.id,
+            observaciones: `Al terminar ${o.codigo}` }).execute();
+        }
+      }
+      const p = await permisoActivoOrden(trx, id);
+      if (p) {
+        if (!d.retiro_candados) throw new ErrorSigi(400, 'VALIDACION', 'Confirme que retiró sus candados según el procedimiento', { campos: { retiro_candados: 'Confirme el retiro de sus candados' } });
+        await trx.updateTable('permiso_loto').set({ retiro_declarado_por: u.id, retiro_declarado_en: sql`clock_timestamp()` as never }).where('id', '=', p.id).execute();
+        await registrarEvento(trx, { tipo: 'LOTO_RETIRO_DECLARADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id, datos: { orden: id }, ip: req.ip });
+      }
+      for (const r of d.repuestos) {
+        let descripcion = r.descripcion ?? ''; let unidad = r.unidad ?? 'unidad';
+        if (r.repuesto_id) {
+          const cat = await trx.selectFrom('repuesto').select(['nombre', 'unidad']).where('id', '=', r.repuesto_id).where('activo', '=', true).executeTakeFirst();
+          if (!cat) throw new ErrorSigi(400, 'VALIDACION', 'Repuesto inválido');
+          descripcion = cat.nombre; unidad = r.unidad || cat.unidad;
+        }
+        if (!descripcion.trim()) throw new ErrorSigi(400, 'VALIDACION', 'Describa el repuesto');
+        await trx.insertInto('orden_repuesto').values({ orden_id: id, repuesto_id: r.repuesto_id ?? null, descripcion, cantidad: r.cantidad, unidad }).execute();
+      }
+      await trx.updateTable('orden_trabajo').set({ estado: 'EJECUTADA', ejecutada_por: u.id, ejecutada_en: sql`clock_timestamp()` as never, trabajo_realizado: d.trabajo_realizado,
+        observaciones: d.observaciones ?? null, contador_valor: d.contador_valor ?? null }).where('id', '=', id).execute();
+      await registrarEvento(trx, { tipo: 'ORDEN_EJECUTADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id, observaciones: d.trabajo_realizado,
+        datos: { metodo: d.credencial.pin ? 'pin' : 'password', repuestos: d.repuestos.length, contador: d.contador_valor ?? null }, ip: req.ip });
+      await actualizarBaseContador(trx, o.plan_id, d.contador_valor ?? null);
+      const siguiente = o.plan_id ? await generarOrdenes(trx, o.plan_id) : [];
+      const m = await trx.selectFrom('maquina').select('nombre').where('id', '=', o.maquina_id).executeTakeFirstOrThrow();
+      const sup = await supervisoresDestino(trx, o.maquina_id, o.especialidad_id ? [o.especialidad_id] : []);
+      await crearNotificacion(trx, { tipo: 'ORDEN_EJECUTADA', ordenId: id, maquinaId: o.maquina_id, prioridad: 'BAJA', titulo: `Orden ejecutada · ${m.nombre} · ${o.codigo}`,
+        cuerpo: `${nombre(u)} ejecutó "${o.titulo}": ${d.trabajo_realizado}`,
+        destinatarios: [...sup.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })), ...(o.creada_por ? [{ usuarioId: o.creada_por, motivo: 'SOLICITANTE' as const }] : [])]
+          .filter((x) => x.usuarioId !== u.id) });
+      await publicarAviso(trx, { t: 'orden', id });
+      return { ok: true, siguiente: siguiente[0] ?? null };
+    });
+  });
+
+  // ------------------------------------------------------------- LOTO de la orden (procedimiento completo, firma de prevención)
+  app.post('/ordenes/:id/loto/iniciar', { preHandler: [ejecutar, exigirPermiso('loto.ejecutar')] }, async (req, reply) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaIniciarBloqueos.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', 'Los bloqueos se inician antes de comenzar la orden');
+      if (await permisoActivoOrden(trx, id)) throw new ErrorSigi(409, 'LOTO_EXISTENTE', 'Ya hay un permiso LOTO activo para esta orden');
+      const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('LOTO') AS c`.execute(trx)).rows[0]!.c;
+      const prev = await prevencionistasDestino(trx, o.maquina_id);
+      const p = await trx.insertInto('permiso_loto').values({ codigo, orden_id: id, maquina_id: o.maquina_id, iniciado_por: u.id, observaciones_tecnico: d.observaciones ?? null,
+        prevencionistas_avisados: prev.length }).returningAll().executeTakeFirstOrThrow();
+      await trx.updateTable('orden_trabajo').set({ estado: 'ESPERA_BLOQUEO' }).where('id', '=', id).execute();
+      await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_INICIADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
+        observaciones: d.observaciones ?? null, datos: { codigo, orden: id }, ip: req.ip });
+      const m = await trx.selectFrom('maquina').select(['nombre', 'ubicacion']).where('id', '=', o.maquina_id).executeTakeFirstOrThrow();
+      await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', requiereReconocimiento: true,
+        titulo: `Permiso LOTO (preventivo) · ${m.nombre} · ${codigo}`,
+        cuerpo: `${nombre(u)} comenzó los bloqueos en ${m.nombre}${m.ubicacion ? ` (${m.ubicacion})` : ''} para la orden ${o.codigo} "${o.titulo}". Diríjase al lugar para revisar y firmar.`,
+        destinatarios: prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+      return { ...p, prevencionistas_notificados: prev.length };
+    });
+    return reply.status(201).send(r);
+  });
+
+  app.post('/ordenes/:id/loto/en-camino', { preHandler: prevencion }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      const p = await permisoActivoOrden(trx, id);
+      if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos pendientes de firma');
+      if (!p.en_camino_en) await trx.updateTable('permiso_loto').set({ en_camino_por: u.id, en_camino_en: sql`clock_timestamp()` as never }).where('id', '=', p.id).execute();
+      await sql`UPDATE notificacion_destinatario nd SET reconocida_en = clock_timestamp() FROM notificacion n
+                 WHERE n.id = nd.notificacion_id AND n.orden_id = ${id} AND n.tipo = 'SOLICITUD_BLOQUEO' AND nd.reconocida_en IS NULL AND nd.usuario_id = ${u.id}`.execute(trx);
+      await registrarEvento(trx, { tipo: 'LOTO_PREVENCION_EN_CAMINO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id, datos: { orden: id }, ip: req.ip });
+      await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId: id, maquinaId: o.maquina_id, prioridad: 'MEDIA', titulo: `Prevención en camino · ${p.codigo}`,
+        cuerpo: `${nombre(u)} va en camino a revisar los bloqueos de ${o.codigo}.`, destinatarios: await ejecutoresOrden(trx, o) });
+      return { ok: true };
+    });
+  });
+
+  app.post('/ordenes/:id/loto/terminar', { preHandler: ejecutar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaTerminarBloqueos.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      const p = await permisoActivoOrden(trx, id);
+      if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos en curso');
+      if (p.terminado_en) throw new ErrorSigi(409, 'YA_TERMINADO', 'Los bloqueos ya se declararon terminados');
+      if (p.iniciado_por !== u.id && o.responsable_id !== u.id) throw new ErrorSigi(403, 'NO_PARTICIPA', 'Solo quien ejecuta la orden declara sus bloqueos');
+      const act = await trx.updateTable('permiso_loto').set({ terminado_en: sql`clock_timestamp()` as never, candados: d.candados, llaves_en_caja: true,
+        observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
+        observaciones: `Candados: ${d.candados}. Llaves en caja de bloqueo departamental.`, datos: { orden: id }, ip: req.ip });
+      const dest = p.en_camino_por ? [p.en_camino_por] : await prevencionistasDestino(trx, o.maquina_id);
+      await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', titulo: `Bloqueos terminados · ${o.codigo} · ${p.codigo}`,
+        cuerpo: `Candados: ${d.candados}. Llaves en la caja departamental. Listo para su revisión y firma.`, destinatarios: dest.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+      return act;
+    });
+  });
+
+  /** Firma del prevencionista (con clave o PIN): la orden pasa a ejecución. En el preventivo no existe autoverificación. */
+  app.post('/ordenes/:id/loto/firmar', { preHandler: prevencion }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaFirmarLoto.parse(req.body);
+    await verificarCredencial(db, config, u.id, d.credencial, req.ip);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      const p = await permisoActivoOrden(trx, id);
+      if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos pendientes de firma');
+      if (!p.terminado_en) throw new ErrorSigi(409, 'BLOQUEOS_EN_CURSO', 'El técnico aún no declara terminados los bloqueos');
+      if (p.iniciado_por === u.id || o.responsable_id === u.id) throw new ErrorSigi(409, 'FIRMA_PROPIA', 'Quien ejecuta el trabajo no puede firmar su propio permiso LOTO');
+      const act = await trx.updateTable('permiso_loto').set({ firmado_por: u.id, firmado_en: sql`clock_timestamp()` as never, observaciones_prevencion: d.observaciones ?? null,
+        en_camino_por: p.en_camino_por ?? u.id, en_camino_en: p.en_camino_en ?? (sql`clock_timestamp()` as never) }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'LOTO_FIRMADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id, observaciones: d.observaciones ?? null,
+        datos: { codigo: p.codigo, orden: id, metodo: d.credencial.pin ? 'pin' : 'password' }, ip: req.ip });
+      await sql`UPDATE notificacion_destinatario nd SET reconocida_en = clock_timestamp() FROM notificacion n
+                 WHERE n.id = nd.notificacion_id AND n.orden_id = ${id} AND n.tipo = 'SOLICITUD_BLOQUEO' AND nd.reconocida_en IS NULL`.execute(trx);
+      await trx.updateTable('orden_trabajo').set({ estado: 'EN_EJECUCION', iniciada_por: p.iniciado_por, iniciada_en: sql`clock_timestamp()` as never }).where('id', '=', id).execute();
+      await registrarEvento(trx, { tipo: 'ORDEN_INICIADA', usuarioId: p.iniciado_por, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id,
+        observaciones: `Permiso LOTO ${p.codigo} firmado por ${nombre(u)}`, ip: req.ip });
+      await crearNotificacion(trx, { tipo: 'TRABAJO_AUTORIZADO', ordenId: id, maquinaId: o.maquina_id, prioridad: 'MEDIA', titulo: `Inicio de trabajo autorizado · ${o.codigo} · ${p.codigo}`,
+        cuerpo: `${nombre(u)} revisó los bloqueos y firmó el permiso LOTO. Puede iniciar "${o.titulo}".`, destinatarios: await ejecutoresOrden(trx, o) });
+      return act;
+    });
+  });
+
+  app.post('/ordenes/:id/loto/rechazar', { preHandler: prevencion }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const { motivo } = esquemaMotivo.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const o = await ordenParaAccion(trx, u, id);
+      const p = await permisoActivoOrden(trx, id);
+      if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos pendientes de firma');
+      await trx.updateTable('permiso_loto').set({ rechazado_en: sql`clock_timestamp()` as never, motivo_rechazo: motivo, terminado_en: null, llaves_en_caja: false }).where('id', '=', p.id).execute();
+      await registrarEvento(trx, { tipo: 'LOTO_CORRECCION_SOLICITADA', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id, observaciones: motivo, datos: { orden: id }, ip: req.ip });
+      await crearNotificacion(trx, { tipo: 'BLOQUEO_RECHAZADO', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', titulo: `Corregir bloqueos · ${o.codigo} · ${p.codigo}`,
+        cuerpo: `${nombre(u)} pidió corregir los bloqueos: ${motivo}`, destinatarios: await ejecutoresOrden(trx, o) });
+      return { ok: true };
+    });
+  });
+
+  // ------------------------------------------------------------- Programas de mantención (carta Gantt)
+  app.get('/programas', { preHandler: ver }, async (req) => {
+    const visibles = consultaMaquinas(db, req.usuario!, true).clearSelect().select('m.id');
+    return db.selectFrom('programa_mantencion as p').innerJoin('usuario as u', 'u.id', 'p.creado_por').leftJoin('archivo as a', 'a.id', 'p.archivo_id')
+      .select(['p.id', 'p.codigo', 'p.titulo', 'p.fecha', 'p.descripcion', 'p.requisitos_produccion', 'p.archivo_id', 'a.nombre_original as archivo_nombre', 'p.creado_en',
+        sql<string>`u.nombres || ' ' || u.apellidos`.as('creado_por'),
+        sql<number>`(SELECT count(*)::int FROM orden_trabajo o WHERE o.programa_id = p.id AND o.maquina_id IN (${visibles}))`.as('ordenes'),
+        sql<number>`(SELECT count(*)::int FROM orden_trabajo o WHERE o.programa_id = p.id AND o.estado = 'EJECUTADA' AND o.maquina_id IN (${visibles}))`.as('ejecutadas')])
+      .orderBy('p.fecha', 'desc').limit(200).execute();
+  });
+
+  app.post('/programas', { preHandler: gestionar }, async (req, reply) => {
+    const u = req.usuario!; const d = esquemaPrograma.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      if (d.archivo_id && !(await trx.selectFrom('archivo').select('id').where('id', '=', d.archivo_id).executeTakeFirst())) {
+        throw new ErrorSigi(400, 'VALIDACION', 'Archivo inválido', { campos: { archivo_id: 'Archivo inválido' } });
+      }
+      const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('PRG') AS c`.execute(trx)).rows[0]!.c;
+      const p = await trx.insertInto('programa_mantencion').values({ codigo, titulo: d.titulo, fecha: d.fecha, descripcion: d.descripcion ?? null,
+        requisitos_produccion: d.requisitos_produccion, archivo_id: d.archivo_id ?? null, creado_por: u.id }).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'PROGRAMA_CREADO', usuarioId: u.id, entidad: 'programa_mantencion', entidadId: p.id, observaciones: `${codigo} · ${d.titulo}`, ip: req.ip });
+      return p;
+    });
+    return reply.status(201).send(r);
+  });
+
+  app.get('/programas/:id', { preHandler: ver }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    const p = await db.selectFrom('programa_mantencion as p').leftJoin('archivo as a', 'a.id', 'p.archivo_id').selectAll('p').select('a.nombre_original as archivo_nombre')
+      .where('p.id', '=', id).executeTakeFirst();
+    if (!p) throw noEncontrado('Programa');
+    const ordenes = await columnasOrden(db).select(['o.equipo', 'o.ejecutores', sql<string | null>`to_char(o.hora_inicio, 'HH24:MI')`.as('hora_inicio'), sql<string | null>`to_char(o.hora_fin, 'HH24:MI')`.as('hora_fin')])
+      .where('o.programa_id', '=', id).where('o.maquina_id', 'in', consultaMaquinas(db, u, true).clearSelect().select('m.id'))
+      .orderBy('o.hora_inicio').orderBy('o.equipo').orderBy('o.creada_en').execute();
+    return { ...p, ordenes };
+  });
+
+  void destinatariosOrden;
+};

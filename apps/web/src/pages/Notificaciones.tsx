@@ -31,7 +31,8 @@ export function Notificaciones() {
             <tr key={n.id}>
               <td style={{ whiteSpace: 'nowrap' }}>{fechaHora(n.creada_en)}</td>
               <td><b>{n.titulo}</b><div style={{ fontSize: '0.85rem' }}>{n.cuerpo}</div>
-                {n.solicitud_id && <Link to={`/app/solicitudes/${n.solicitud_id}`} style={{ fontSize: '0.85rem' }}>Ver solicitud</Link>}</td>
+                {n.solicitud_id && <Link to={`/app/solicitudes/${n.solicitud_id}`} style={{ fontSize: '0.85rem' }}>Ver solicitud</Link>}
+                {n.orden_id && <Link to={`/app/ordenes/${n.orden_id}`} style={{ fontSize: '0.85rem' }}>Ver orden</Link>}</td>
               <td>{MOTIVOS[n.motivo] ?? n.motivo}</td>
               <td style={{ fontSize: '0.85rem' }}>
                 {n.reconocida_en ? <span className="estado verde">Reconocida {fechaHora(n.reconocida_en)}</span>
@@ -41,6 +42,7 @@ export function Notificaciones() {
               </td>
               <td>{!n.reconocida_en && n.requiere_reconocimiento && (
                 n.solicitud_id ? <Link className="btn chico" to={`/app/solicitudes/${n.solicitud_id}`}>Atender</Link>
+                  : n.orden_id ? <Link className="btn chico" to={`/app/ordenes/${n.orden_id}`}>Atender</Link>
                   : <button className="btn chico" disabled={reconocer.isPending} onClick={() => reconocer.mutate(n.id)}>Reconocer</button>
               )}</td>
             </tr>

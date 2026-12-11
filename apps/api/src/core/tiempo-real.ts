@@ -3,7 +3,7 @@ import type { WebSocket } from 'ws';
 
 /** Mensaje que la base publica con pg_notify('sigi_aviso', ...) al confirmar una transacción. */
 export interface Aviso {
-  t: 'notificacion' | 'solicitud';
+  t: 'notificacion' | 'solicitud' | 'orden';
   id?: string;
   usuarios?: string[];   // destinatarios; si falta, se envía a todos los conectados
 }

@@ -5,7 +5,7 @@ import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 
 export interface Notificacion {
-  id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; maquina_id: string | null;
+  id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; orden_id?: string | null; maquina_id: string | null;
   creada_en: string; requiere_reconocimiento: boolean; motivo: string; vista_en: string | null; reconocida_en: string | null;
   repeticiones: number; push_enviado_en: string | null; repetir_seg: number | null; alerta_activa: boolean;
 }
@@ -29,8 +29,9 @@ export function useTiempoReal() {
       ws.onmessage = (ev) => {
         const m = JSON.parse(String(ev.data)) as { t: string; id?: string };
         if (m.t === 'notificacion') void qc.invalidateQueries({ queryKey: ['notificaciones'] });
-        if (m.t === 'solicitud' || m.t === 'notificacion') {
-          for (const k of ['solicitudes', 'panel', 'panel-tecnico', 'loto-pendientes', 'maquinas']) void qc.invalidateQueries({ queryKey: [k] });
+        if (m.t === 'solicitud' || m.t === 'notificacion' || m.t === 'orden') {
+          for (const k of ['solicitudes', 'panel', 'panel-tecnico', 'panel-supervision', 'loto-pendientes', 'maquinas', 'ordenes']) void qc.invalidateQueries({ queryKey: [k] });
+          if (m.t === 'orden' && m.id) void qc.invalidateQueries({ queryKey: ['orden', m.id] });
           if (m.id) void qc.invalidateQueries({ queryKey: ['solicitud', m.id] });
         }
       };
@@ -99,6 +100,7 @@ export function CentroAlertas() {
     mutationFn: (n: Notificacion) => {
       if (n.solicitud_id && ['NUEVA_FALLA', 'FALLA_CRITICA', 'SOLICITUD_DERIVADA'].includes(n.tipo) && puede('solicitud.atender')) return api.post(`/solicitudes/${n.solicitud_id}/reconocer`);
       if (n.solicitud_id && n.tipo === 'SOLICITUD_BLOQUEO' && puede('loto.autorizar')) return api.post(`/solicitudes/${n.solicitud_id}/loto/en-camino`);
+      if (n.orden_id && n.tipo === 'SOLICITUD_BLOQUEO' && puede('loto.autorizar')) return api.post(`/ordenes/${n.orden_id}/loto/en-camino`);
       return api.post(`/notificaciones/${n.id}/reconocer`);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['notificaciones'] }),
@@ -123,6 +125,7 @@ export function CentroAlertas() {
               {actual.tipo === 'SOLICITUD_BLOQUEO' && puede('loto.autorizar') ? 'Voy en camino' : 'Reconocer'}
             </button>
             {actual.solicitud_id && <Link className="btn secundario" to={`/app/solicitudes/${actual.solicitud_id}`}>Ver solicitud</Link>}
+            {actual.orden_id && <Link className="btn secundario" to={`/app/ordenes/${actual.orden_id}`}>Ver orden</Link>}
           </div>
         </div>
       )}

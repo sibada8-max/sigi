@@ -84,12 +84,17 @@ export function Produccion() {
               </div>
               <div className="ubic">{m.codigo} · {m.area}</div>
 
-              {det && (
-                <div className="alerta error" style={{ marginTop: 10 }}>
-                  <b>Detenida hace <span className="mono">{duracion(transcurrido(det.inicio))}</span></b>
-                  <div>{det.categoria === 'TECNICA' ? 'Falla técnica: espera de mantenimiento' : 'Detención operacional'} · {det.codigo}</div>
-                </div>
-              )}
+              {det && (() => {
+                const entregada = m.solicitudes_abiertas.some((s) => s.estado === 'PENDIENTE_PUESTA_EN_MARCHA');
+                return (
+                  <div className={`alerta ${entregada ? 'info' : 'error'}`} style={{ marginTop: 10 }}>
+                    <b>Detenida hace <span className="mono">{duracion(transcurrido(det.inicio))}</span></b>
+                    <div>{entregada
+                      ? 'Mantenimiento terminó y entregó la máquina. Producción debe confirmar la puesta en marcha para cerrar la detención.'
+                      : det.categoria === 'TECNICA' ? 'Falla técnica: espera de mantenimiento' : 'Detención operacional'} · {det.codigo}</div>
+                  </div>
+                );
+              })()}
               {m.fallas_abiertas.map((f) => (
                 <div key={f.id} style={{ fontSize: '0.85rem', marginTop: 6 }}>
                   <span className={`estado ${f.prioridad === 'CRITICA' || f.prioridad === 'ALTA' ? 'rojo' : 'amarillo'}`}>{NOMBRES_PRIORIDAD[f.prioridad as 'ALTA']}</span>{' '}

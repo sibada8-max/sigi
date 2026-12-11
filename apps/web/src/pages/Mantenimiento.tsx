@@ -6,6 +6,7 @@ import { api, fechaHora } from '../lib/api';
 import { Cargando, MensajeError } from '../components/ui';
 import { duracion } from './Produccion';
 import { useEspera } from './Solicitudes';
+import { EstadoOrden } from './Ordenes';
 
 interface FilaPanel {
   id: string; codigo: string; prioridad: keyof typeof NOMBRES_PRIORIDAD; estado: string; estado_nombre: string; descripcion: string; creada_en: string;
@@ -16,7 +17,7 @@ interface Panel {
   hora_servidor: string; pendientes: FilaPanel[]; mias: FilaPanel[]; apoyo: FilaPanel[];
   historial: { id: string; codigo: string; maquina: string; rol: string; finalizada_en: string; estado_final: string | null; trabajo_realizado: string | null; cerrada_en: string | null }[];
   loto: { id: string; codigo: string; solicitud_id: string; maquina: string; iniciado_en: string; terminado_en: string | null; firmado_en: string | null; rechazado_en: string | null; motivo_rechazo: string | null }[];
-  programadas: { mensaje: string };
+  programadas: { id: string; codigo: string; titulo: string; estado: string; fecha_programada: string; requiere_loto: boolean; responsable_id: string | null; maquina: string; dias: number }[];
 }
 
 const clase = (p: string) => (p === 'CRITICA' || p === 'ALTA' ? 'rojo' : p === 'MEDIA' ? 'amarillo' : 'gris');
@@ -70,8 +71,17 @@ export function Mantenimiento() {
             <h2>Piden apoyo ({p.apoyo.length})</h2>
             <div className="rejilla-maquinas">{p.apoyo.map((s) => tarjeta(s, 'Se pidió apoyo'))}</div>
           </>}
-          <h2>Tareas programadas</h2>
-          <p className="vacio">{p.programadas.mensaje}</p>
+          <h2>Tareas programadas ({p.programadas.length})</h2>
+          {p.programadas.length === 0 ? <p className="vacio">Sin órdenes preventivas o programadas para los próximos 7 días.</p> : (
+            <div className="rejilla-maquinas">{p.programadas.map((o) => (
+              <Link key={o.id} to={`/app/ordenes/${o.id}`} className="tarjeta tarjeta-maquina" style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
+                <div className="cabecera" style={{ marginBottom: 4 }}><b>{o.maquina}</b><EstadoOrden o={o} /></div>
+                <div>{o.titulo}</div>
+                <div style={{ fontSize: '0.85rem' }}>{o.codigo} · {o.fecha_programada}{o.requiere_loto ? ' · Requiere LOTO' : ''}{o.responsable_id ? '' : ' · Sin responsable'}</div>
+                <div style={{ marginTop: 8 }}><span className="btn chico">Abrir orden</span></div>
+              </Link>
+            ))}</div>
+          )}
         </>
       ) : (
         <div className="tarjeta tabla-caja" style={{ padding: 0 }}><table>

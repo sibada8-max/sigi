@@ -75,6 +75,11 @@ export const CODIGOS_PERMISO: readonly CodigoPermiso[] = PERMISOS.map((p) => p.c
  */
 export const PERMISOS_SEGURIDAD: readonly CodigoPermiso[] = ['permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar'];
 const SEGURIDAD = PERMISOS_SEGURIDAD;
+/**
+ * Permisos que el administrador no tiene por separación de funciones pero que puede entregar a OTRAS personas mediante perfiles:
+ * los de seguridad y la atención de solicitudes (el administrador no acepta reparaciones; decisión de Luis Sibada, 0.4.0).
+ */
+export const PERMISOS_FUNCION_SEPARADA: readonly CodigoPermiso[] = [...PERMISOS_SEGURIDAD, 'solicitud.atender'];
 
 const SUPERVISOR_TURNO: CodigoPermiso[] = [
   'maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver',
@@ -102,7 +107,8 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
   {
     codigo: 'ADMIN', nombre: 'Administrador general',
     descripcion: 'Administra usuarios, perfiles, estructura de planta, turnos y máquinas.',
-    permisos: CODIGOS_PERMISO.filter((c) => !SEGURIDAD.includes(c)),
+    // Sin permisos de seguridad ni atención de solicitudes: el administrador no acepta reparaciones (decisión de Luis Sibada, 0.4.0).
+    permisos: CODIGOS_PERMISO.filter((c) => !SEGURIDAD.includes(c) && c !== 'solicitud.atender'),
   },
   {
     codigo: 'GERENTE', nombre: 'Gerente', descripcion: 'Consulta general, dashboards y reportes.',

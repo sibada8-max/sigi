@@ -1,0 +1,102 @@
+// Etapa 4: panel de supervisión, plan preventivo con LOTO completo (firma de prevención), programa de mantención (carta Gantt) e indicadores.
+// Ejecutar después de recorrido-tomar-solicitud.mjs (usa supervisor1, tecnico1 con PIN 4815 y prevencion1).
+// Uso: cd e2e && node recorrido-etapa4.mjs
+import { chromium } from 'playwright-core';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+const B = process.env.SIGI_URL ?? 'http://localhost:3000';
+mkdirSync('./capturas', { recursive: true });
+const shot = (p, n) => p.screenshot({ path: `./capturas/${n}.png`, fullPage: true });
+const paso = (t) => console.log('✓', t);
+const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const errores = [];
+async function sesion(usuario, clave) {
+  const p = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  p.on('pageerror', (e) => errores.push(`${usuario}: ${String(e)}`));
+  p.on('console', (m) => { if (m.type() === 'error' && !/status of 40[019]/.test(m.text())) errores.push(`${usuario}: ${m.text()}`); });
+  await p.goto(B + '/login'); await p.fill('#l-user', usuario); await p.fill('#l-pass', clave); await p.click('button[type=submit]');
+  await p.getByText('Hola,').waitFor();
+  return p;
+}
+const enviar = (p) => p.click('.modal button[type=submit]');
+const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+const pdf = process.env.GANTT_PDF ?? '/tmp/gantt/g.pdf';
+if (!existsSync(pdf)) writeFileSync(pdf, '%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+
+// Supervisor: panel de planta.
+const sp = await sesion('supervisor1', 'Supervisor-2027');
+await sp.click('nav >> text=Supervisión'); await sp.getByRole('button', { name: 'Panel de planta' }).waitFor();
+await sp.getByText('Técnicos').first().waitFor();
+await shot(sp, '60-panel-supervision'); paso('el supervisor ve el panel de planta (máquinas, solicitudes, técnicos)');
+
+// Plan preventivo mensual sobre Hartmann 1, con primera ejecución hoy y LOTO obligatorio.
+await sp.click('nav >> text=Preventivo y órdenes'); await sp.getByRole('button', { name: 'Planes preventivos' }).click();
+await sp.getByRole('button', { name: 'Nuevo plan preventivo' }).click();
+const maq = await sp.locator('#p-maq option', { hasText: 'Hartmann 1' }).first().getAttribute('value');
+await sp.selectOption('#p-maq', maq);
+await sp.fill('#p-tit', 'Revisión tablero eléctrico y apriete de bornes'); await sp.fill('#p-desc', 'Medir aislación del motor principal y reapretar bornes');
+await sp.selectOption('#p-frec', 'MENSUAL'); await sp.fill('#p-int', '1'); await sp.fill('#p-fec', hoy); await sp.fill('#p-dur', '90');
+await sp.selectOption('#p-esp', { label: 'Eléctrica' });
+await sp.locator('#p-resp option', { hasText: 'Rojas' }).first().waitFor({ state: 'attached' });
+await sp.selectOption('#p-resp', { label: await sp.locator('#p-resp option', { hasText: 'Rojas' }).first().innerText() });
+await sp.setInputFiles('#p-proc', pdf);
+await shot(sp, '61-nuevo-plan'); await enviar(sp);
+await sp.locator('.modal').waitFor({ state: 'detached' });
+await sp.getByRole('cell', { name: /Revisión tablero eléctrico/ }).waitFor();
+paso('el supervisor crea un plan preventivo mensual con procedimiento PDF y LOTO obligatorio');
+await sp.getByRole('button', { name: 'Agenda' }).click(); await sp.getByText('Revisión tablero eléctrico').first().waitFor();
+await shot(sp, '62-agenda'); paso('SIGI genera la orden de hoy y la muestra en la agenda');
+
+// Programa de mantención (carta Gantt) con su PDF y un trabajo.
+await sp.getByRole('button', { name: 'Programas de mantención' }).click();
+await sp.getByRole('button', { name: 'Nuevo programa' }).click();
+await sp.fill('#pr-tit', 'Detención H2-H3'); await sp.fill('#pr-fec', hoy); await sp.fill('#pr-req', 'Moldeadora limpia\nLínea de agua fresca sin presión');
+await sp.setInputFiles('#pr-arch', pdf); await enviar(sp);
+await sp.locator('tr', { hasText: 'Detención H2-H3' }).getByRole('link').first().click();
+await sp.getByText('Solicitar a producción:').waitFor();
+await sp.getByRole('button', { name: 'Agregar trabajo' }).click();
+await sp.selectOption('#o-maq', maq); await sp.fill('#o-eq', 'Stacker H2'); await sp.fill('#o-tit', 'Cambio de rodamientos del stacker');
+await sp.fill('#o-hi', '08:00'); await sp.fill('#o-hf', '10:00'); await sp.fill('#o-dur', '120'); await sp.fill('#o-ejec', 'Eléctrico de turno');
+await enviar(sp); await sp.getByText('Cambio de rodamientos del stacker').waitFor();
+await shot(sp, '63-programa-carta-gantt'); paso('el supervisor registra la detención (carta Gantt en PDF) con sus trabajos');
+
+// Técnico: ve la orden en "Tareas programadas" y comienza los bloqueos LOTO.
+const tec = await sesion('tecnico1', 'Tecnico-2027');
+await tec.click('nav >> text=Mantenimiento (técnico)');
+await tec.locator('a.tarjeta', { hasText: 'Revisión tablero eléctrico' }).click();
+await tec.getByRole('button', { name: 'Comenzar bloqueos LOTO' }).click();
+await tec.fill('#lobs', 'Interruptor general del tablero TG-H1'); await enviar(tec);
+await tec.getByText(/Bloqueos LOTO iniciados/).waitFor();
+if (await tec.getByRole('button', { name: 'Iniciar trabajo' }).count()) throw new Error('no debe poder iniciar sin firma de prevención');
+await tec.getByRole('button', { name: 'Terminé los bloqueos' }).click();
+await tec.fill('#cand', 'Candado rojo C-07'); await tec.locator('.modal').getByLabel(/llaves en la caja/).check(); await enviar(tec);
+await tec.getByText(/prevención fue notificada/).waitFor();
+await shot(tec, '64-orden-espera-firma'); paso('el técnico declara los bloqueos; la orden espera la firma de prevención (sin autoverificación)');
+
+// Prevención firma desde su bandeja.
+const prev = await sesion('prevencion1', 'Prevencion-2027');
+await prev.click('nav >> text=Permisos LOTO');
+const tarjeta = prev.locator('.tarjeta', { hasText: 'preventivo' }).first();
+await tarjeta.getByText(/Revisión tablero eléctrico/).waitFor();
+await shot(prev, '65-bandeja-loto-preventivo');
+await tarjeta.getByRole('link', { name: 'Revisar y firmar' }).click();
+await prev.getByRole('button', { name: 'Firmar permiso LOTO' }).click();
+await prev.locator('.modal').getByLabel(/Revisé en terreno/).check(); await prev.fill('#cred', 'Prevencion-2027'); await enviar(prev);
+await prev.getByText(/Permiso LOTO firmado: la orden quedó en ejecución/).waitFor();
+await prev.context().close();
+paso('prevención revisa y firma: la orden pasa a ejecución');
+
+// Técnico: trabajo finalizado con PIN; se genera la orden del mes siguiente.
+await tec.reload(); await tec.getByRole('button', { name: 'Trabajo finalizado' }).click();
+await tec.fill('#ot-trab', 'Aislación 500 MΩ; bornes reapretados'); await tec.locator('.modal').getByLabel(/Retiré mis candados/).check();
+await tec.fill('#cred', '4815'); await enviar(tec);
+await tec.getByText(/Orden ejecutada. Se generó la siguiente orden del plan/).waitFor();
+await shot(tec, '66-orden-ejecutada'); paso('el técnico finaliza con su PIN y SIGI genera la siguiente orden del plan');
+await tec.context().close();
+
+// Indicadores.
+await sp.click('nav >> text=Supervisión'); await sp.getByRole('button', { name: 'Indicadores' }).click();
+await sp.getByText(/Cumplimiento/).first().waitFor();
+await shot(sp, '67-indicadores'); paso('indicadores de solicitudes, técnicos y cumplimiento preventivo');
+await sp.context().close();
+console.log('errores de consola:', errores.length ? errores : 'ninguno');
+await browser.close();

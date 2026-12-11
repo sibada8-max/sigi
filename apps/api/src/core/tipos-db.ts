@@ -112,6 +112,7 @@ export interface DB {
   repuesto: RepuestoT; repuesto_usado: RepuestoUsadoT; permiso_loto: PermisoLotoT; configuracion_loto: ConfiguracionLotoT; politica_alerta: PoliticaAlertaT;
   notificacion: NotificacionT; notificacion_destinatario: NotificacionDestinatarioT; suscripcion_push: SuscripcionPushT;
   horario_turno: HorarioTurnoT; rotacion_turno: RotacionTurnoT; rotacion_dia: RotacionDiaT; calendario_cambio: CalendarioCambioT;
+  maquina_lectura: MaquinaLecturaT; plan_preventivo: PlanPreventivoT; orden_trabajo: OrdenTrabajoT; orden_repuesto: OrdenRepuestoT; programa_mantencion: ProgramaMantencionT;
 }
 
 export interface TramoT {
@@ -121,6 +122,7 @@ export interface IntervencionT {
   id: Auto<string>; solicitud_id: string; tecnico_id: string; rol: 'PRINCIPAL' | 'APOYO'; aceptada_en: Auto<Date>; llegada_en: TsNull; finalizada_en: TsNull;
   diagnostico: string | null; causa: string | null; trabajo_realizado: string | null; observaciones: string | null; estado_final: string | null;
   creado_en: Auto<Date>; actualizado_en: Auto<Date>; reemplazada_en: TsNull; reemplazada_por: string | null; motivo_reemplazo: string | null;
+  asignada_por: string | null;
 }
 export interface AccionT {
   id: Generated<string>; solicitud_id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; usuario_id: string; especialidad_id: string | null; motivo: string; ocurrido_en: Auto<Date>;
@@ -131,7 +133,7 @@ export interface RepuestoUsadoT {
   id: Auto<string>; intervencion_id: string; repuesto_id: string | null; descripcion: string; cantidad: ColumnType<string, number | string, never>; unidad: string; registrado_en: Auto<Date>;
 }
 export interface PermisoLotoT {
-  id: Auto<string>; codigo: string; solicitud_id: string; maquina_id: string; iniciado_por: string; iniciado_en: Auto<Date>; terminado_en: TsNull;
+  id: Auto<string>; codigo: string; solicitud_id: string | null; orden_id: string | null; maquina_id: string; iniciado_por: string; iniciado_en: Auto<Date>; terminado_en: TsNull;
   candados: string | null; llaves_en_caja: Generated<boolean>; observaciones_tecnico: string | null; en_camino_por: string | null; en_camino_en: TsNull;
   firmado_por: string | null; firmado_en: TsNull; observaciones_prevencion: string | null; rechazado_en: TsNull; motivo_rechazo: string | null;
   retiro_declarado_por: string | null; retiro_declarado_en: TsNull; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
@@ -142,7 +144,7 @@ export interface ConfiguracionLotoT { id: Generated<boolean>; autoverificacion_a
   prevencion_dias: Generated<number[]>; prevencion_desde: Generated<string>; prevencion_hasta: Generated<string>; actualizado_en: Auto<Date> }
 export interface PoliticaAlertaT { prioridad: string; repetir_seg: number; escalar_seg: number; max_repeticiones: number; actualizado_en: Auto<Date> }
 export interface NotificacionT {
-  id: Auto<string>; tipo: string; solicitud_id: string | null; maquina_id: string | null; prioridad: string; titulo: string; cuerpo: string;
+  id: Auto<string>; tipo: string; solicitud_id: string | null; orden_id: string | null; maquina_id: string | null; prioridad: string; titulo: string; cuerpo: string;
   requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>;
 }
 export interface NotificacionDestinatarioT {
@@ -151,4 +153,34 @@ export interface NotificacionDestinatarioT {
 }
 export interface SuscripcionPushT {
   id: Auto<string>; usuario_id: string; endpoint: string; p256dh: string; auth: string; agente: string | null; creada_en: Auto<Date>; revocada_en: TsNull; ultimo_error: string | null;
+}
+
+export type Frecuencia = 'DIARIA' | 'SEMANAL' | 'MENSUAL' | 'TRIMESTRAL' | 'SEMESTRAL' | 'ANUAL' | 'HORAS' | 'CICLOS';
+type Numero = ColumnType<string, number | string, number | string>;
+type NumeroNull = ColumnType<string | null, number | string | null | undefined, number | string | null>;
+export interface MaquinaLecturaT {
+  id: Auto<string>; maquina_id: string; tipo: 'HORAS' | 'CICLOS'; valor: Numero; origen: Generated<string>; observaciones: string | null;
+  registrada_por: string; registrada_en: Auto<Date>;
+}
+export interface PlanPreventivoT {
+  id: Auto<string>; codigo: string; maquina_id: string; titulo: string; descripcion: string | null; especialidad_id: string | null; responsable_id: string | null;
+  frecuencia: Frecuencia; intervalo: number; duracion_estimada_min: number; requiere_loto: boolean; proxima_fecha: ColumnType<string | null, string | null | undefined, string | null>;
+  contador_base: NumeroNull; aviso_dias: Generated<number>; procedimiento_id: string | null; activo: Generated<boolean>; creado_por: string;
+  creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export type EstadoOrden = 'PROGRAMADA' | 'ESPERA_BLOQUEO' | 'EN_EJECUCION' | 'EJECUTADA' | 'INCUMPLIDA' | 'ANULADA';
+export interface OrdenTrabajoT {
+  id: Auto<string>; codigo: string; plan_id: string | null; maquina_id: string; tipo: Generated<'PREVENTIVA' | 'PROGRAMADA'>; titulo: string; descripcion: string | null;
+  especialidad_id: string | null; responsable_id: string | null; fecha_programada: ColumnType<string, string, string>; duracion_estimada_min: number; requiere_loto: boolean;
+  estado: Generated<EstadoOrden>; iniciada_por: string | null; iniciada_en: TsNull; ejecutada_por: string | null; ejecutada_en: TsNull;
+  trabajo_realizado: string | null; observaciones: string | null; contador_valor: NumeroNull; motivo_cierre: string | null; cerrada_por: string | null;
+  reprogramada_desde: string | null; aviso_proximo_en: TsNull; aviso_atraso_en: TsNull; creada_por: string | null; creada_en: Auto<Date>; actualizado_en: Auto<Date>;
+  programa_id: string | null; equipo: string | null; ejecutores: string | null; hora_inicio: string | null; hora_fin: string | null;
+}
+export interface OrdenRepuestoT {
+  id: Auto<string>; orden_id: string; repuesto_id: string | null; descripcion: string; cantidad: Numero; unidad: string; registrado_en: Auto<Date>;
+}
+export interface ProgramaMantencionT {
+  id: Auto<string>; codigo: string; titulo: string; fecha: string; descripcion: string | null; requisitos_produccion: Generated<string[]>; archivo_id: string | null;
+  creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }

@@ -1,0 +1,300 @@
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { NOMBRES_FRECUENCIA } from '@sigi/shared';
+import { api, fechaHora } from '../lib/api';
+import { useSesion } from '../lib/sesion';
+import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
+import { CampoCredencial, type Credencial } from '../components/Credencial';
+import { PasosLoto, type PermisoLoto } from './Atencion';
+
+export const NOMBRES_ESTADO_ORDEN: Record<string, string> = {
+  PROGRAMADA: 'Programada', ESPERA_BLOQUEO: 'Esperando LOTO', EN_EJECUCION: 'En ejecución', EJECUTADA: 'Ejecutada', INCUMPLIDA: 'Incumplida', ANULADA: 'Anulada',
+};
+export interface FilaOrden {
+  id: string; codigo: string; tipo: string; titulo: string; descripcion: string | null; estado: string; fecha_programada: string; duracion_estimada_min: number;
+  requiere_loto: boolean; plan_id: string | null; maquina_id: string; responsable_id: string | null; especialidad_id: string | null; maquina: string; area: string; nave: string;
+  especialidad: string | null; plan_codigo: string | null; frecuencia: string | null; responsable: string | null; dias: number; loto: string | null;
+  iniciada_en: string | null; ejecutada_en: string | null; motivo_cierre: string | null; reprogramada_desde: string | null;
+  equipo?: string | null; ejecutores?: string | null; hora_inicio?: string | null; hora_fin?: string | null;
+}
+interface DetalleOrden extends Omit<FilaOrden, 'loto'> {
+  trabajo_realizado: string | null; observaciones: string | null; contador_valor: string | null; iniciada_por: string | null; ejecutada_por: string | null;
+  creada_en: string; loto: PermisoOrden[]; soy_responsable: boolean; inicio_loto_mio: boolean;
+  plan: { id: string; codigo: string; frecuencia: string; intervalo: number; procedimiento_id: string | null; procedimiento_nombre: string | null } | null;
+  repuestos: { id: string; descripcion: string; cantidad: string; unidad: string }[];
+  eventos: { id: string; tipo: string; ocurrido_en: string; observaciones: string | null; usuario: string | null }[];
+}
+interface PermisoOrden extends Omit<PermisoLoto, 'tecnico' | 'firmado_por' | 'en_camino_por'> { iniciado_por: string; tecnico: string; firmado_por_nombre: string | null; en_camino_por_nombre: string | null }
+
+/** Marca de estado de la orden, con atraso visible. */
+export function EstadoOrden({ o }: { o: Pick<FilaOrden, 'estado' | 'dias'> }) {
+  const atrasada = ['PROGRAMADA', 'ESPERA_BLOQUEO', 'EN_EJECUCION'].includes(o.estado) && o.dias < 0;
+  const clase = o.estado === 'EJECUTADA' ? 'verde' : o.estado === 'INCUMPLIDA' || atrasada ? 'rojo' : o.estado === 'ANULADA' ? 'gris' : 'amarillo';
+  return <span className={`estado ${clase}`}>{NOMBRES_ESTADO_ORDEN[o.estado] ?? o.estado}{atrasada ? ` · ${-o.dias} día(s) de atraso` : ''}</span>;
+}
+
+export const textoFrecuencia = (f: string | null, intervalo?: number) => {
+  if (!f) return 'Orden puntual';
+  const n = NOMBRES_FRECUENCIA[f as keyof typeof NOMBRES_FRECUENCIA] ?? f;
+  if (f === 'HORAS') return `Cada ${intervalo ?? ''} horas de funcionamiento`;
+  if (f === 'CICLOS') return `Cada ${intervalo ?? ''} ciclos`;
+  return intervalo && intervalo > 1 ? `${n} (cada ${intervalo})` : n;
+};
+
+/** Diálogo con motivo obligatorio (incumplir, anular, pedir corrección de bloqueos). */
+function DialogoMotivo({ titulo, ayuda, ruta, alListo, alCerrar }: { titulo: string; ayuda?: string; ruta: string; alListo: () => void; alCerrar: () => void }) {
+  const [motivo, setMotivo] = useState('');
+  const m = useMutation({ mutationFn: () => api.post(ruta, { motivo }), onSuccess: alListo });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={titulo} alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate(); }}>
+        {ayuda && <p>{ayuda}</p>}
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="mot">Motivo *</label>
+          <textarea id="mot" required minLength={3} value={motivo} onChange={(x) => setMotivo(x.target.value)} />{e.motivo && <span className="error">{e.motivo}</span>}</div>
+        <button className="btn" type="submit" disabled={m.isPending}>Confirmar</button>
+      </form>
+    </Modal>
+  );
+}
+
+export function SelectorTecnico({ maquinaId, valor, alCambiar, id = 'tec', vacio = 'Sin responsable (técnicos de la especialidad)' }: { maquinaId: string; valor: string; alCambiar: (v: string) => void; id?: string; vacio?: string }) {
+  const q = useQuery({ queryKey: ['tecnicos-maquina', maquinaId], queryFn: () => api.get<{ id: string; nombres: string; apellidos: string; especialidad: string | null; turnos: string | null }[]>(`/maquinas/${maquinaId}/tecnicos`), enabled: !!maquinaId });
+  return (
+    <select id={id} value={valor} onChange={(x) => alCambiar(x.target.value)}>
+      <option value="">{vacio}</option>
+      {q.data?.map((t) => <option key={t.id} value={t.id}>{t.nombres} {t.apellidos}{t.especialidad ? ` · ${t.especialidad}` : ''}{t.turnos ? ` · ${t.turnos}` : ''}</option>)}
+    </select>
+  );
+}
+
+type Dialogo = null | 'terminar' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar' | 'loto-rechazar' | 'reprogramar' | 'incumplir' | 'anular' | 'asignar';
+
+/** Detalle de una orden de trabajo: ejecución con LOTO completo, cierre con clave y gestión (reprogramar, incumplir, anular, asignar). */
+export function DetalleOrden() {
+  const { id } = useParams();
+  const { puede, yo } = useSesion();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['orden', id], queryFn: () => api.get<DetalleOrden>(`/ordenes/${id}`), refetchInterval: 20_000 });
+  const [dialogo, setDialogo] = useState<Dialogo>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const refrescar = () => { for (const k of ['orden', 'ordenes', 'panel-tecnico', 'planes', 'loto-pendientes', 'programa']) void qc.invalidateQueries({ queryKey: [k] }); };
+  const simple = useMutation({ mutationFn: ({ ruta }: { ruta: string; ok: string }) => api.post(`/ordenes/${id}/${ruta}`), onSuccess: (_d, v) => { setAviso(v.ok); refrescar(); } });
+  const hecho = (t: string) => { setDialogo(null); setAviso(t); refrescar(); };
+  if (q.isLoading) return <Cargando />;
+  if (q.error) return <MensajeError error={q.error} />;
+  const o = q.data!;
+  const loto = o.loto.find((p) => !p.retiro_declarado_en) ?? null;
+  const ejecutor = puede('solicitud.atender');
+  const gestor = puede('preventivo.gestionar');
+  const botones: ReactNode[] = [];
+  const b = (k: string, t: string, f: () => void, c = 'btn') => botones.push(<button key={k} className={c} disabled={simple.isPending} onClick={() => { setAviso(null); f(); }}>{t}</button>);
+  if (ejecutor && o.estado === 'PROGRAMADA' && !loto) {
+    if (o.requiere_loto) b('lini', 'Comenzar bloqueos LOTO', () => setDialogo('loto-iniciar'), 'btn peligro grande');
+    else {
+      b('ini', 'Iniciar trabajo', () => simple.mutate({ ruta: 'iniciar', ok: 'Trabajo iniciado.' }), 'btn exito grande');
+      if (puede('loto.ejecutar')) b('lini', 'Comenzar bloqueos LOTO (intervendré el equipo)', () => setDialogo('loto-iniciar'), 'btn peligro');
+    }
+  }
+  if (ejecutor && loto && !loto.firmado_en && !loto.terminado_en && (loto.iniciado_por === yo?.id || o.soy_responsable)) b('lter', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
+  if (ejecutor && o.estado === 'EN_EJECUCION') b('fin', 'Trabajo finalizado', () => setDialogo('terminar'), 'btn exito grande');
+  if (puede('loto.autorizar') && loto && !loto.firmado_en) {
+    if (!loto.en_camino_en) b('pcam', 'Voy en camino (prevención)', () => simple.mutate({ ruta: 'loto/en-camino', ok: 'Registrado: prevención en camino.' }));
+    if (loto.terminado_en) {
+      b('firm', 'Firmar permiso LOTO', () => setDialogo('loto-firmar'), 'btn exito');
+      b('pcorr', 'Pedir corrección de bloqueos', () => setDialogo('loto-rechazar'), 'btn secundario');
+    }
+  }
+  if (gestor && o.estado === 'PROGRAMADA') {
+    b('asig', o.responsable ? 'Cambiar responsable' : 'Asignar responsable', () => setDialogo('asignar'), 'btn secundario');
+    b('rep', 'Reprogramar', () => setDialogo('reprogramar'), 'btn secundario');
+    b('inc', 'Registrar incumplimiento', () => setDialogo('incumplir'), 'btn secundario');
+    b('anu', 'Anular', () => setDialogo('anular'), 'btn secundario');
+  }
+  const paso = o.estado === 'PROGRAMADA' ? (o.requiere_loto ? 'esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe revisar y firmar antes de iniciar.' : 'cuando comience, presione "Iniciar trabajo".')
+    : o.estado === 'ESPERA_BLOQUEO' ? (!loto?.terminado_en ? 'termine de colocar los candados y declare los bloqueos.' : 'espere la revisión y firma de prevención.')
+    : o.estado === 'EN_EJECUCION' ? 'al terminar, presione "Trabajo finalizado" y confirme con su clave.' : null;
+  return (
+    <div>
+      <div className="cabecera">
+        <div><h1 style={{ marginBottom: 2 }}>Orden {o.codigo}</h1><div>{o.titulo}</div></div>
+        <EstadoOrden o={o} />
+      </div>
+      <div className={`panel-accion ${o.estado === 'ESPERA_BLOQUEO' ? 'loto' : ''}`}>
+        <h2 style={{ marginTop: 0 }}>Acciones</h2>
+        {aviso && <div className="alerta ok">{aviso}</div>}
+        <MensajeError error={simple.error} />
+        {paso && <p style={{ margin: '0 0 8px' }}><b>Siguiente paso:</b> {paso}</p>}
+        {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
+      </div>
+      <div className="rejilla">
+        <div className="tarjeta">
+          <h2>Trabajo</h2>
+          <p><b>Máquina:</b> <Link to={`/app/maquinas/${o.maquina_id}`}>{o.maquina}</Link> ({o.nave} · {o.area}){o.equipo ? ` · ${o.equipo}` : ''}</p>
+          <p><b>Fecha programada:</b> {o.fecha_programada}{o.hora_inicio ? ` · ${o.hora_inicio}–${o.hora_fin ?? ''}` : ''} · {o.duracion_estimada_min} min estimados</p>
+          <p><b>Responsable:</b> {o.responsable ?? 'Sin asignar'}{o.especialidad ? ` · ${o.especialidad}` : ''}{o.ejecutores ? ` · Programa: ${o.ejecutores}` : ''}</p>
+          <p><b>LOTO:</b> {o.requiere_loto ? 'Obligatorio (procedimiento completo con firma de prevención)' : 'No requerido por el plan'}</p>
+          {o.plan && <p><b>Plan:</b> {o.plan.codigo} · {textoFrecuencia(o.plan.frecuencia, o.plan.intervalo)}
+            {o.plan.procedimiento_id && <> · <a href={`/api/archivos/${o.plan.procedimiento_id}`} target="_blank" rel="noreferrer">Procedimiento: {o.plan.procedimiento_nombre}</a></>}</p>}
+          {o.descripcion && <p style={{ whiteSpace: 'pre-wrap' }}>{o.descripcion}</p>}
+          {o.motivo_cierre && <div className="alerta aviso">{o.motivo_cierre}</div>}
+          {o.reprogramada_desde && <p style={{ fontSize: '0.85rem' }}>Reprogramada desde <Link to={`/app/ordenes/${o.reprogramada_desde}`}>la orden anterior</Link>.</p>}
+        </div>
+        <div className="tarjeta">
+          <h2>Ejecución</h2>
+          <p>Inicio: {fechaHora(o.iniciada_en)} · Término: {fechaHora(o.ejecutada_en)}</p>
+          {o.trabajo_realizado && <p><b>Trabajo realizado:</b> {o.trabajo_realizado}</p>}
+          {o.observaciones && <p><b>Observaciones:</b> {o.observaciones}</p>}
+          {o.contador_valor && <p><b>Lectura al terminar:</b> {o.contador_valor}</p>}
+          {o.repuestos.length > 0 && <><b>Repuestos</b><ul>{o.repuestos.map((r) => <li key={r.id}>{r.descripcion}: {Number(r.cantidad)} {r.unidad}</li>)}</ul></>}
+        </div>
+      </div>
+      {o.loto.length > 0 && (
+        <div className="tarjeta"><h2>Permiso LOTO</h2>
+          {o.loto.map((p) => <PasosLoto key={p.id} p={{ ...p, tecnico: p.tecnico, firmado_por: p.firmado_por_nombre, en_camino_por: p.en_camino_por_nombre, autoverificacion_disponible: false } as PermisoLoto} />)}
+        </div>
+      )}
+      <div className="tarjeta tabla-caja" style={{ padding: 0 }}><table>
+        <thead><tr><th>Fecha y hora</th><th>Evento</th><th>Responsable</th><th>Observaciones</th></tr></thead>
+        <tbody>{o.eventos.map((e) => <tr key={e.id}><td>{fechaHora(e.ocurrido_en)}</td><td className="mono">{e.tipo}</td><td>{e.usuario ?? 'SIGI'}</td><td>{e.observaciones ?? '—'}</td></tr>)}</tbody>
+      </table></div>
+
+      {dialogo === 'terminar' && <DialogoTerminar o={o} lotoFirmado={!!loto?.firmado_en} alListo={(sig) => hecho(`Orden ejecutada.${sig ? ' Se generó la siguiente orden del plan.' : ''}`)} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-iniciar' && <DialogoSimple titulo="Comenzar bloqueos LOTO" ruta={`/ordenes/${id}/loto/iniciar`} campo={{ id: 'lobs', etiqueta: 'Equipos a bloquear (opcional)', clave: 'observaciones' }}
+        ayuda="Prevención recibe la alerta de inmediato para ir a revisar. El trabajo no puede iniciar hasta que el prevencionista firme."
+        alListo={() => hecho('Bloqueos LOTO iniciados: se avisó a prevención.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-terminar' && <DialogoBloqueos ruta={`/ordenes/${id}/loto/terminar`} alListo={() => hecho('Bloqueos terminados: prevención fue notificada para revisar y firmar.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-firmar' && <DialogoFirma ruta={`/ordenes/${id}/loto/firmar`} alListo={() => hecho('Permiso LOTO firmado: la orden quedó en ejecución.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta={`/ordenes/${id}/loto/rechazar`} alListo={() => hecho('Corrección solicitada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'incumplir' && <DialogoMotivo titulo="Registrar incumplimiento" ayuda="La orden queda incumplida y el plan continúa con el periodo siguiente." ruta={`/ordenes/${id}/incumplir`} alListo={() => hecho('Incumplimiento registrado.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'anular' && <DialogoMotivo titulo="Anular orden" ruta={`/ordenes/${id}/anular`} alListo={() => hecho('Orden anulada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'reprogramar' && <DialogoReprogramar id={o.id} atrasada={o.dias < 0} alListo={() => hecho('Orden reprogramada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'asignar' && <DialogoAsignar o={o} alListo={() => hecho('Responsable asignado y notificado.')} alCerrar={() => setDialogo(null)} />}
+    </div>
+  );
+}
+
+function DialogoSimple({ titulo, ruta, ayuda, campo, alListo, alCerrar }: { titulo: string; ruta: string; ayuda: string; campo: { id: string; etiqueta: string; clave: string }; alListo: () => void; alCerrar: () => void }) {
+  const [v, setV] = useState('');
+  const m = useMutation({ mutationFn: () => api.post(ruta, { [campo.clave]: v || null }), onSuccess: alListo });
+  return (
+    <Modal titulo={titulo} alCerrar={alCerrar}>
+      <form onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+        <p>{ayuda}</p><MensajeError error={m.error} />
+        <div className="campo"><label htmlFor={campo.id}>{campo.etiqueta}</label><textarea id={campo.id} value={v} onChange={(x) => setV(x.target.value)} /></div>
+        <button className="btn peligro" type="submit" disabled={m.isPending}>Confirmar</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoBloqueos({ ruta, alListo, alCerrar }: { ruta: string; alListo: () => void; alCerrar: () => void }) {
+  const [candados, setCandados] = useState(''); const [llaves, setLlaves] = useState(false);
+  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, llaves_en_caja: llaves }), onSuccess: alListo });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo="Bloqueos terminados" alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="cand">Candados colocados *</label><input id="cand" required value={candados} onChange={(x) => setCandados(x.target.value)} />{e.candados && <span className="error">{e.candados}</span>}</div>
+        <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required /> Dejé las llaves en la caja de bloqueo departamental</label>
+        <button className="btn peligro" type="submit" disabled={m.isPending}>Declarar bloqueos terminados</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoFirma({ ruta, alListo, alCerrar }: { ruta: string; alListo: () => void; alCerrar: () => void }) {
+  const [rev, setRev] = useState(false); const [obs, setObs] = useState(''); const [cred, setCred] = useState<Credencial>({});
+  const m = useMutation({ mutationFn: () => api.post(ruta, { credencial: cred, bloqueos_revisados: rev, observaciones: obs || null }), onSuccess: alListo });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo="Firmar permiso LOTO" alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        <label className="casilla"><input type="checkbox" checked={rev} onChange={(x) => setRev(x.target.checked)} required /> Revisé en terreno los bloqueos, candados y llaves en la caja</label>
+        <div className="campo"><label htmlFor="fobs">Observaciones</label><textarea id="fobs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+        <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
+        <button className="btn exito" type="submit" disabled={m.isPending}>Firmar</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoReprogramar({ id, atrasada, alListo, alCerrar }: { id: string; atrasada: boolean; alListo: () => void; alCerrar: () => void }) {
+  const [f, setF] = useState(''); const [motivo, setMotivo] = useState('');
+  const m = useMutation({ mutationFn: () => api.post(`/ordenes/${id}/reprogramar`, { fecha_programada: f, motivo }), onSuccess: alListo });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo="Reprogramar orden" alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        {atrasada && <div className="alerta aviso">La orden está atrasada: quedará registrada como incumplida y se creará una nueva orden para la nueva fecha.</div>}
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="rf">Nueva fecha *</label><input id="rf" type="date" required value={f} onChange={(x) => setF(x.target.value)} />{e.fecha_programada && <span className="error">{e.fecha_programada}</span>}</div>
+        <div className="campo"><label htmlFor="rm">Motivo *</label><textarea id="rm" required minLength={3} value={motivo} onChange={(x) => setMotivo(x.target.value)} /></div>
+        <button className="btn" type="submit" disabled={m.isPending}>Reprogramar</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoAsignar({ o, alListo, alCerrar }: { o: Pick<FilaOrden, 'id' | 'maquina_id' | 'responsable_id'>; alListo: () => void; alCerrar: () => void }) {
+  const [t, setT] = useState(o.responsable_id ?? '');
+  const m = useMutation({ mutationFn: () => api.post(`/ordenes/${o.id}/asignar`, { responsable_id: t }), onSuccess: alListo });
+  return (
+    <Modal titulo="Responsable de la orden" alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="asg">Técnico *</label><SelectorTecnico id="asg" maquinaId={o.maquina_id} valor={t} alCambiar={setT} vacio="Elija un técnico" /></div>
+        <button className="btn" type="submit" disabled={m.isPending || !t}>Asignar y notificar</button>
+      </form>
+    </Modal>
+  );
+}
+
+interface RepuestoCat { id: string; codigo: string; nombre: string; unidad: string }
+function DialogoTerminar({ o, lotoFirmado, alListo, alCerrar }: { o: DetalleOrden; lotoFirmado: boolean; alListo: (siguiente: boolean) => void; alCerrar: () => void }) {
+  const cat = useQuery({ queryKey: ['repuestos'], queryFn: () => api.get<RepuestoCat[]>('/repuestos') });
+  const [trabajo, setTrabajo] = useState(''); const [obs, setObs] = useState(''); const [contador, setContador] = useState('');
+  const [reps, setReps] = useState<{ repuesto_id: string; descripcion: string; cantidad: string }[]>([]);
+  const [retiro, setRetiro] = useState(false); const [cred, setCred] = useState<Credencial>({});
+  const porContador = o.plan?.frecuencia === 'HORAS' || o.plan?.frecuencia === 'CICLOS';
+  const m = useMutation({
+    mutationFn: () => api.post<{ siguiente: string | null }>(`/ordenes/${o.id}/terminar`, {
+      credencial: cred, trabajo_realizado: trabajo, observaciones: obs || null, contador_valor: contador === '' ? null : Number(contador),
+      repuestos: reps.map((r) => ({ repuesto_id: r.repuesto_id || null, descripcion: r.descripcion || undefined, cantidad: r.cantidad })), retiro_candados: lotoFirmado ? retiro : undefined,
+    }),
+    onSuccess: (r) => alListo(!!r.siguiente),
+  });
+  const e = erroresDeCampo(m.error);
+  const enviar = (ev: FormEvent) => { ev.preventDefault(); m.mutate(); };
+  return (
+    <Modal titulo="Trabajo finalizado" alCerrar={alCerrar}>
+      <form onSubmit={enviar}>
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="ot-trab">Trabajo realizado *</label><textarea id="ot-trab" required minLength={3} value={trabajo} onChange={(x) => setTrabajo(x.target.value)} />{e.trabajo_realizado && <span className="error">{e.trabajo_realizado}</span>}</div>
+        {porContador && <div className="campo"><label htmlFor="ot-cont">Lectura del {o.plan?.frecuencia === 'HORAS' ? 'horómetro' : 'contador de ciclos'} *</label>
+          <input id="ot-cont" type="number" min="0" step="any" required value={contador} onChange={(x) => setContador(x.target.value)} />{e.contador_valor && <span className="error">{e.contador_valor}</span>}</div>}
+        <div className="campo"><label>Repuestos utilizados</label>
+          {reps.map((r, i) => (
+            <div key={i} className="acciones" style={{ marginBottom: 6 }}>
+              <select aria-label="Repuesto" value={r.repuesto_id} onChange={(x) => setReps(reps.map((y, j) => (j === i ? { ...y, repuesto_id: x.target.value } : y)))} style={{ flex: 2 }}>
+                <option value="">Otro (describir)</option>{cat.data?.map((c) => <option key={c.id} value={c.id}>{c.nombre} ({c.codigo})</option>)}
+              </select>
+              {!r.repuesto_id && <input aria-label="Descripción" placeholder="Descripción" value={r.descripcion} onChange={(x) => setReps(reps.map((y, j) => (j === i ? { ...y, descripcion: x.target.value } : y)))} style={{ flex: 2 }} />}
+              <input aria-label="Cantidad" type="number" min="0.001" step="any" value={r.cantidad} onChange={(x) => setReps(reps.map((y, j) => (j === i ? { ...y, cantidad: x.target.value } : y)))} style={{ width: 90 }} />
+              <button type="button" className="btn secundario chico" onClick={() => setReps(reps.filter((_y, j) => j !== i))}>Quitar</button>
+            </div>
+          ))}
+          <button type="button" className="btn secundario chico" onClick={() => setReps([...reps, { repuesto_id: '', descripcion: '', cantidad: '1' }])}>Agregar repuesto</button>
+        </div>
+        <div className="campo"><label htmlFor="ot-obs">Observaciones</label><textarea id="ot-obs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+        {lotoFirmado && <label className="casilla"><input type="checkbox" checked={retiro} onChange={(x) => setRetiro(x.target.checked)} required /> Retiré mis candados según el procedimiento LOTO (cada persona retira solo su propio candado)</label>}
+        <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
+        <button className="btn exito" type="submit" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Confirmar trabajo finalizado'}</button>
+      </form>
+    </Modal>
+  );
+}
