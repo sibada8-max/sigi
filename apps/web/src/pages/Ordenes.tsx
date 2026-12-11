@@ -217,14 +217,17 @@ function DialogoSimple({ titulo, ruta, ayuda, campo, alListo, alCerrar }: { titu
 }
 
 function DialogoBloqueos({ ruta, alListo, alCerrar }: { ruta: string; alListo: () => void; alCerrar: () => void }) {
-  const [candados, setCandados] = useState(''); const [llaves, setLlaves] = useState(false);
-  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, llaves_en_caja: llaves }), onSuccess: alListo });
+  const [candados, setCandados] = useState(''); const [llaves, setLlaves] = useState(false); const [personal, setPersonal] = useState('');
+  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, candado_personal: personal, llaves_en_caja: llaves }), onSuccess: alListo });
   const e = erroresDeCampo(m.error);
   return (
     <Modal titulo="Bloqueos terminados" alCerrar={alCerrar}>
       <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
         <MensajeError error={m.error} />
         <div className="campo"><label htmlFor="cand">Candados colocados *</label><input id="cand" required value={candados} onChange={(x) => setCandados(x.target.value)} />{e.candados && <span className="error">{e.candados}</span>}</div>
+        <div className="campo"><label htmlFor="cand-personal">Su candado personal *</label><input id="cand-personal" required value={personal} onChange={(x) => setPersonal(x.target.value)} />
+          {e.candado_personal && <span className="error">{e.candado_personal}</span>}
+          <small style={{ color: 'var(--gris-3)' }}>Los ejecutores registran su propio candado en el permiso.</small></div>
         <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required /> Dejé las llaves en la caja de bloqueo departamental</label>
         <button className="btn peligro" type="submit" disabled={m.isPending}>Declarar bloqueos terminados</button>
       </form>

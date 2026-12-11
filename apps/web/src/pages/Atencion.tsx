@@ -1,3 +1,4 @@
+import { PanelCandados } from '../components/PanelCandados';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ESTADOS_FINALES, NOMBRES_ESTADO_FINAL, NOMBRES_PRIORIDAD } from '@sigi/shared';
@@ -285,18 +286,23 @@ function DialogoLotoIniciar({ id, alListo, alCerrar }: { id: string; alListo: (n
 
 function DialogoLotoTerminar({ id, loto, alListo, alCerrar }: { id: string; loto: PermisoLoto; alListo: () => void; alCerrar: () => void }) {
   const [candados, setCandados] = useState(loto.candados ?? '');
+  const [personal, setPersonal] = useState('');
   const [llaves, setLlaves] = useState(false);
   const [obs, setObs] = useState('');
   const m = usePost(`/solicitudes/${id}/loto/terminar`, alListo);
   const e = erroresDeCampo(m.error);
   return (
     <Modal titulo={`Terminar bloqueos · ${loto.codigo}`} alCerrar={alCerrar}>
-      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ candados, llaves_en_caja: llaves, observaciones: obs || null }); }}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ candados, candado_personal: personal, llaves_en_caja: llaves, observaciones: obs || null }); }}>
         {loto.motivo_rechazo && <div className="alerta error">Prevención pidió corregir: {loto.motivo_rechazo}</div>}
-        <Errores error={m.error} campos={['candados', 'llaves_en_caja']} />
+        <Errores error={m.error} campos={['candados', 'candado_personal', 'llaves_en_caja']} />
         <div className="campo"><label htmlFor="cand">Candados colocados *</label>
           <input id="cand" required value={candados} onChange={(x) => setCandados(x.target.value)} placeholder="Ej.: C-12, C-13" />
           {e.candados && <span className="error">{e.candados}</span>}</div>
+        <div className="campo"><label htmlFor="cand-personal">Su candado personal *</label>
+          <input id="cand-personal" required value={personal} onChange={(x) => setPersonal(x.target.value)} placeholder="Ej.: candado rojo 07" />
+          {e.candado_personal && <span className="error">{e.candado_personal}</span>}
+          <small style={{ color: 'var(--gris-3)' }}>Cada persona que trabaje pone su propio candado; los demás lo registran en el permiso.</small></div>
         <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required />
           Dejé las llaves en la caja de bloqueo departamental</label>
         {e.llaves_en_caja && <span className="error">{e.llaves_en_caja}</span>}
@@ -383,7 +389,7 @@ function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s:
       return api.post(`/solicitudes/${s.id}/finalizar`, {
         credencial: cred, ...f, observaciones: f.observaciones || null, fotos: ids,
         repuestos: reps.map((r) => ({ repuesto_id: r.repuesto_id || null, descripcion: r.descripcion || undefined, cantidad: r.cantidad, unidad: r.unidad || undefined })),
-        retiro_candados: principal && lotoFirmado ? retiro : undefined,
+        retiro_candados: lotoFirmado ? retiro : undefined,
         entregar: principal && entregar,
       });
     },
@@ -424,7 +430,7 @@ function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s:
         <div className="campo"><label htmlFor="fin-obs">Observaciones</label><textarea id="fin-obs" value={f.observaciones} onChange={(x) => setF({ ...f, observaciones: x.target.value })} /></div>
         <div className="campo"><label htmlFor="fin-fotos">Fotografías (opcional, hasta 10)</label>
           <input id="fin-fotos" type="file" multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(x) => setFotos(Array.from(x.target.files ?? []).slice(0, 10))} /></div>
-        {principal && lotoFirmado && (
+        {lotoFirmado && (
           <>
             <label className="casilla"><input type="checkbox" checked={retiro} onChange={(x) => setRetiro(x.target.checked)} required />
               Retiré mis candados según el procedimiento LOTO (cada persona retira solo su propio candado)</label>
@@ -495,6 +501,7 @@ export function PasosLoto({ p }: { p: PermisoLoto }) {
           </>
         : paso(!!p.firmado_en, p.firmado_en ? <>Firmado por {p.firmado_por} · {fechaHora(p.firmado_en)}{p.observaciones_prevencion ? ` · ${p.observaciones_prevencion}` : ''}</> : 'Pendiente de firma de prevención')}
       {paso(!!p.retiro_declarado_en, p.retiro_declarado_en ? <>Retiro de candados declarado · {fechaHora(p.retiro_declarado_en)}</> : 'Retiro de candados pendiente (al finalizar)')}
+      <PanelCandados permisoId={p.id} />
     </div>
   );
 }

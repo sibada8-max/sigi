@@ -2,6 +2,21 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.5.1] Etapa 5 parte 2: LOTO por punto, candado personal y retiro excepcional · 2026-12-11
+
+Implementa las decisiones 1 a 3 aprobadas por Luis Sibada para la etapa 5.
+
+### Agregado
+- **Ficha de energías en la pantalla de la máquina**: energías presentes, puntos de aislamiento (identificador, orden, energía, ubicación, dispositivo, cómo aislar, cómo verificar energía cero, foto), ficha obligatoria y estado de revisión de prevención.
+- **Bloqueo por punto**: dentro del permiso LOTO, quien ejecuta el trabajo registra cada punto con su candado o dispositivo y la verificación de energía cero (foto opcional). Con ficha obligatoria, los bloqueos no se declaran terminados sin todos los puntos activos; sin ficha, se registra con advertencia a prevención.
+- **Candado personal**: al declarar los bloqueos, quien los declara identifica su candado personal; cada ejecutor pone el suyo con "Poner mi candado personal". Prevención ve los puntos y los candados al firmar. El permiso no se firma sin al menos un candado personal.
+- **Cierre con candados**: el trabajo (falla u orden) no se cierra mientras quede un candado personal puesto. Cada trabajador declara el retiro de su propio candado identificándose con clave o PIN (o al finalizar su parte).
+- **Retiro excepcional**: si un trabajador no está, prevención o un supervisor de especialidad solicita el retiro con motivo, registro del intento de ubicarlo y verificación del área. Requiere dos aprobaciones de personas distintas: prevención (permiso `loto.retiro.aprobar_prevencion`) y supervisor de la especialidad del trabajador (`loto.retiro.aprobar_supervision`), cada una con clave o PIN; el dueño del candado nunca aprueba. Luego una de esas personas registra el retiro hecho. SIGI nunca retira un candado por sí solo. Se avisa al trabajador, a prevención y a supervisión en cada paso.
+- Todas las reglas también en la base de datos (migración `010_loto_candados.sql`). Los permisos firmados antes de esta versión conservan el candado declarado como candado personal de quien inició los bloqueos.
+
+### Pruebas
+- 98 pruebas de API (2 nuevas en `test/loto-candados.test.ts`). Recorrido nuevo `e2e/recorrido-loto-candados.mjs`; todos los recorridos pasan sin errores de consola. Migración 010 probada sobre una base 0.5.0.
+
 ## [0.5.0] Indicadores del día y del mes; etapa 5 parte 1 (prevención) · 2026-12-11
 
 Pedidos de Luis Sibada: (1) ver en los indicadores gráficos del día y lo que ese día representa en el mes; (2) que los ejecutores nombrados en la carta Gantt vean sus trabajos en su usuario, con aviso, matriz de riesgo y procedimiento, documentos que preparan y suben los prevencionistas.

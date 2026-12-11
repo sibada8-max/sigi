@@ -98,7 +98,7 @@ await shot(prev, '37-bandeja-loto'); paso('prevención recibe la alerta al inici
 
 // --- Técnico termina los bloqueos ---
 await tec.reload(); await tec.getByRole('button', { name: 'Terminé los bloqueos' }).click();
-await tec.fill('#cand', 'C-12, C-13'); await modal(tec).getByLabel(/caja de bloqueo departamental/).check(); await enviar(tec);
+await tec.fill('#cand', 'C-12, C-13'); await tec.fill('#cand-personal', 'CP-12'); await modal(tec).getByLabel(/caja de bloqueo departamental/).check(); await enviar(tec);
 await tec.getByText(/Bloqueos terminados: prevención fue notificada/).waitFor();
 if (await tec.getByRole('button', { name: 'Trabajo en ejecución' }).count()) throw new Error('Sin firma no debe iniciarse el trabajo');
 paso('el técnico declara candados y llaves en la caja departamental');

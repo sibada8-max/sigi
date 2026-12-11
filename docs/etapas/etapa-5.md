@@ -23,9 +23,19 @@ Pruebas: `apps/api/test/prevencion.test.ts` (4), `supervision.test.ts` (indicado
 3. **Retiro excepcional de candado**: exige dos aprobaciones de personas distintas (prevencionista y supervisor de la especialidad), motivo, registro del intento de ubicar al trabajador y verificación del área. El software nunca retira un candado por sí solo.
 4. **Permisos de trabajo** por tipo configurable, aprobados solo por prevencionistas; cada tipo indica si exige LOTO.
 
-## Parte 2 (siguiente)
-- Pantalla de ficha de energías y puntos en la ficha de la máquina.
-- LOTO por punto con energía cero, candados personales, bloqueo grupal y retiro excepcional (decisiones 1 a 3).
-- Permisos de trabajo por tipo (decisión 4).
+## Parte 2 (versión 0.5.1, 2026-12-11): entregada
+
+| Requisito | Estado | Dónde |
+|---|---|---|
+| Ficha de energías y puntos en la pantalla de la máquina | Hecho | Máquinas → ficha → "Seguridad: energías y puntos de aislamiento" |
+| Bloqueo por punto con energía cero; ficha obligatoria exige todos los puntos | Hecho | `/api/loto/:id/puntos`; trigger `sigi_loto_reglas_candados` |
+| Candado personal por trabajador; sin candado no hay firma; sin retiro no hay cierre | Hecho | `loto_candado_personal`; `/api/loto/:id/candados` |
+| Retiro excepcional con dos aprobaciones distintas y registro del retiro hecho | Hecho | `loto_retiro_excepcional`; `/api/loto/candados/:id/retiro-excepcional`, `/api/loto/retiros/:id/...` |
+
+Pruebas: `apps/api/test/loto-candados.test.ts`, recorrido `e2e/recorrido-loto-candados.mjs`.
+
+## Parte 3 (siguiente)
+- Bloqueo grupal de la carta Gantt: un bloqueo del eléctrico de turno que cubre varios trabajos, con el candado personal de cada ejecutor (decisión 1).
+- Permisos de trabajo por tipo configurable, aprobados solo por prevención; cada tipo indica si exige LOTO (decisión 4).
 
 Restricciones que se mantienen: SIGI no escribe en PLC; un LOTO nunca queda bloqueado por marcar una casilla; ningún candado personal se retira automáticamente; ninguna autorización de bypass se concede automáticamente.

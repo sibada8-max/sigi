@@ -72,7 +72,7 @@ await tec.fill('#lobs', 'Interruptor general del tablero TG-H1'); await enviar(t
 await tec.getByText(/Bloqueos LOTO iniciados/).waitFor();
 if (await tec.getByRole('button', { name: 'Iniciar trabajo' }).count()) throw new Error('no debe poder iniciar sin firma de prevención');
 await tec.getByRole('button', { name: 'Terminé los bloqueos' }).click();
-await tec.fill('#cand', 'Candado rojo C-07'); await tec.locator('.modal').getByLabel(/llaves en la caja/).check(); await enviar(tec);
+await tec.fill('#cand', 'Candado rojo C-07'); await tec.fill('#cand-personal', 'CP-07'); await tec.locator('.modal').getByLabel(/llaves en la caja/).check(); await enviar(tec);
 await tec.getByText(/prevención fue notificada/).waitFor();
 await shot(tec, '64-orden-espera-firma'); paso('el técnico declara los bloqueos; la orden espera la firma de prevención (sin autoverificación)');
 

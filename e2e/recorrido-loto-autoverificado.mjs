@@ -46,7 +46,7 @@ await tec.getByText('Reparación en curso').waitFor();
 await tec.getByRole('button', { name: 'Comenzar bloqueos LOTO' }).click(); await enviar(tec);
 await tec.getByText(/No hay prevencionista activo en la planta: al terminar los bloqueos podrá autorizar/).waitFor();
 await tec.getByRole('button', { name: 'Terminé los bloqueos' }).click();
-await tec.fill('#cand', 'C-21'); await tec.locator('.modal').getByLabel(/caja de bloqueo departamental/).check(); await enviar(tec);
+await tec.fill('#cand', 'C-21'); await tec.fill('#cand-personal', 'CP-21'); await tec.locator('.modal').getByLabel(/caja de bloqueo departamental/).check(); await enviar(tec);
 await tec.getByRole('button', { name: 'Autorizar el trabajo sin prevencionista' }).click();
 await tec.fill('#av-mot', 'Turno de noche, sin prevencionista en planta');
 await tec.locator('.modal').getByLabel(/Verifiqué personalmente/).check(); await tec.fill('#cred', '4815');

@@ -219,3 +219,6 @@ details.tarjeta summary { cursor: pointer; font-weight: 600; color: var(--azul-3
 .rejilla-2 > .tarjeta { margin-bottom: 0; }
 @media (max-width: 480px) { .rejilla-2 { grid-template-columns: 1fr; } }
 .grafico-desliza { overflow-x: auto; }
+.panel-candados { margin: 8px 0 0 22px; }
+.panel-candados h4 { margin: 12px 0 6px; color: var(--azul); }
+.panel-candados .retiro { background: #fffaf0; margin: 6px 0; padding: 12px; }
