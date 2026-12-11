@@ -207,6 +207,10 @@ export const esquemaCredencial = z.object({
 export const esquemaMotivo = z.object({ motivo });
 export const esquemaApoyo = z.object({ motivo, especialidad_id: uuidOpcional });
 export const esquemaDerivar = z.object({ motivo, especialidad_id: uuid });
+/** Aceptar: con iniciar=true el técnico queda en el lugar y comienza el tiempo de reparación (diagnóstico) en el mismo paso. */
+export const esquemaAceptar = z.object({ iniciar: z.boolean().default(false) });
+/** Tomar una solicitud que aceptó otro técnico que todavía no llega a la máquina. El motivo queda registrado. */
+export const esquemaTomar = z.object({ motivo, iniciar: z.boolean().default(false) });
 
 export const esquemaLlegada = z.object({ credencial: esquemaCredencial, maquina_id: uuid, confirma_ubicacion: z.literal(true, { errorMap: () => ({ message: 'Confirme que está en el lugar' }) }) });
 
@@ -237,6 +241,8 @@ export const esquemaFinalizar = z.object({
   estado_final: z.enum(ESTADOS_FINALES),
   fotos: z.array(uuid).max(10).default([]),
   retiro_candados: z.boolean().optional(),
+  /** Entregar a producción en el mismo paso (queda pendiente la confirmación de puesta en marcha). */
+  entregar: z.boolean().default(false),
 });
 
 export const esquemaEntrega = z.object({ credencial: esquemaCredencial, observaciones: textoOpcional(1000) });

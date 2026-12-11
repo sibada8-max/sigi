@@ -59,6 +59,7 @@ h2 { font-size: 1.2rem; }
 .btn.secundario { background: var(--gris-1); color: var(--azul); }
 .btn.peligro { background: var(--rojo); }
 .btn.exito { background: var(--verde); }
+.btn.grande { font-size: 1.1rem; padding: 14px 22px; }
 .btn.chico { padding: 6px 10px; min-height: 34px; font-size: 0.85rem; }
 .btn.bloque { width: 100%; }
 .acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

@@ -90,7 +90,7 @@ export async function prevencionistasDestino(trx: Trx | Db, maquinaId: string): 
 /** Participantes de la solicitud: quien la reportó y los técnicos que intervienen. */
 export async function participantes(trx: Trx | Db, solicitudId: string): Promise<{ usuarioId: string; motivo: MotivoDestino }[]> {
   const s = await trx.selectFrom('solicitud_mantenimiento').select('creada_por').where('id', '=', solicitudId).executeTakeFirstOrThrow();
-  const tecs = await trx.selectFrom('intervencion').select('tecnico_id').where('solicitud_id', '=', solicitudId).execute();
+  const tecs = await trx.selectFrom('intervencion').select('tecnico_id').where('solicitud_id', '=', solicitudId).where('reemplazada_en', 'is', null).execute();
   return [{ usuarioId: s.creada_por, motivo: 'SOLICITANTE' as const }, ...tecs.map((t) => ({ usuarioId: t.tecnico_id, motivo: 'PARTICIPANTE' as const }))];
 }
 

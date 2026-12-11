@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
-  esquemaApoyo, esquemaCambioEstado, esquemaDerivar, esquemaEntrega, esquemaFinalizar, esquemaLlegada, esquemaMotivo, esquemaPuestaEnMarcha,
+  esquemaAceptar, esquemaApoyo, esquemaCambioEstado, esquemaDerivar, esquemaEntrega, esquemaFinalizar, esquemaLlegada, esquemaMotivo, esquemaPuestaEnMarcha, esquemaTomar,
 } from '@sigi/shared';
 import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
 import { verificarCredencial } from '../../core/credencial';
@@ -27,7 +27,7 @@ export async function solicitudParaAccion(trx: Trx, u: UsuarioSesion, id: string
 }
 
 export async function miIntervencion(trx: Trx, solicitudId: string, usuarioId: string) {
-  return trx.selectFrom('intervencion').selectAll().where('solicitud_id', '=', solicitudId).where('tecnico_id', '=', usuarioId).executeTakeFirst();
+  return trx.selectFrom('intervencion').selectAll().where('solicitud_id', '=', solicitudId).where('tecnico_id', '=', usuarioId).where('reemplazada_en', 'is', null).executeTakeFirst();
 }
 
 export async function exigirPrincipal(trx: Trx, solicitudId: string, usuarioId: string) {
@@ -56,6 +56,32 @@ async function avisarParticipantes(trx: Trx, solicitudId: string, tipo: string, 
 }
 
 const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
+type Solicitud = Awaited<ReturnType<typeof solicitudParaAccion>>;
+
+/**
+ * Inicio directo de la reparación (flujo simple pedido por planta): el técnico responsable queda en el lugar y comienza el
+ * diagnóstico, que es el inicio del tiempo de reparación. La llegada queda registrada con método "sesión" (sin clave);
+ * la clave se exige al finalizar. Intervenir el equipo sigue exigiendo el permiso LOTO antes del trabajo en ejecución.
+ */
+async function iniciarEnLugar(trx: Trx, s: Solicitud, intervencionId: string, u: UsuarioSesion, ip: string) {
+  await trx.updateTable('intervencion').set({ llegada_en: sql`clock_timestamp()` as never }).where('id', '=', intervencionId).execute();
+  await registrarEvento(trx, { tipo: 'TECNICO_LLEGADA', usuarioId: u.id, entidad: 'intervencion', entidadId: intervencionId, solicitudId: s.id, maquinaId: s.maquina_id,
+    datos: { metodo: 'sesion', rol: 'PRINCIPAL', inicio_directo: true }, ip });
+  await cambiarEstado(trx, s.id, 'TECNICO_EN_LUGAR', u.id, { ip });
+  await cambiarEstado(trx, s.id, 'DIAGNOSTICO', u.id, { observaciones: 'Inicio de la reparación', ip });
+}
+
+/** Entrega a producción: queda pendiente la puesta en marcha y se avisa a quienes pueden confirmarla. */
+async function entregarAProduccion(trx: Trx, s: Solicitud, u: UsuarioSesion, observaciones: string | null | undefined, ip: string) {
+  await cambiarEstado(trx, s.id, 'PENDIENTE_PUESTA_EN_MARCHA', u.id, { observaciones: observaciones ?? 'Entregada a producción', ip });
+  const datos = await datosSolicitud(trx, s.id);
+  const confirmadores = await sql<{ id: string }>`
+    SELECT u.id FROM usuario u WHERE u.activo AND sigi_tiene_permiso(u.id, 'puesta_marcha.confirmar')
+       AND (sigi_alcance_vigente(u.id, ${s.maquina_id}::uuid) OR u.id IN (SELECT usuario_id FROM sigi_responsables(${s.maquina_id}::uuid, ARRAY['SUPERVISOR_TURNO','RESPONSABLE_AREA'], '{}'::uuid[])))`.execute(trx);
+  await crearNotificacion(trx, { tipo: 'PENDIENTE_PUESTA_EN_MARCHA', solicitudId: s.id, maquinaId: s.maquina_id, prioridad: s.prioridad,
+    titulo: `Confirmar puesta en marcha · ${datos.maquina} · ${datos.codigo}`, cuerpo: `${nombre(u)} entregó la máquina. Confirme la puesta en marcha cuando producción se reanude.`,
+    destinatarios: [...confirmadores.rows.map((x) => ({ usuarioId: x.id, motivo: 'RESPONSABLE' as const })), ...(await participantes(trx, s.id))].filter((x) => x.usuarioId !== u.id) });
+}
 
 /**
  * Atención de solicitudes por el técnico (6.3 a 6.5) y puesta en marcha.
@@ -81,14 +107,53 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
 
   /** Aceptar: el técnico queda como responsable de la intervención. */
   app.post('/solicitudes/:id/aceptar', { preHandler: atender }, async (req) => {
-    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaAceptar.parse(req.body ?? {});
     return enTransaccion(db, u.id, async (trx) => {
       const s = await solicitudParaAccion(trx, u, id);
       if (!ANTES_DE_ASIGNAR.includes(s.estado)) throw new ErrorSigi(409, 'YA_ASIGNADA', 'La solicitud ya tiene un técnico responsable. Puede sumarse como apoyo si se solicita.');
       const i = await trx.insertInto('intervencion').values({ solicitud_id: id, tecnico_id: u.id, rol: 'PRINCIPAL' }).returningAll().executeTakeFirstOrThrow();
       await reconocerAlertas(trx, id, u.id);
       await cambiarEstado(trx, id, 'TECNICO_ASIGNADO', u.id, { observaciones: `Aceptada por ${nombre(u)}`, datos: { intervencion: i.id }, ip: req.ip });
-      await avisarParticipantes(trx, id, 'TECNICO_ASIGNADO', 'Técnico asignado', `${nombre(u)} aceptó la solicitud.`, { excluir: u.id, supervisores: true });
+      if (d.iniciar) {
+        await iniciarEnLugar(trx, s, i.id, u, req.ip);
+        await avisarParticipantes(trx, id, 'TECNICO_EN_INTERVENCION', 'Reparación iniciada', `${nombre(u)} aceptó la solicitud e inició la reparación.`, { excluir: u.id, supervisores: true });
+      } else {
+        await avisarParticipantes(trx, id, 'TECNICO_ASIGNADO', 'Técnico asignado', `${nombre(u)} aceptó la solicitud.`, { excluir: u.id, supervisores: true });
+      }
+      return i;
+    });
+  });
+
+  /**
+   * Tomar la solicitud: el responsable aceptó pero no ha llegado a la máquina (por ejemplo, alguien que no está en planta).
+   * Su intervención queda marcada como reemplazada (no se borra) y el nuevo técnico pasa a ser el responsable.
+   */
+  app.post('/solicitudes/:id/tomar', { preHandler: atender }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaTomar.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const s = await solicitudParaAccion(trx, u, id);
+      if (!['TECNICO_ASIGNADO', 'TECNICO_EN_CAMINO'].includes(s.estado)) throw new ErrorSigi(409, 'ESTADO', 'Solo se puede tomar una solicitud aceptada cuyo responsable aún no llega a la máquina');
+      const actual = await trx.selectFrom('intervencion as i').innerJoin('usuario as t', 't.id', 'i.tecnico_id')
+        .select(['i.id', 'i.tecnico_id', 'i.llegada_en', 't.nombres', 't.apellidos'])
+        .where('i.solicitud_id', '=', id).where('i.rol', '=', 'PRINCIPAL').where('i.reemplazada_en', 'is', null).forUpdate().executeTakeFirst();
+      if (!actual) throw new ErrorSigi(409, 'ESTADO', 'La solicitud no tiene técnico responsable: acéptela');
+      if (actual.tecnico_id === u.id) throw new ErrorSigi(409, 'YA_RESPONSABLE', 'Usted ya es el responsable de esta solicitud');
+      if (actual.llegada_en) throw new ErrorSigi(409, 'YA_LLEGO', 'El responsable ya está en la máquina: puede sumarse como apoyo si se solicita');
+      if (await miIntervencion(trx, id, u.id)) throw new ErrorSigi(409, 'YA_PARTICIPA', 'Ya participa en esta solicitud como apoyo');
+      await trx.updateTable('intervencion').set({ reemplazada_en: sql`clock_timestamp()` as never, reemplazada_por: u.id, motivo_reemplazo: d.motivo })
+        .where('id', '=', actual.id).execute();
+      const i = await trx.insertInto('intervencion').values({ solicitud_id: id, tecnico_id: u.id, rol: 'PRINCIPAL' }).returningAll().executeTakeFirstOrThrow();
+      await reconocerAlertas(trx, id, u.id);
+      const anterior = `${actual.nombres} ${actual.apellidos}`;
+      await registrarEvento(trx, { tipo: 'SOLICITUD_TOMADA', usuarioId: u.id, entidad: 'intervencion', entidadId: i.id, solicitudId: id, maquinaId: s.maquina_id,
+        observaciones: d.motivo, datos: { intervencion_reemplazada: actual.id, tecnico_anterior: actual.tecnico_id }, ip: req.ip });
+      const datos = await datosSolicitud(trx, id);
+      await crearNotificacion(trx, { tipo: 'TECNICO_ASIGNADO', solicitudId: id, maquinaId: s.maquina_id, prioridad: s.prioridad,
+        titulo: `Solicitud tomada por otro técnico · ${datos.maquina} · ${datos.codigo}`, cuerpo: `${nombre(u)} tomó la solicitud que usted había aceptado. Motivo: ${d.motivo}`,
+        destinatarios: [{ usuarioId: actual.tecnico_id, motivo: 'PARTICIPANTE' as const }] });
+      if (d.iniciar) await iniciarEnLugar(trx, s, i.id, u, req.ip);
+      await avisarParticipantes(trx, id, d.iniciar ? 'TECNICO_EN_INTERVENCION' : 'TECNICO_ASIGNADO', 'Cambio de técnico responsable',
+        `${nombre(u)} tomó la solicitud (antes: ${anterior})${d.iniciar ? ' e inició la reparación' : ''}.`, { excluir: u.id, supervisores: true });
       return i;
     });
   });
@@ -261,7 +326,8 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
         // Resuelta al llegar (por ejemplo, un reinicio o ajuste sin intervenir el equipo): el diagnóstico queda como tramo propio.
         if (s.estado === 'TECNICO_EN_LUGAR') await cambiarEstado(trx, id, 'DIAGNOSTICO', u.id, { observaciones: d.diagnostico, ip: req.ip });
         await cambiarEstado(trx, id, 'REPARACION_TERMINADA', u.id, { observaciones: d.estado_final === 'PROVISORIA' ? 'Reparación provisoria' : 'Reparación terminada', ip: req.ip });
-        await avisarParticipantes(trx, id, 'REPARACION_FINALIZADA', 'Reparación terminada', `${nombre(u)} terminó la reparación (${d.estado_final === 'PROVISORIA' ? 'provisoria' : 'reparada'}). Falta la entrega a producción.`, { excluir: u.id, supervisores: true });
+        await avisarParticipantes(trx, id, 'REPARACION_FINALIZADA', 'Reparación terminada', `${nombre(u)} terminó la reparación (${d.estado_final === 'PROVISORIA' ? 'provisoria' : 'reparada'}).${d.entregar ? ' Entregada a producción.' : ' Falta la entrega a producción.'}`, { excluir: u.id, supervisores: true });
+        if (d.entregar) await entregarAProduccion(trx, s, u, null, req.ip);
       }
       return act;
     });
@@ -275,14 +341,7 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
       const s = await solicitudParaAccion(trx, u, id);
       await exigirPrincipal(trx, id, u.id);
       if (s.estado !== 'REPARACION_TERMINADA') throw new ErrorSigi(409, 'ESTADO', 'La reparación debe estar terminada para entregarla a producción');
-      await cambiarEstado(trx, id, 'PENDIENTE_PUESTA_EN_MARCHA', u.id, { observaciones: d.observaciones ?? 'Entregada a producción', ip: req.ip });
-      const datos = await datosSolicitud(trx, id);
-      const confirmadores = await sql<{ id: string }>`
-        SELECT u.id FROM usuario u WHERE u.activo AND sigi_tiene_permiso(u.id, 'puesta_marcha.confirmar')
-           AND (sigi_alcance_vigente(u.id, ${s.maquina_id}::uuid) OR u.id IN (SELECT usuario_id FROM sigi_responsables(${s.maquina_id}::uuid, ARRAY['SUPERVISOR_TURNO','RESPONSABLE_AREA'], '{}'::uuid[])))`.execute(trx);
-      await crearNotificacion(trx, { tipo: 'PENDIENTE_PUESTA_EN_MARCHA', solicitudId: id, maquinaId: s.maquina_id, prioridad: s.prioridad,
-        titulo: `Confirmar puesta en marcha · ${datos.maquina} · ${datos.codigo}`, cuerpo: `${nombre(u)} entregó la máquina. Confirme la puesta en marcha cuando producción se reanude.`,
-        destinatarios: [...confirmadores.rows.map((x) => ({ usuarioId: x.id, motivo: 'RESPONSABLE' as const })), ...(await participantes(trx, id))].filter((x) => x.usuarioId !== u.id) });
+      await entregarAProduccion(trx, s, u, d.observaciones, req.ip);
       return { ok: true };
     });
   });

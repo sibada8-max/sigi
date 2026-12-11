@@ -267,6 +267,45 @@ describe('Resuelta al llegar', () => {
   });
 });
 
+describe('Aceptar e iniciar, trabajo finalizado con clave y toma de solicitud', () => {
+  it('aceptar e iniciar deja la reparación en curso y "trabajo finalizado" con clave la entrega a producción', async () => {
+    const x = await escenario();
+    const id = await notificar(x);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/aceptar`, { iniciar: true })).statusCode).toBe(200);
+    expect((await estado(id)).estado).toBe('DIAGNOSTICO');
+    const llegada = await app.db.selectFrom('evento').select('datos').where('solicitud_id', '=', id).where('tipo', '=', 'TECNICO_LLEGADA').executeTakeFirstOrThrow();
+    expect((llegada.datos as { metodo: string }).metodo).toBe('sesion');
+    // Intervenir el equipo sigue exigiendo LOTO.
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/estado`, { estado: 'TRABAJO_EN_EJECUCION' })).json().error.codigo).toBe('LOTO_REQUERIDO');
+    // Terminar exige la clave.
+    expect((await finalizar(x.tec.c, id, { credencial: { password: 'incorrecta-123' }, entregar: true })).statusCode).toBe(401);
+    expect((await finalizar(x.tec.c, id, { entregar: true })).statusCode).toBe(200);
+    expect((await estado(id)).estado).toBe('PENDIENTE_PUESTA_EN_MARCHA');
+  });
+
+  it('el técnico de turno toma una solicitud aceptada por alguien que no llegó; la intervención anterior queda registrada', async () => {
+    const x = await escenario();
+    const id = await notificar(x);
+    await x.tec.c.post(`/api/solicitudes/${id}/aceptar`);
+    expect((await x.tec2.c.get(`/api/solicitudes/${id}`)).json().responsable_sin_llegar).toBe(true);
+    expect((await x.tec2.c.post(`/api/solicitudes/${id}/tomar`, { motivo: '' })).statusCode).toBe(400);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/tomar`, { motivo: 'Prueba' })).json().error.codigo).toBe('YA_RESPONSABLE');
+    expect((await x.tec2.c.post(`/api/solicitudes/${id}/tomar`, { motivo: 'El responsable no está en planta', iniciar: true })).statusCode).toBe(200);
+    expect((await estado(id)).estado).toBe('DIAGNOSTICO');
+    const det = (await x.tec2.c.get(`/api/solicitudes/${id}`)).json();
+    expect(det.mi_intervencion.rol).toBe('PRINCIPAL');
+    const anterior = det.intervenciones.find((i: { tecnico_id: string }) => i.tecnico_id === x.tec.id);
+    expect(anterior.reemplazada_en).toBeTruthy();
+    expect(anterior.motivo_reemplazo).toBe('El responsable no está en planta');
+    // El técnico reemplazado ya no actúa sobre la solicitud y queda avisado.
+    expect((await x.tec.c.get(`/api/solicitudes/${id}`)).json().mi_intervencion).toBeNull();
+    expect((await finalizar(x.tec.c, id)).json().error.codigo).toBe('NO_PARTICIPA');
+    // Con el responsable ya en la máquina no se puede tomar.
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/tomar`, { motivo: 'Intento' })).json().error.codigo).toBe('ESTADO');
+    expect((await finalizar(x.tec2.c, id)).statusCode).toBe(200);
+  });
+});
+
 describe('LOTO autoverificado sin prevencionista activo (decisión de planta)', () => {
   const fuera = { autoverificacion_activa: true, prevencion_dias: [], prevencion_desde: '08:30', prevencion_hasta: '17:30' };
   const dentro = { autoverificacion_activa: true, prevencion_dias: [1, 2, 3, 4, 5, 6, 7], prevencion_desde: '00:00', prevencion_hasta: '23:59' };

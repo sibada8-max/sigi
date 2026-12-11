@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ESTADOS_FINALES, NOMBRES_ESTADO_FINAL } from '@sigi/shared';
 import { api, ErrorApi, fechaHora } from '../lib/api';
@@ -10,7 +10,7 @@ import { CampoCredencial, type Credencial } from '../components/Credencial';
 export interface Intervencion {
   id: string; tecnico_id: string; rol: 'PRINCIPAL' | 'APOYO'; aceptada_en: string; llegada_en: string | null; finalizada_en: string | null;
   diagnostico: string | null; causa: string | null; trabajo_realizado: string | null; observaciones: string | null; estado_final: string | null;
-  nombres: string; apellidos: string; especialidad: string | null;
+  nombres: string; apellidos: string; especialidad: string | null; reemplazada_en: string | null; motivo_reemplazo: string | null;
 }
 export interface PermisoLoto {
   id: string; codigo: string; iniciado_en: string; terminado_en: string | null; candados: string | null; llaves_en_caja: boolean;
@@ -26,14 +26,14 @@ export interface DatosAtencion {
   id: string; codigo: string; estado: string; maquina_id: string; cerrada_en: string | null;
   maquina: { nombre: string; codigo: string; area: string; ubicacion: string | null };
   intervenciones: Intervencion[]; acciones: Accion[]; loto: PermisoLoto[];
-  mi_intervencion: Intervencion | null; rechazada_por_mi: boolean;
+  mi_intervencion: Intervencion | null; rechazada_por_mi: boolean; responsable_sin_llegar?: boolean;
 }
 
 const ANTES_DE_ASIGNAR = ['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'SOLICITUD_RECONOCIDA'];
 const PUEDE_INICIAR_LOTO = ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'];
 
 type Dialogo = null | 'autoverificar' | 'rechazar' | 'derivar' | 'apoyo' | 'llegada' | 'espera-rep' | 'espera-aut' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar'
-  | 'loto-rechazar' | 'finalizar' | 'entregar' | 'puesta';
+  | 'loto-rechazar' | 'finalizar' | 'entregar' | 'puesta' | 'tomar';
 
 /**
  * Acciones disponibles sobre una solicitud según su estado, el papel del usuario en ella y sus permisos.
@@ -66,9 +66,12 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
   if (atiende && !mia) {
     if (ANTES_DE_ASIGNAR.includes(s.estado) && !s.rechazada_por_mi) {
       if (s.estado !== 'SOLICITUD_RECONOCIDA') b('rec', 'Reconocer alerta', () => simple.mutate({ ruta: 'reconocer', ok: 'Alerta reconocida.' }), 'btn secundario');
-      b('acep', 'Aceptar solicitud', () => simple.mutate({ ruta: 'aceptar', ok: 'Solicitud aceptada: usted es el técnico responsable.' }), 'btn exito');
+      b('acep', 'Aceptar e iniciar reparación', () => simple.mutate({ ruta: 'aceptar', cuerpo: { iniciar: true }, ok: 'Solicitud aceptada: su tiempo de reparación comenzó. Al terminar presione "Trabajo finalizado".' }), 'btn exito grande');
+      b('acep2', 'Solo aceptar (aún no estoy en la máquina)', () => simple.mutate({ ruta: 'aceptar', ok: 'Solicitud aceptada: usted es el técnico responsable. Registre su llegada al estar en la máquina.' }), 'btn secundario');
       b('rech', 'Rechazar', () => setDialogo('rechazar'), 'btn secundario');
       b('der', 'Derivar a otra especialidad', () => setDialogo('derivar'), 'btn secundario');
+    } else if (s.responsable_sin_llegar && ['TECNICO_ASIGNADO', 'TECNICO_EN_CAMINO'].includes(s.estado)) {
+      b('tomar', 'Tomar la solicitud e iniciar reparación', () => setDialogo('tomar'), 'btn exito grande');
     } else if (!ANTES_DE_ASIGNAR.includes(s.estado) && pideApoyo) {
       b('unir', 'Sumarme como apoyo', () => simple.mutate({ ruta: 'unirse', ok: 'Se sumó como técnico de apoyo.' }), 'btn exito');
     }
@@ -92,7 +95,7 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
     if (loto && !loto.firmado_en && loto.terminado_en && loto.autoverificacion_disponible && puede('loto.ejecutar')) {
       b('auto', 'Autorizar el trabajo sin prevencionista', () => setDialogo('autoverificar'), 'btn peligro');
     }
-    if (mia.llegada_en && (principal ? ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado) : true)) b('fin', principal ? 'Informar reparación y finalizar' : 'Finalizar mi parte', () => setDialogo('finalizar'), 'btn exito');
+    if (mia.llegada_en && (principal ? ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado) : true)) b('fin', principal ? 'Trabajo finalizado' : 'Finalizar mi parte', () => setDialogo('finalizar'), 'btn exito grande');
   }
   if (principal && s.estado === 'REPARACION_TERMINADA') b('ent', 'Entregar a producción', () => setDialogo('entregar'), 'btn exito');
   if (loto && !loto.firmado_en && puede('loto.autorizar')) {
@@ -120,6 +123,11 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       {mia && principal && !loto && ['TECNICO_EN_LUGAR', 'DIAGNOSTICO'].includes(s.estado) && (
         <p style={{ fontSize: '0.9rem' }}>Para iniciar el trabajo, comience los bloqueos LOTO: prevención recibe el aviso de inmediato y debe firmar antes de ejecutar.</p>
       )}
+      {mia && principal && mia.llegada_en && !mia.finalizada_en && <TiempoReparacion desde={mia.llegada_en} />}
+      {s.responsable_sin_llegar && !mia && atiende && (() => {
+        const r = s.intervenciones.find((i) => i.rol === 'PRINCIPAL' && !i.reemplazada_en);
+        return r ? <p style={{ fontSize: '0.9rem' }}>{r.nombres} {r.apellidos} aceptó esta solicitud el {fechaHora(r.aceptada_en)} pero aún no registra su llegada. Si usted la atenderá, puede tomarla indicando el motivo.</p> : null;
+      })()}
       {siguientePaso(s, atiende, puede) && <p style={{ margin: '0 0 8px' }}><b>Siguiente paso:</b> {siguientePaso(s, atiende, puede)}</p>}
       {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
 
@@ -136,11 +144,23 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       {dialogo === 'loto-terminar' && loto && <DialogoLotoTerminar id={s.id} loto={loto} alListo={() => hecho('Bloqueos terminados: prevención fue notificada para revisar y firmar.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-firmar' && loto && <DialogoLotoFirmar id={s.id} loto={loto} nombre={nombreYo} alListo={() => hecho('Permiso LOTO firmado: el trabajo puede comenzar y se notificó a los ejecutores.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta="loto/rechazar" id={s.id} ayuda="Los técnicos recibirán el motivo y deberán declarar de nuevo el término de los bloqueos." alListo={() => hecho('Corrección solicitada a los técnicos.')} alCerrar={() => setDialogo(null)} />}
-      {dialogo === 'finalizar' && mia && <DialogoFinalizar s={s} principal={principal} lotoFirmado={!!loto?.firmado_en} alListo={() => hecho(principal ? 'Reparación terminada. Falta entregar a producción.' : 'Su parte quedó finalizada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'tomar' && <DialogoMotivo titulo="Tomar la solicitud" ruta="tomar" extra={{ iniciar: true }} id={s.id}
+        ayuda="El técnico que la aceptó queda registrado como reemplazado y recibe un aviso. Usted pasa a ser el responsable y su tiempo de reparación comienza ahora."
+        alListo={() => hecho('Usted tomó la solicitud: su tiempo de reparación comenzó. Al terminar presione "Trabajo finalizado".')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'finalizar' && mia && <DialogoFinalizar s={s} principal={principal} lotoFirmado={!!loto?.firmado_en} alListo={(ent) => hecho(!principal ? 'Su parte quedó finalizada.'
+        : ent ? 'Trabajo finalizado y entregado a producción: se pidió confirmar la puesta en marcha.' : 'Reparación terminada. Falta entregar a producción.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'entregar' && <DialogoEntregar id={s.id} alListo={() => hecho('Entregada a producción: se pidió confirmar la puesta en marcha.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'puesta' && <DialogoPuesta id={s.id} alListo={(det) => hecho(`Puesta en marcha confirmada. Solicitud cerrada.${det ? ` Detención ${det} terminada.` : ''}`)} alCerrar={() => setDialogo(null)} />}
     </div>
   );
+}
+
+/** Tiempo transcurrido desde el inicio de la reparación (llegada), actualizado cada 30 segundos. */
+function TiempoReparacion({ desde }: { desde: string }) {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setAhora(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const min = Math.max(0, Math.floor((ahora - new Date(desde).getTime()) / 60_000));
+  return <p style={{ margin: '0 0 8px' }}><b>Reparación en curso</b> desde {fechaHora(desde)} · {min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`}</p>;
 }
 
 /** Explicación breve de qué hacer ahora, para que el flujo sea evidente en terreno. */
@@ -149,14 +169,17 @@ function siguientePaso(s: DatosAtencion, atiende: boolean, puede: (...p: string[
   const loto = s.loto.find((p) => !p.retiro_declarado_en) ?? null;
   if (s.estado === 'PENDIENTE_PUESTA_EN_MARCHA') return puede('puesta_marcha.confirmar') ? 'confirme la puesta en marcha cuando la máquina esté produciendo.' : 'producción debe confirmar la puesta en marcha.';
   if (!atiende) return null;
-  if (!mia) return ANTES_DE_ASIGNAR.includes(s.estado) ? (s.rechazada_por_mi ? null : 'acepte la solicitud para quedar como responsable.') : null;
+  if (!mia) {
+    if (ANTES_DE_ASIGNAR.includes(s.estado)) return s.rechazada_por_mi ? null : 'presione "Aceptar e iniciar reparación" cuando comience a atender la máquina.';
+    return s.responsable_sin_llegar ? 'si usted atenderá la máquina, tome la solicitud.' : null;
+  }
   if (mia.finalizada_en) return null;
   if (!mia.llegada_en) return 'cuando esté en la máquina, registre su llegada.';
   if (mia.rol === 'APOYO') return 'al terminar su parte, presione "Finalizar mi parte".';
   if (s.estado === 'REPARACION_TERMINADA') return 'entregue la máquina a producción.';
   if (s.estado === 'ESPERA_BLOQUEO' && loto) return !loto.terminado_en ? 'termine de colocar los candados y declare los bloqueos.' : loto.autoverificacion_disponible ? 'autorice el trabajo (no hay prevencionista activo) o espere la firma.' : 'espere la firma de prevención.';
-  if (s.estado === 'TRABAJO_EN_EJECUCION') return 'al terminar, presione "Informar reparación y finalizar".';
-  return 'si lo resolvió sin intervenir el equipo, presione "Informar reparación y finalizar"; si debe intervenir, comience los bloqueos LOTO.';
+  if (s.estado === 'TRABAJO_EN_EJECUCION') return 'al terminar, presione "Trabajo finalizado" y confirme con su clave.';
+  return 'al terminar, presione "Trabajo finalizado" y confirme con su clave. Si debe intervenir el equipo (abrir tableros, desarmar), primero comience los bloqueos LOTO.';
 }
 
 function usePost<T = unknown>(ruta: string, alListo: (r: T) => void) {
@@ -327,12 +350,13 @@ function DialogoAutoverificar({ id, loto, nombre, alListo, alCerrar }: { id: str
 interface RepuestoCat { id: string; codigo: string; nombre: string; unidad: string }
 interface FilaRepuesto { repuesto_id: string; descripcion: string; cantidad: string; unidad: string }
 
-function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s: DatosAtencion; principal: boolean; lotoFirmado: boolean; alListo: () => void; alCerrar: () => void }) {
+function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s: DatosAtencion; principal: boolean; lotoFirmado: boolean; alListo: (entregada: boolean) => void; alCerrar: () => void }) {
   const cat = useQuery({ queryKey: ['repuestos'], queryFn: () => api.get<RepuestoCat[]>('/repuestos') });
   const [f, setF] = useState({ diagnostico: '', causa: '', trabajo_realizado: '', observaciones: '', estado_final: 'REPARADA' });
   const [reps, setReps] = useState<FilaRepuesto[]>([]);
   const [fotos, setFotos] = useState<File[]>([]);
   const [retiro, setRetiro] = useState(false);
+  const [entregar, setEntregar] = useState(true);
   const [cred, setCred] = useState<Credencial>({});
   const m = useMutation({
     mutationFn: async () => {
@@ -348,9 +372,10 @@ function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s:
         credencial: cred, ...f, observaciones: f.observaciones || null, fotos: ids,
         repuestos: reps.map((r) => ({ repuesto_id: r.repuesto_id || null, descripcion: r.descripcion || undefined, cantidad: r.cantidad, unidad: r.unidad || undefined })),
         retiro_candados: principal && lotoFirmado ? retiro : undefined,
+        entregar: principal && entregar,
       });
     },
-    onSuccess: alListo,
+    onSuccess: () => alListo(principal && entregar),
   });
   const e = erroresDeCampo(m.error);
   const campo = (k: 'diagnostico' | 'causa' | 'trabajo_realizado', etiqueta: string) => (
@@ -360,7 +385,7 @@ function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s:
   );
   const enviar = (ev: FormEvent) => { ev.preventDefault(); m.mutate(); };
   return (
-    <Modal titulo={principal ? 'Finalizar reparación' : 'Finalizar mi parte (apoyo)'} alCerrar={alCerrar}>
+    <Modal titulo={principal ? 'Trabajo finalizado' : 'Finalizar mi parte (apoyo)'} alCerrar={alCerrar}>
       <form onSubmit={enviar}>
         <Errores error={m.error} campos={['diagnostico', 'causa', 'trabajo_realizado', 'credencial', 'retiro_candados']} />
         {campo('diagnostico', 'Diagnóstico')}
@@ -394,9 +419,13 @@ function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s:
             {e.retiro_candados && <span className="error">{e.retiro_candados}</span>}
           </>
         )}
+        {principal && (
+          <label className="casilla"><input type="checkbox" checked={entregar} onChange={(x) => setEntregar(x.target.checked)} />
+            Entregar la máquina a producción ahora (producción confirma la puesta en marcha)</label>
+        )}
         <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
-        <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Terminar la reparación no reanuda la producción: después debe entregar la máquina y producción confirma la puesta en marcha.</p>
-        <button className="btn exito" type="submit" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Finalizar'}</button>
+        <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Su clave o PIN confirma que usted terminó el trabajo. La producción se reanuda cuando producción confirma la puesta en marcha.</p>
+        <button className="btn exito" type="submit" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Confirmar trabajo finalizado'}</button>
       </form>
     </Modal>
   );

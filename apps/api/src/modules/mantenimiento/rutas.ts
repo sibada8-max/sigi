@@ -70,7 +70,7 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
     const [intervenciones, acciones, loto, repuestos, tiempos, fotos] = await Promise.all([
       db.selectFrom('intervencion as i').innerJoin('usuario as t', 't.id', 'i.tecnico_id').leftJoin('especialidad as es', 'es.id', 't.especialidad_id')
         .select(['i.id', 'i.tecnico_id', 'i.rol', 'i.aceptada_en', 'i.llegada_en', 'i.finalizada_en', 'i.diagnostico', 'i.causa', 'i.trabajo_realizado',
-          'i.observaciones', 'i.estado_final', 't.nombres', 't.apellidos', 'es.nombre as especialidad'])
+          'i.observaciones', 'i.estado_final', 'i.reemplazada_en', 'i.motivo_reemplazo', 't.nombres', 't.apellidos', 'es.nombre as especialidad'])
         .where('i.solicitud_id', '=', id).orderBy('i.aceptada_en').execute(),
       db.selectFrom('solicitud_accion as a').innerJoin('usuario as us', 'us.id', 'a.usuario_id').leftJoin('especialidad as es', 'es.id', 'a.especialidad_id')
         .select(['a.id', 'a.tipo', 'a.motivo', 'a.ocurrido_en', 'a.usuario_id', 'us.nombres', 'us.apellidos', 'es.nombre as especialidad'])
@@ -97,8 +97,10 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
         sql<number>`round(extract(epoch FROM coalesce(t.fin, now()) - t.inicio))::integer`.as('segundos')])
       .where('t.solicitud_id', '=', id).orderBy('t.inicio').orderBy('t.id').execute();
     const u2 = req.usuario!;
-    const mia = intervenciones.find((i) => i.tecnico_id === u2.id) ?? null;
+    const mia = intervenciones.find((i) => i.tecnico_id === u2.id && !i.reemplazada_en) ?? null;
+    const responsable = intervenciones.find((i) => i.rol === 'PRINCIPAL' && !i.reemplazada_en) ?? null;
     return { ...s, maquina, eventos, intervenciones, acciones, loto, repuestos, tiempos, tramos, fotos, mi_intervencion: mia,
+      responsable_sin_llegar: !!responsable && !responsable.llegada_en && responsable.tecnico_id !== u2.id,
       rechazada_por_mi: acciones.some((a) => a.tipo === 'RECHAZO' && a.usuario_id === u2.id), hora_servidor: new Date().toISOString() };
   });
 
@@ -126,7 +128,7 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
         ]))
         .where((eb) => eb.not(eb.exists(eb.selectFrom('solicitud_accion as a').select('a.id').whereRef('a.solicitud_id', '=', 's.id').where('a.usuario_id', '=', u.id).where('a.tipo', '=', 'RECHAZO'))))
         .orderBy(ordenPrioridad).orderBy('s.creada_en').execute(),
-      base.innerJoin('intervencion as i', (j) => j.onRef('i.solicitud_id', '=', 's.id').on('i.tecnico_id', '=', u.id))
+      base.innerJoin('intervencion as i', (j) => j.onRef('i.solicitud_id', '=', 's.id').on('i.tecnico_id', '=', u.id).on('i.reemplazada_en', 'is', null))
         .select(['i.rol', 'i.llegada_en', 'i.finalizada_en']).orderBy(ordenPrioridad).orderBy('s.creada_en').execute(),
       base.where('s.estado', 'not in', ['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'SOLICITUD_RECONOCIDA'])
         .where((eb) => eb.exists(eb.selectFrom('solicitud_accion as a').select('a.id').whereRef('a.solicitud_id', '=', 's.id').where('a.tipo', '=', 'APOYO')))
@@ -135,7 +137,7 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
       db.selectFrom('intervencion as i').innerJoin('solicitud_mantenimiento as s', 's.id', 'i.solicitud_id').innerJoin('maquina as m', 'm.id', 's.maquina_id')
         .select(['s.id', 's.codigo', 'm.nombre as maquina', 'i.rol', 'i.finalizada_en', 'i.estado_final', 'i.trabajo_realizado', 's.cerrada_en'])
         .where('i.tecnico_id', '=', u.id).where('i.finalizada_en', 'is not', null).orderBy('i.finalizada_en', 'desc').limit(20).execute(),
-      db.selectFrom('permiso_loto as p').innerJoin('intervencion as i', (j) => j.onRef('i.solicitud_id', '=', 'p.solicitud_id').on('i.tecnico_id', '=', u.id))
+      db.selectFrom('permiso_loto as p').innerJoin('intervencion as i', (j) => j.onRef('i.solicitud_id', '=', 'p.solicitud_id').on('i.tecnico_id', '=', u.id).on('i.reemplazada_en', 'is', null))
         .innerJoin('maquina as m', 'm.id', 'p.maquina_id')
         .select(['p.id', 'p.codigo', 'p.solicitud_id', 'm.nombre as maquina', 'p.iniciado_en', 'p.terminado_en', 'p.firmado_en', 'p.rechazado_en', 'p.motivo_rechazo'])
         .where('p.retiro_declarado_en', 'is', null).execute(),

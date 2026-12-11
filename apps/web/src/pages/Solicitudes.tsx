@@ -113,8 +113,10 @@ export function DetalleSolicitud() {
           {s.intervenciones.length === 0 && <p className="vacio">Aún sin técnico asignado</p>}
           {s.intervenciones.map((i) => (
             <div key={i.id} style={{ marginBottom: 10 }}>
-              <b>{i.nombres} {i.apellidos}</b> · {i.rol === 'PRINCIPAL' ? 'Responsable' : 'Apoyo'}{i.especialidad ? ` · ${i.especialidad}` : ''}
-              <div style={{ fontSize: '0.85rem' }}>Aceptó {fechaHora(i.aceptada_en)} · Llegó {fechaHora(i.llegada_en)} · Finalizó {fechaHora(i.finalizada_en)}</div>
+              <b style={i.reemplazada_en ? { textDecoration: 'line-through' } : undefined}>{i.nombres} {i.apellidos}</b> · {i.rol === 'PRINCIPAL' ? 'Responsable' : 'Apoyo'}{i.especialidad ? ` · ${i.especialidad}` : ''}
+              {i.reemplazada_en
+                ? <div style={{ fontSize: '0.85rem' }}>Aceptó {fechaHora(i.aceptada_en)} · Reemplazado {fechaHora(i.reemplazada_en)} sin llegar a la máquina. Motivo: {i.motivo_reemplazo}</div>
+                : <div style={{ fontSize: '0.85rem' }}>Aceptó {fechaHora(i.aceptada_en)} · Llegó {fechaHora(i.llegada_en)} · Finalizó {fechaHora(i.finalizada_en)}</div>}
               {i.finalizada_en && (
                 <div style={{ fontSize: '0.85rem' }}>
                   <div><b>Diagnóstico:</b> {i.diagnostico}</div><div><b>Causa:</b> {i.causa}</div><div><b>Trabajo:</b> {i.trabajo_realizado}</div>

@@ -120,7 +120,7 @@ export interface TramoT {
 export interface IntervencionT {
   id: Auto<string>; solicitud_id: string; tecnico_id: string; rol: 'PRINCIPAL' | 'APOYO'; aceptada_en: Auto<Date>; llegada_en: TsNull; finalizada_en: TsNull;
   diagnostico: string | null; causa: string | null; trabajo_realizado: string | null; observaciones: string | null; estado_final: string | null;
-  creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  creado_en: Auto<Date>; actualizado_en: Auto<Date>; reemplazada_en: TsNull; reemplazada_por: string | null; motivo_reemplazo: string | null;
 }
 export interface AccionT {
   id: Generated<string>; solicitud_id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; usuario_id: string; especialidad_id: string | null; motivo: string; ocurrido_en: Auto<Date>;

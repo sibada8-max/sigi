@@ -2,6 +2,23 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.3.5] Aceptar e iniciar, "Trabajo finalizado" con clave y tomar una solicitud · 2026-12-11
+
+Pedido de Luis Sibada: un botón para que el técnico acepte el llamado e inicie su tiempo de reparación, que luego cambie a "Trabajo finalizado" y pida la clave de acceso para confirmar.
+
+### Agregado
+- **"Aceptar e iniciar reparación"** (`POST /solicitudes/:id/aceptar` con `{ iniciar: true }`): en un solo paso el técnico queda como responsable, en el lugar (llegada registrada con método `sesion`) y en diagnóstico, que es el inicio del tiempo de reparación. Se conserva "Solo aceptar (aún no estoy en la máquina)", con la llegada aparte y re-identificación como antes.
+- **"Trabajo finalizado"** reemplaza a "Informar reparación y finalizar": pide diagnóstico, causa, trabajo realizado y **contraseña o PIN**. Trae marcada la opción "Entregar la máquina a producción ahora" (`entregar: true`), que deja la solicitud pendiente de puesta en marcha y avisa a quienes la confirman. Desmarcada, la entrega queda como paso aparte.
+- Contador "Reparación en curso desde … · N min" en el panel de acciones.
+- **Tomar la solicitud** (`POST /solicitudes/:id/tomar` con `{ motivo, iniciar }`): si el responsable aceptó pero no ha llegado a la máquina, otro técnico con alcance puede tomarla con motivo. La intervención anterior **no se borra**: queda marcada como reemplazada (quién, cuándo, motivo), se registra el evento `SOLICITUD_TOMADA` y se avisa al técnico reemplazado, a quien reportó y a los supervisores. Si el responsable ya llegó no se puede tomar (se suma como apoyo).
+- Migración `006_toma_solicitud.sql`: columnas `reemplazada_en`, `reemplazada_por`, `motivo_reemplazo` en `intervencion`; la unicidad de responsable y de técnico por solicitud aplica solo a intervenciones vigentes.
+
+### Sin cambios en seguridad
+- Intervenir el equipo sigue exigiendo el permiso LOTO firmado (o autoverificado fuera del horario de prevención) antes de "Trabajo en ejecución". Finalizar desde diagnóstico sin LOTO sigue permitido solo cuando no se intervino el equipo, como en 0.3.3.
+
+### Pruebas
+- 2 pruebas de API nuevas (77 en total) y recorrido `e2e/recorrido-tomar-solicitud.mjs` (3 pasos). Recorridos de etapa 3 y LOTO autoverificado actualizados a los nuevos botones.
+
 ## [0.3.4] Estado de las máquinas en el inicio · 2026-12-11
 
 ### Agregado
