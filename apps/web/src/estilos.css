@@ -223,3 +223,8 @@ details.tarjeta summary { cursor: pointer; font-weight: 600; color: var(--azul-3
 .panel-candados { margin: 8px 0 0 22px; }
 .panel-candados h4 { margin: 12px 0 6px; color: var(--azul); }
 .panel-candados .retiro { background: #fffaf0; margin: 6px 0; padding: 12px; }
+
+/* Ficha de datos (etapa 6: contratistas) */
+dl.ficha { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; }
+dl.ficha dt { color: var(--gris-3); font-weight: 600; }
+dl.ficha dd { margin: 0; }

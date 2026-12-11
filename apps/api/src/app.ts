@@ -19,6 +19,7 @@ import { rutasMantenimiento } from './modules/mantenimiento/rutas';
 import { rutasSupervision } from './modules/supervision/rutas';
 import { rutasPreventivo } from './modules/preventivo/rutas';
 import { rutasPrevencion } from './modules/prevencion/rutas';
+import { rutasContratistas } from './modules/contratistas/rutas';
 import { procesarPreventivo } from './modules/preventivo/servicio';
 import { rutasNotificaciones } from './modules/notificaciones/rutas';
 import { procesarAlertas } from './modules/notificaciones/servicio';
@@ -84,6 +85,7 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasSupervision, { prefix: '/api' });
   await app.register(rutasPreventivo, { prefix: '/api' });
   await app.register(rutasPrevencion, { prefix: '/api' });
+  await app.register(rutasContratistas, { prefix: '/api' });
   await app.register(rutasNotificaciones, { prefix: '/api' });
 
   // Tiempo real (6.2): WebSocket autenticado por la cookie de sesión; los avisos llegan por LISTEN/NOTIFY.

@@ -2,6 +2,22 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.6.0] Etapa 6 parte 1: registro de empresas contratistas y su personal · 2026-12-11
+
+Decisiones de Luis Sibada (2026-12-11) para el portal: acceso con RUT del responsable y código temporal por trabajo (con QR) más solicitud de registro de empresas nuevas ("Ambos"); cada trabajador contratista registra su candado personal desde el portal con su RUT; ingreso ágil con énfasis en seguridad. Ver `docs/etapas/etapa-6.md`.
+
+### Agregado
+- Menú **Contratistas**: empresas contratistas (RUT validado con dígito verificador, razón social, giro, responsable y contacto), estado Por aprobar / Activa / Suspendida (suspender exige motivo), personal autorizado por empresa (RUT, cargo, inducción de seguridad vigente hasta, activo) y documentos de la empresa o de cada trabajador con fecha de vencimiento. Inducciones y documentos vencidos se marcan en rojo.
+- Una misma persona (RUT) no puede estar activa en dos empresas a la vez; el RUT de un trabajador no se cambia.
+- Todo queda en el historial de eventos y en la auditoría.
+- Migración `013_contratistas.sql` (función `sigi_rut_valido`, tablas `empresa_contratista`, `trabajador_contratista`, `empresa_contratista_documento`).
+
+### Cambiado
+- `contratistas.revisar` pasa a ser permiso de seguridad: el perfil administrador ya no lo tiene. Prevención recibe `admin.contratistas.gestionar`.
+
+### Pruebas
+- 103 pruebas de API (nueva `test/contratistas.test.ts`). Recorrido nuevo `e2e/recorrido-contratistas.mjs`; todos los recorridos pasan sin errores de consola. Migración 013 probada sobre una base 0.5.3.
+
 ## [0.5.3] Etapa 5 parte 4: permisos de trabajo por tipo; LOTO firmado solo por prevención · 2026-12-11
 
 Decisiones de Luis Sibada (2026-12-11): los permisos de trabajo los autorizan solo los prevencionistas (decisión 4), y el permiso LOTO también lo firman solo los prevencionistas ("Solo prevencionistas").

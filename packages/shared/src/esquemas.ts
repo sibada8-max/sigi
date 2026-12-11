@@ -513,3 +513,38 @@ export const esquemaCerrarPermisoTrabajo = z.object({
   area_normalizada: z.literal(true, { errorMap: () => ({ message: 'Confirme que el trabajo terminó y el área quedó normalizada' }) }),
   observaciones: textoOpcional(1000),
 });
+
+// ------------------------------------------------------------------ Contratistas (sección 11, etapa 6)
+/** Normaliza un RUT chileno a "12345678-K" (sin puntos, guion y dígito en mayúscula). */
+export function normalizarRut(v: string): string {
+  const limpio = v.replace(/[.\s]/g, '').replace(/‐|–/g, '-').toUpperCase();
+  const sin = limpio.replace('-', '');
+  return sin.length >= 2 ? `${sin.slice(0, -1)}-${sin.slice(-1)}` : limpio;
+}
+/** Valida el dígito verificador (módulo 11). */
+export function rutValido(v: string): boolean {
+  const r = normalizarRut(v);
+  if (!/^[0-9]{1,8}-[0-9K]$/.test(r)) return false;
+  const [cuerpo, dv] = r.split('-') as [string, string];
+  let s = 0; let m = 2;
+  for (let i = cuerpo.length - 1; i >= 0; i -= 1) { s += Number(cuerpo[i]) * m; m = m === 7 ? 2 : m + 1; }
+  const x = 11 - (s % 11);
+  return (x === 11 ? '0' : x === 10 ? 'K' : String(x)) === dv;
+}
+export const esquemaRut = z.string().trim().transform(normalizarRut).refine(rutValido, 'RUT inválido');
+export const esquemaEmpresaContratista = z.object({
+  rut: esquemaRut, razon_social: textoReq(2, 200), nombre_fantasia: textoOpcional(200), giro: textoOpcional(200),
+  contacto_nombre: textoReq(2, 200), contacto_telefono: textoOpcional(40),
+  contacto_correo: z.string().trim().email('Correo inválido').max(200).nullable().optional().or(z.literal('').transform(() => null)),
+  observaciones: textoOpcional(2000),
+});
+export const esquemaEstadoEmpresa = z.object({ estado: z.enum(['ACTIVA', 'SUSPENDIDA']), motivo: textoOpcional(500) });
+export const esquemaTrabajadorContratista = z.object({
+  rut: esquemaRut, nombres: textoReq(1, 120), apellidos: textoReq(1, 120), cargo: textoOpcional(120), telefono: textoOpcional(40),
+  induccion_vigente_hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato AAAA-MM-DD').nullable().optional(),
+  activo: z.boolean().default(true), observaciones: textoOpcional(1000),
+});
+export const esquemaDocumentoContratista = z.object({
+  archivo_id: uuid, descripcion: textoReq(2, 200), trabajador_id: uuidOpcional,
+  vence_en: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato AAAA-MM-DD').nullable().optional(),
+});

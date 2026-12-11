@@ -117,6 +117,7 @@ export interface DB {
   procedimiento_maquina: ProcedimientoMaquinaT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
   loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
   tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
+  empresa_contratista: EmpresaContratistaT; trabajador_contratista: TrabajadorContratistaT; empresa_contratista_documento: EmpresaContratistaDocumentoT;
 }
 
 export interface TramoT {
@@ -250,3 +251,18 @@ export interface PermisoTrabajoT {
 }
 export interface PermisoTrabajoArchivoT { permiso_trabajo_id: string; archivo_id: string; descripcion: string; agregado_por: string; agregado_en: Auto<Date> }
 export interface PermisoTrabajoTrabajadorT { permiso_trabajo_id: string; usuario_id: string }
+
+export interface EmpresaContratistaT {
+  id: Generated<string>; rut: string; razon_social: string; nombre_fantasia: string | null; giro: string | null; contacto_nombre: string;
+  contacto_telefono: string | null; contacto_correo: string | null; estado: Generated<'PENDIENTE' | 'ACTIVA' | 'SUSPENDIDA'>; motivo_estado: string | null;
+  observaciones: string | null; creada_por: string | null; aprobada_por: string | null; aprobada_en: TsNull; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface TrabajadorContratistaT {
+  id: Generated<string>; empresa_id: string; rut: string; nombres: string; apellidos: string; cargo: string | null; telefono: string | null;
+  induccion_vigente_hasta: ColumnType<string | null, string | null | undefined, string | null>; activo: Generated<boolean>; observaciones: string | null;
+  creado_por: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface EmpresaContratistaDocumentoT {
+  id: Generated<string>; empresa_id: string; trabajador_id: string | null; archivo_id: string; descripcion: string;
+  vence_en: ColumnType<string | null, string | null | undefined, string | null>; agregado_por: string | null; agregado_en: Auto<Date>;
+}

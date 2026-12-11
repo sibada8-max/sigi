@@ -78,7 +78,7 @@ export const CODIGOS_PERMISO: readonly CodigoPermiso[] = PERMISOS.map((p) => p.c
  * Permisos de seguridad: nunca se asignan por defecto al administrador (separación de funciones).
  * El administrador puede asignar a OTRAS personas perfiles que los contengan, nunca a sí mismo.
  */
-export const PERMISOS_SEGURIDAD: readonly CodigoPermiso[] = ['permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar', 'loto.retiro.aprobar_prevencion', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor'];
+export const PERMISOS_SEGURIDAD: readonly CodigoPermiso[] = ['contratistas.revisar', 'permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar', 'loto.retiro.aprobar_prevencion', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor'];
 const SEGURIDAD = PERMISOS_SEGURIDAD;
 /**
  * Permisos que el administrador no tiene por separación de funciones pero que puede entregar a OTRAS personas mediante perfiles:
@@ -150,7 +150,7 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
     codigo: 'PREVENCIONISTA', nombre: 'Prevencionista de riesgos', descripcion: 'Gestiona matrices, procedimientos, permisos de trabajo y LOTO.',
     permisos: ['maquinas.ver', 'maquinas.ver_todas', 'solicitud.ver', 'prevencion.matrices.gestionar', 'prevencion.procedimientos.gestionar',
       'permiso_trabajo.aprobar', 'inspeccion.registrar', 'loto.puntos.gestionar', 'loto.autorizar', 'loto.ver', 'contratistas.revisar', 'indicadores.ver',
-      'loto.retiro.aprobar_prevencion'],
+      'loto.retiro.aprobar_prevencion', 'admin.contratistas.gestionar'],
   },
   {
     codigo: 'CONTRATISTA', nombre: 'Personal contratista',
