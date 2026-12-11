@@ -36,7 +36,8 @@ ALTER TABLE estado_solicitud ADD CONSTRAINT estado_espera_fase_ck CHECK (NOT es_
 --  * Desde "Técnico en lugar" se puede pasar a espera de bloqueo (aislamiento de energías antes del trabajo).
 INSERT INTO transicion_estado (desde, hasta) VALUES
   ('TECNICO_NOTIFICADO', 'FALLA_REPORTADA'), ('SOLICITUD_RECONOCIDA', 'FALLA_REPORTADA'),
-  ('TECNICO_EN_LUGAR', 'ESPERA_BLOQUEO'), ('DIAGNOSTICO', 'REPARACION_TERMINADA')
+  ('TECNICO_EN_LUGAR', 'ESPERA_BLOQUEO'), ('DIAGNOSTICO', 'REPARACION_TERMINADA'),
+  ('ESPERA_REPUESTOS', 'ESPERA_BLOQUEO'), ('ESPERA_AUTORIZACION', 'ESPERA_BLOQUEO')
 ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------------
@@ -248,10 +249,11 @@ CREATE TABLE permiso_loto (
 );
 CREATE UNIQUE INDEX permiso_loto_activo_uk ON permiso_loto(solicitud_id) WHERE retiro_declarado_en IS NULL;
 
--- Sin firma del prevencionista, una solicitud en espera de bloqueo no pasa a ejecución.
+-- El permiso LOTO es obligatorio para todo trabajo (decisión de planta): ninguna solicitud pasa a
+-- "trabajo en ejecución" sin un permiso firmado por prevención y vigente (sin retiro declarado).
 CREATE OR REPLACE FUNCTION sigi_exigir_firma_loto() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF OLD.estado = 'ESPERA_BLOQUEO' AND NEW.estado = 'TRABAJO_EN_EJECUCION' AND NOT EXISTS (
+  IF NEW.estado = 'TRABAJO_EN_EJECUCION' AND OLD.estado IS DISTINCT FROM NEW.estado AND NOT EXISTS (
        SELECT 1 FROM permiso_loto p WHERE p.solicitud_id = NEW.id AND p.firmado_en IS NOT NULL AND p.retiro_declarado_en IS NULL) THEN
     RAISE EXCEPTION 'El trabajo no puede iniciar: falta la firma del permiso LOTO por prevención' USING ERRCODE = '23514';
   END IF;

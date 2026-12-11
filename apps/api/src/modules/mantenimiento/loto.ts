@@ -34,7 +34,7 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
       const s = await solicitudParaAccion(trx, u, id);
       const i = await miIntervencion(trx, id, u.id);
       if (!i?.llegada_en) throw new ErrorSigi(403, 'NO_PARTICIPA', 'Debe participar en la intervención y estar en el lugar para iniciar bloqueos');
-      if (!['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado)) throw new ErrorSigi(409, 'ESTADO', 'No se pueden iniciar bloqueos en el estado actual');
+      if (!['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'].includes(s.estado)) throw new ErrorSigi(409, 'ESTADO', 'No se pueden iniciar bloqueos en el estado actual');
       if (await permisoActivo(trx, id)) throw new ErrorSigi(409, 'LOTO_EXISTENTE', 'Ya hay un permiso LOTO activo para esta intervención');
       const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('LOTO') AS c`.execute(trx)).rows[0]!.c;
       const p = await trx.insertInto('permiso_loto').values({ codigo, solicitud_id: id, maquina_id: s.maquina_id, iniciado_por: u.id, observaciones_tecnico: d.observaciones ?? null })

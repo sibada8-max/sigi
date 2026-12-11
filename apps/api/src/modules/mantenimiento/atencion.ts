@@ -200,6 +200,12 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
       const i = await exigirPrincipal(trx, id, u.id);
       if (!i.llegada_en) throw new ErrorSigi(409, 'SIN_LLEGADA', 'Registre su llegada al lugar antes de continuar');
       if (s.estado === 'ESPERA_BLOQUEO') throw new ErrorSigi(409, 'LOTO_PENDIENTE', 'El trabajo está esperando la firma del permiso LOTO por prevención');
+      if (d.estado === 'TRABAJO_EN_EJECUCION') {
+        // El permiso LOTO es obligatorio para todo trabajo: sin permiso firmado y vigente no se inicia (también lo impide la base).
+        const firmado = await trx.selectFrom('permiso_loto').select('id').where('solicitud_id', '=', id).where('firmado_en', 'is not', null)
+          .where('retiro_declarado_en', 'is', null).executeTakeFirst();
+        if (!firmado) throw new ErrorSigi(409, 'LOTO_REQUERIDO', 'Para iniciar el trabajo debe iniciar los bloqueos LOTO y esperar la firma de prevención');
+      }
       const permitida = await trx.selectFrom('transicion_estado').select('hasta').where('desde', '=', s.estado).where('hasta', '=', d.estado).executeTakeFirst();
       if (!permitida) throw new ErrorSigi(409, 'TRANSICION', `No se puede pasar de "${s.estado}" a "${d.estado}"`);
       await cambiarEstado(trx, id, d.estado, u.id, { motivo: d.estado.startsWith('ESPERA') ? d.motivo : null, observaciones: d.motivo ?? null, ip: req.ip });

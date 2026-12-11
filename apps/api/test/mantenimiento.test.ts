@@ -49,7 +49,14 @@ async function hastaEjecucion(x: Awaited<ReturnType<typeof escenario>>, id: stri
   expect((await x.tec.c.post(`/api/solicitudes/${id}/en-camino`)).statusCode).toBe(200);
   expect((await x.tec.c.post(`/api/solicitudes/${id}/llegada`, { credencial: cred, maquina_id: x.maquina.id, confirma_ubicacion: true })).statusCode).toBe(200);
   expect((await x.tec.c.post(`/api/solicitudes/${id}/estado`, { estado: 'DIAGNOSTICO' })).statusCode).toBe(200);
-  expect((await x.tec.c.post(`/api/solicitudes/${id}/estado`, { estado: 'TRABAJO_EN_EJECUCION' })).statusCode).toBe(200);
+  await conLoto(x, id);
+}
+
+/** Bloqueos LOTO completos: inicio, término con llaves en la caja y firma de prevención (deja el trabajo en ejecución). */
+async function conLoto(x: Awaited<ReturnType<typeof escenario>>, id: string) {
+  expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/iniciar`, {})).statusCode).toBe(201);
+  expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-1', llaves_en_caja: true })).statusCode).toBe(200);
+  expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
 }
 
 const finalizar = (c: Cliente, id: string, extra: Record<string, unknown> = {}) => c.post(`/api/solicitudes/${id}/finalizar`, {
@@ -120,10 +127,12 @@ describe('Intervención del técnico (6.3 a 6.5) y puesta en marcha', () => {
     expect((await x.tec.c.post(`/api/solicitudes/${id}/estado`, { estado: 'ESPERA_REPUESTOS' })).statusCode).toBe(400);
     expect((await x.tec.c.post(`/api/solicitudes/${id}/estado`, { estado: 'ESPERA_REPUESTOS', motivo: 'Contactor en bodega central' })).statusCode).toBe(200);
     await sql`SELECT pg_sleep(0.3)`.execute(app.db);
-    expect((await x.tec.c.post(`/api/solicitudes/${id}/estado`, { estado: 'TRABAJO_EN_EJECUCION' })).statusCode).toBe(200);
+    // El LOTO es obligatorio: sin permiso firmado no se puede pasar a ejecución.
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/estado`, { estado: 'TRABAJO_EN_EJECUCION' })).json().error.codigo).toBe('LOTO_REQUERIDO');
+    await conLoto(x, id);
     await sql`SELECT pg_sleep(0.2)`.execute(app.db);
     const rep = (await admin.post('/api/admin/repuestos', { codigo: `CT-${n}`, nombre: 'Contactor 25A', unidad: 'unidad' })).json();
-    const fin = await finalizar(x.tec.c, id, { repuestos: [{ repuesto_id: rep.id, cantidad: 1 }, { descripcion: 'Terminales', cantidad: 4, unidad: 'unidad' }] });
+    const fin = await finalizar(x.tec.c, id, { repuestos: [{ repuesto_id: rep.id, cantidad: 1 }, { descripcion: 'Terminales', cantidad: 4, unidad: 'unidad' }], retiro_candados: true });
     expect(fin.statusCode).toBe(200);
     expect((await estado(id)).estado).toBe('REPARACION_TERMINADA');
     // La reparación terminada NO reanuda producción: la detención sigue abierta.
@@ -145,7 +154,7 @@ describe('Intervención del técnico (6.3 a 6.5) y puesta en marcha', () => {
     expect(detalle.tiempos.REPARACION).toBeGreaterThanOrEqual(0);
     expect(detalle.repuestos).toHaveLength(2);
     expect(detalle.tramos.map((t: { estado: string }) => t.estado)).toEqual(['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'TECNICO_ASIGNADO', 'TECNICO_EN_LUGAR',
-      'DIAGNOSTICO', 'ESPERA_REPUESTOS', 'TRABAJO_EN_EJECUCION', 'REPARACION_TERMINADA', 'PENDIENTE_PUESTA_EN_MARCHA', 'MAQUINA_OPERATIVA']);
+      'DIAGNOSTICO', 'ESPERA_REPUESTOS', 'ESPERA_BLOQUEO', 'TRABAJO_EN_EJECUCION', 'REPARACION_TERMINADA', 'PENDIENTE_PUESTA_EN_MARCHA', 'MAQUINA_OPERATIVA']);
     expect(detalle.tramos.find((t: { estado: string }) => t.estado === 'ESPERA_REPUESTOS').motivo).toBe('Contactor en bodega central');
     // La espera no se suma a la reparación efectiva: tramos separados y sin solaparse.
     const tramos = await app.db.selectFrom('solicitud_tramo').select(['estado', 'inicio', 'fin']).where('solicitud_id', '=', id).orderBy('inicio').execute();
@@ -178,7 +187,7 @@ describe('Intervención del técnico (6.3 a 6.5) y puesta en marcha', () => {
     expect((await x.tec2.c.post(`/api/solicitudes/${id}/llegada`, { credencial: { pin: '4815' }, maquina_id: x.maquina.id, confirma_ubicacion: true })).statusCode).toBe(200);
     expect((await finalizar(x.tec.c, id)).json().error.codigo).toBe('APOYOS_ABIERTOS');
     expect((await finalizar(x.tec2.c, id, { credencial: { pin: '4815' } })).statusCode).toBe(200);
-    expect((await finalizar(x.tec.c, id)).statusCode).toBe(200);
+    expect((await finalizar(x.tec.c, id, { retiro_candados: true })).statusCode).toBe(200);
     expect((await estado(id)).estado).toBe('REPARACION_TERMINADA');
   });
 

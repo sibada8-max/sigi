@@ -46,7 +46,7 @@ export const esquemaTurno = z.object({
   planta_id: uuid,
   codigo: codigo(),
   nombre: texto(80),
-  rotativo: z.boolean().default(false),
+  rotativo: z.preprocess((v) => (v === 'true' ? true : v === 'false' || v === '' ? false : v), z.boolean()).default(false),
   hora_inicio: hora.nullable().optional().or(z.literal('').transform(() => null)),
   hora_fin: hora.nullable().optional().or(z.literal('').transform(() => null)),
 }).refine((t) => t.rotativo || (!!t.hora_inicio && !!t.hora_fin), { message: 'Un turno de horario fijo requiere hora de inicio y fin', path: ['hora_inicio'] })
