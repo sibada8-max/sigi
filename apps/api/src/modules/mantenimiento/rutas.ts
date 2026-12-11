@@ -8,6 +8,7 @@ import type { Db } from '../../core/db';
 import { VIGENTE } from '../notificaciones/servicio';
 import { rutasAtencion } from './atencion';
 import { rutasLoto } from './loto';
+import { rutasCandados } from './candados';
 
 const ordenPrioridad = sql<number>`CASE s.prioridad WHEN 'CRITICA' THEN 1 WHEN 'ALTA' THEN 2 WHEN 'MEDIA' THEN 3 ELSE 4 END`;
 
@@ -18,6 +19,7 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
   const { db } = app;
   await app.register(rutasAtencion);
   await app.register(rutasLoto);
+  await app.register(rutasCandados);
 
   app.get('/solicitudes', { preHandler: exigirPermiso('solicitud.ver') }, async (req) => {
     const u = req.usuario!;

@@ -55,7 +55,7 @@ async function hastaEjecucion(x: Awaited<ReturnType<typeof escenario>>, id: stri
 /** Bloqueos LOTO completos: inicio, término con llaves en la caja y firma de prevención (deja el trabajo en ejecución). */
 async function conLoto(x: Awaited<ReturnType<typeof escenario>>, id: string) {
   expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/iniciar`, {})).statusCode).toBe(201);
-  expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-1', llaves_en_caja: true })).statusCode).toBe(200);
+  expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-C-1', llaves_en_caja: true })).statusCode).toBe(200);
   expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
 }
 
@@ -226,14 +226,14 @@ describe('Permiso LOTO por trabajo (flujo definido por el cliente)', () => {
     const firma = { credencial: cred, bloqueos_revisados: true };
     expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, firma)).json().error.codigo).toBe('BLOQUEOS_EN_CURSO');
     expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-12, C-13', llaves_en_caja: false })).statusCode).toBe(400);
-    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-12, C-13', llaves_en_caja: true })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-12, C-13', candado_personal: 'CP-C-12, C-13', llaves_en_caja: true })).statusCode).toBe(200);
     // El técnico (sin permiso loto.autorizar) no puede firmar; el administrador tampoco.
     expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/firmar`, firma)).statusCode).toBe(403);
     expect((await admin.post(`/api/solicitudes/${id}/loto/firmar`, firma)).statusCode).toBe(403);
     // Corrección pedida por prevención: vuelve a "en curso".
     expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/rechazar`, { motivo: 'Falta candado en válvula neumática' })).statusCode).toBe(200);
     expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, firma)).json().error.codigo).toBe('BLOQUEOS_EN_CURSO');
-    await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-12, C-13, C-14', llaves_en_caja: true });
+    await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-12, C-13, C-14', candado_personal: 'CP-C-12, C-13, C-14', llaves_en_caja: true });
     const ok = await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, firma);
     expect(ok.statusCode).toBe(200);
     expect((await estado(id)).estado).toBe('TRABAJO_EN_EJECUCION');
@@ -314,7 +314,7 @@ describe('LOTO autoverificado sin prevencionista activo (decisión de planta)', 
     await x.tec.c.post(`/api/solicitudes/${id}/aceptar`);
     await x.tec.c.post(`/api/solicitudes/${id}/llegada`, { credencial: cred, maquina_id: x.maquina.id, confirma_ubicacion: true });
     expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/iniciar`, {})).statusCode).toBe(201);
-    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-7', llaves_en_caja: true })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-7', candado_personal: 'CP-C-7', llaves_en_caja: true })).statusCode).toBe(200);
     return id;
   };
   const auto = { credencial: cred, motivo: 'Turno de noche, sin prevencionista en planta', bloqueos_verificados: true };

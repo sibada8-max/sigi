@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { exigirSinCandados, retirarCandadoPropio } from './candados';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
@@ -303,6 +304,16 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
       if (!i) throw new ErrorSigi(403, 'NO_PARTICIPA', 'No participa en esta intervención');
       if (!i.llegada_en) throw new ErrorSigi(409, 'SIN_LLEGADA', 'Registre su llegada al lugar antes de finalizar');
       if (i.finalizada_en) throw new ErrorSigi(409, 'YA_FINALIZADA', 'Su intervención ya está finalizada');
+      if (i.rol !== 'PRINCIPAL') {
+        // El técnico de apoyo retira su candado personal al terminar su parte.
+        const lotoApoyo = await trx.selectFrom('permiso_loto').selectAll().where('solicitud_id', '=', id).where('retiro_declarado_en', 'is', null).executeTakeFirst();
+        const suyo = lotoApoyo && await trx.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', lotoApoyo.id).where('usuario_id', '=', u.id)
+          .where('retirado_en', 'is', null).executeTakeFirst();
+        if (lotoApoyo && suyo) {
+          if (!d.retiro_candados) throw new ErrorSigi(400, 'VALIDACION', 'Confirme que retiró su candado personal', { campos: { retiro_candados: 'Confirme el retiro de su candado' } });
+          await retirarCandadoPropio(trx, lotoApoyo, u.id, req.ip);
+        }
+      }
       if (i.rol === 'PRINCIPAL') {
         if (!['TRABAJO_EN_EJECUCION', 'DIAGNOSTICO', 'TECNICO_EN_LUGAR'].includes(s.estado)) throw new ErrorSigi(409, 'ESTADO', 'Solo se finaliza en el lugar: desde la llegada, el diagnóstico o el trabajo en ejecución');
         const abiertos = await trx.selectFrom('intervencion').select('id').where('solicitud_id', '=', id).where('rol', '=', 'APOYO')
@@ -311,6 +322,8 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
         const loto = await trx.selectFrom('permiso_loto').selectAll().where('solicitud_id', '=', id).where('retiro_declarado_en', 'is', null).executeTakeFirst();
         if (loto && loto.firmado_en) {
           if (!d.retiro_candados) throw new ErrorSigi(400, 'VALIDACION', 'Confirme que retiró sus candados según el procedimiento', { campos: { retiro_candados: 'Confirme el retiro de sus candados' } });
+          await retirarCandadoPropio(trx, loto, u.id, req.ip);
+          await exigirSinCandados(trx, loto.id);
           await trx.updateTable('permiso_loto').set({ retiro_declarado_por: u.id, retiro_declarado_en: sql`clock_timestamp()` as never }).where('id', '=', loto.id).execute();
           await registrarEvento(trx, { tipo: 'LOTO_RETIRO_DECLARADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: loto.id, solicitudId: id, maquinaId: s.maquina_id, ip: req.ip });
         } else if (loto) {

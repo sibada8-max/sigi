@@ -1,0 +1,304 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { sql } from 'kysely';
+import { z } from 'zod';
+import { esquemaAprobarRetiro, esquemaBloqueoPunto, esquemaCandadoPersonal, esquemaEjecutarRetiro, esquemaMotivo, esquemaRetiroPropio, esquemaSolicitarRetiro } from '@sigi/shared';
+import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
+import { verificarCredencial } from '../../core/credencial';
+import { enTransaccion, type Db, type Trx } from '../../core/db';
+import { ErrorSigi, noEncontrado } from '../../core/errores';
+import { registrarEvento } from '../../core/eventos';
+import { consultaMaquinas } from '../activos/consultas';
+import { crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino } from '../notificaciones/servicio';
+
+const idParam = z.object({ id: z.string().uuid() });
+const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
+type Permiso = { id: string; codigo: string; maquina_id: string; solicitud_id: string | null; orden_id: string | null; iniciado_por: string;
+  terminado_en: Date | null; firmado_en: Date | null; retiro_declarado_en: Date | null };
+
+/** Quienes trabajan bajo el permiso: técnicos de la intervención, o responsable, ejecutores e iniciador de la orden. */
+export async function trabajadoresPermiso(trx: Trx | Db, p: Pick<Permiso, 'solicitud_id' | 'orden_id' | 'iniciado_por'>): Promise<Set<string>> {
+  const ids = new Set<string>([p.iniciado_por]);
+  if (p.solicitud_id) {
+    for (const t of await trx.selectFrom('intervencion').select('tecnico_id').where('solicitud_id', '=', p.solicitud_id).where('reemplazada_en', 'is', null).execute()) ids.add(t.tecnico_id);
+  }
+  if (p.orden_id) {
+    const o = await trx.selectFrom('orden_trabajo').select('responsable_id').where('id', '=', p.orden_id).executeTakeFirst();
+    if (o?.responsable_id) ids.add(o.responsable_id);
+    for (const e of await trx.selectFrom('orden_ejecutor').select('usuario_id').where('orden_id', '=', p.orden_id).execute()) ids.add(e.usuario_id);
+  }
+  return ids;
+}
+
+/** Registra el candado personal de un trabajador (uno activo por persona y permiso). */
+export async function ponerCandado(trx: Trx, p: Permiso, usuarioId: string, candado: string, ip: string) {
+  const ya = await trx.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', p.id).where('usuario_id', '=', usuarioId)
+    .where('retirado_en', 'is', null).executeTakeFirst();
+  if (ya) return ya.id;
+  const c = await trx.insertInto('loto_candado_personal').values({ permiso_loto_id: p.id, usuario_id: usuarioId, candado }).returning('id').executeTakeFirstOrThrow();
+  await registrarEvento(trx, { tipo: 'LOTO_CANDADO_PERSONAL_COLOCADO', usuarioId, entidad: 'loto_candado_personal', entidadId: c.id, solicitudId: p.solicitud_id,
+    maquinaId: p.maquina_id, observaciones: `Candado ${candado} en ${p.codigo}`, datos: { permiso: p.id, orden: p.orden_id }, ip });
+  return c.id;
+}
+
+/** Declaración del propio trabajador: retiró su candado personal. Devuelve si tenía uno puesto. */
+export async function retirarCandadoPropio(trx: Trx, p: Permiso, usuarioId: string, ip: string): Promise<boolean> {
+  const c = await trx.selectFrom('loto_candado_personal').select(['id', 'candado']).where('permiso_loto_id', '=', p.id).where('usuario_id', '=', usuarioId)
+    .where('retirado_en', 'is', null).forUpdate().executeTakeFirst();
+  if (!c) return false;
+  await trx.updateTable('loto_candado_personal').set({ retirado_en: sql`clock_timestamp()` as never, retiro_modo: 'PROPIO' }).where('id', '=', c.id).execute();
+  await registrarEvento(trx, { tipo: 'LOTO_CANDADO_PERSONAL_RETIRADO', usuarioId, entidad: 'loto_candado_personal', entidadId: c.id, solicitudId: p.solicitud_id,
+    maquinaId: p.maquina_id, observaciones: `Candado ${c.candado} retirado por su dueño (${p.codigo})`, datos: { permiso: p.id, orden: p.orden_id }, ip });
+  return true;
+}
+
+/** Antes de cerrar el trabajo: no debe quedar ningún candado personal puesto. */
+export async function exigirSinCandados(trx: Trx, permisoId: string) {
+  const r = await trx.selectFrom('loto_candado_personal as c').innerJoin('usuario as u', 'u.id', 'c.usuario_id')
+    .select(sql<string>`u.nombres || ' ' || u.apellidos`.as('n')).where('c.permiso_loto_id', '=', permisoId).where('c.retirado_en', 'is', null).execute();
+  if (r.length) {
+    throw new ErrorSigi(409, 'CANDADOS_ACTIVOS', `Aún tienen su candado personal puesto: ${r.map((x) => x.n).join(', ')}. Cada uno debe declarar su retiro; si no es posible, solicite el retiro excepcional.`);
+  }
+}
+
+/** Antes de declarar terminados los bloqueos: con ficha obligatoria, todos los puntos activos bloqueados. Devuelve advertencias. */
+export async function revisarPuntos(trx: Trx, p: Permiso): Promise<string | null> {
+  const f = await trx.selectFrom('maquina_ficha_loto').select('obligatoria').where('maquina_id', '=', p.maquina_id).executeTakeFirst();
+  const faltan = await trx.selectFrom('punto_aislamiento as pa').select(['pa.codigo']).where('pa.maquina_id', '=', p.maquina_id).where('pa.activo', '=', true)
+    .where(({ not, exists, selectFrom }) => not(exists(selectFrom('loto_punto_bloqueo as b').select('b.punto_id').whereRef('b.punto_id', '=', 'pa.id').where('b.permiso_loto_id', '=', p.id))))
+    .orderBy('pa.orden').execute();
+  const total = await trx.selectFrom('punto_aislamiento').select(sql<number>`count(*)::int`.as('n')).where('maquina_id', '=', p.maquina_id).where('activo', '=', true).executeTakeFirstOrThrow();
+  if (f?.obligatoria && faltan.length) {
+    throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `La ficha de la máquina es obligatoria: falta registrar el bloqueo de ${faltan.map((x) => x.codigo).join(', ')}`);
+  }
+  if (!total.n) return 'La máquina no tiene ficha de puntos de aislamiento: el bloqueo se registró sin puntos.';
+  if (faltan.length) return `No se registró el bloqueo de los puntos ${faltan.map((x) => x.codigo).join(', ')} de la ficha.`;
+  return null;
+}
+
+/**
+ * Candados personales, bloqueo por punto y retiro excepcional (etapa 5, decisiones aprobadas por Luis Sibada).
+ * Rutas por permiso LOTO: sirven igual para fallas (solicitudes) y órdenes de trabajo.
+ */
+export const rutasCandados: FastifyPluginAsync = async (app) => {
+  const { db, config } = app;
+  const verLoto = exigirPermiso('loto.ver', 'loto.autorizar', 'loto.ejecutar', 'solicitud.atender', 'orden.ejecutar', 'supervision.panel');
+  const gestionaRetiro = exigirPermiso('loto.retiro.aprobar_prevencion', 'loto.retiro.aprobar_supervision');
+
+  async function permisoVisible(trx: Trx | Db, u: UsuarioSesion, id: string, bloquear = false): Promise<Permiso> {
+    let q = trx.selectFrom('permiso_loto').select(['id', 'codigo', 'maquina_id', 'solicitud_id', 'orden_id', 'iniciado_por', 'terminado_en', 'firmado_en', 'retiro_declarado_en'])
+      .where('id', '=', id);
+    if (bloquear) q = q.forUpdate();
+    const p = await q.executeTakeFirst();
+    if (!p || !(await consultaMaquinas(trx, u, true).where('m.id', '=', p.maquina_id).executeTakeFirst())) throw noEncontrado('Permiso LOTO');
+    return p;
+  }
+  const aviso = async (trx: Trx, p: Permiso) => publicarAviso(trx, p.orden_id ? { t: 'orden', id: p.orden_id } : { t: 'solicitud', id: p.solicitud_id! });
+
+  /** Detalle del bloqueo: puntos de la ficha con su registro, candados personales y retiros excepcionales. */
+  app.get('/loto/:id/candados', { preHandler: verLoto }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    const p = await permisoVisible(db, u, id);
+    const [ficha, puntos, candados, retiros, trabajadores] = await Promise.all([
+      db.selectFrom('maquina_ficha_loto').select(['energias', 'otras_energias', 'obligatoria', 'revisada_en']).where('maquina_id', '=', p.maquina_id).executeTakeFirst(),
+      db.selectFrom('punto_aislamiento as pa').leftJoin('loto_punto_bloqueo as b', (j) => j.onRef('b.punto_id', '=', 'pa.id').on('b.permiso_loto_id', '=', id))
+        .leftJoin('usuario as ub', 'ub.id', 'b.registrado_por')
+        .select(['pa.id', 'pa.codigo', 'pa.orden', 'pa.descripcion', 'pa.ubicacion', 'pa.tipo_energia', 'pa.dispositivo', 'pa.instrucciones', 'pa.metodo_verificacion', 'pa.foto_id',
+          'b.candado', 'b.verificacion', 'b.foto_id as bloqueo_foto_id', 'b.registrado_en', sql<string | null>`ub.nombres || ' ' || ub.apellidos`.as('registrado_por')])
+        .where('pa.maquina_id', '=', p.maquina_id).where((w) => w.or([w('pa.activo', '=', true), w('b.punto_id', 'is not', null)])).orderBy('pa.orden').orderBy('pa.codigo').execute(),
+      db.selectFrom('loto_candado_personal as c').innerJoin('usuario as uc', 'uc.id', 'c.usuario_id').leftJoin('especialidad as es', 'es.id', 'uc.especialidad_id')
+        .select(['c.id', 'c.usuario_id', 'c.candado', 'c.colocado_en', 'c.retirado_en', 'c.retiro_modo', sql<string>`uc.nombres || ' ' || uc.apellidos`.as('trabajador'), 'es.nombre as especialidad'])
+        .where('c.permiso_loto_id', '=', id).orderBy('c.colocado_en').execute(),
+      db.selectFrom('loto_retiro_excepcional as r').innerJoin('loto_candado_personal as c', 'c.id', 'r.candado_id')
+        .select(['r.id', 'r.codigo', 'r.candado_id', 'r.estado', 'r.motivo', 'r.intento_ubicacion', 'r.solicitado_en', 'r.aprobado_prevencion_en', 'r.aprobado_supervision_en',
+          'r.rechazado_en', 'r.motivo_rechazo', 'r.ejecutado_en', 'r.observaciones_ejecucion', 'r.aprobado_prevencion_por', 'r.aprobado_supervision_por',
+          sql<string>`(SELECT nombres || ' ' || apellidos FROM usuario WHERE id = r.solicitado_por)`.as('solicitado_por'),
+          sql<string | null>`(SELECT nombres || ' ' || apellidos FROM usuario WHERE id = r.aprobado_prevencion_por)`.as('prevencion'),
+          sql<string | null>`(SELECT nombres || ' ' || apellidos FROM usuario WHERE id = r.aprobado_supervision_por)`.as('supervision'),
+          sql<string | null>`(SELECT nombres || ' ' || apellidos FROM usuario WHERE id = r.ejecutado_por)`.as('ejecutado_por'),
+          sql<string | null>`(SELECT nombres || ' ' || apellidos FROM usuario WHERE id = r.rechazado_por)`.as('rechazado_por')])
+        .where('c.permiso_loto_id', '=', id).orderBy('r.solicitado_en', 'desc').execute(),
+      trabajadoresPermiso(db, p),
+    ]);
+    const mio = candados.find((c) => c.usuario_id === u.id && !c.retirado_en);
+    return {
+      permiso: p, ficha: ficha ?? null, puntos, candados, retiros: retiros.map(({ aprobado_prevencion_por: ap, aprobado_supervision_por: as, ...r }) => ({ ...r, aprobe: ap === u.id || as === u.id })),
+      yo: {
+        trabajador: trabajadores.has(u.id), candado_activo: mio?.id ?? null,
+        puede_bloquear_puntos: trabajadores.has(u.id) && u.permisos.has('loto.ejecutar') && !p.terminado_en && !p.firmado_en,
+        puede_poner_candado: trabajadores.has(u.id) && !mio && !p.retiro_declarado_en,
+        aprueba_prevencion: u.permisos.has('loto.retiro.aprobar_prevencion'), aprueba_supervision: u.permisos.has('loto.retiro.aprobar_supervision'),
+      },
+    };
+  });
+
+  /** Bloqueo de un punto de la ficha, con energía cero verificada. Solo mientras los bloqueos están en curso. */
+  app.post('/loto/:id/puntos', { preHandler: exigirPermiso('loto.ejecutar') }, async (req, reply) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaBloqueoPunto.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      const p = await permisoVisible(trx, u, id, true);
+      if (!(await trabajadoresPermiso(trx, p)).has(u.id)) throw new ErrorSigi(403, 'NO_PARTICIPA', 'Solo quienes ejecutan el trabajo registran los bloqueos');
+      if (p.terminado_en || p.firmado_en || p.retiro_declarado_en) throw new ErrorSigi(409, 'ESTADO', 'Los bloqueos ya se declararon terminados');
+      const pa = await trx.selectFrom('punto_aislamiento').select(['id', 'codigo']).where('id', '=', d.punto_id).where('maquina_id', '=', p.maquina_id).where('activo', '=', true).executeTakeFirst();
+      if (!pa) throw new ErrorSigi(400, 'VALIDACION', 'El punto no pertenece a la máquina o está inactivo', { campos: { punto_id: 'Punto inválido' } });
+      if (d.foto_id) {
+        const a = await trx.selectFrom('archivo').select('tipo_mime').where('id', '=', d.foto_id).where('subido_por', '=', u.id).executeTakeFirst();
+        if (!a?.tipo_mime.startsWith('image/')) throw new ErrorSigi(400, 'VALIDACION', 'La fotografía debe ser una imagen subida por usted', { campos: { foto_id: 'Imagen inválida' } });
+      }
+      const valores = { candado: d.candado, energia_cero: true, verificacion: d.verificacion ?? null, foto_id: d.foto_id ?? null, registrado_por: u.id, registrado_en: sql`clock_timestamp()` as never };
+      await trx.insertInto('loto_punto_bloqueo').values({ permiso_loto_id: id, punto_id: d.punto_id, ...valores })
+        .onConflict((oc) => oc.columns(['permiso_loto_id', 'punto_id']).doUpdateSet(valores)).execute();
+      await registrarEvento(trx, { tipo: 'LOTO_PUNTO_BLOQUEADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: id, solicitudId: p.solicitud_id, maquinaId: p.maquina_id,
+        observaciones: `${pa.codigo}: ${d.candado}. Energía cero verificada${d.verificacion ? `: ${d.verificacion}` : ''}`, datos: { punto: pa.id, orden: p.orden_id }, ip: req.ip });
+      await aviso(trx, p);
+      return { ok: true };
+    });
+    return reply.status(201).send(r);
+  });
+
+  /** Un trabajador del permiso pone su candado personal (también quien se suma después de la firma). */
+  app.post('/loto/:id/candados', { preHandler: verLoto }, async (req, reply) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaCandadoPersonal.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      const p = await permisoVisible(trx, u, id, true);
+      if (!(await trabajadoresPermiso(trx, p)).has(u.id)) throw new ErrorSigi(403, 'NO_PARTICIPA', 'Solo quienes trabajan bajo este permiso ponen su candado personal');
+      if (p.retiro_declarado_en) throw new ErrorSigi(409, 'ESTADO', 'El trabajo de este permiso ya terminó');
+      const ya = await trx.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', id).where('usuario_id', '=', u.id).where('retirado_en', 'is', null).executeTakeFirst();
+      if (ya) throw new ErrorSigi(409, 'YA_TIENE_CANDADO', 'Ya tiene su candado personal registrado en este permiso');
+      const cid = await ponerCandado(trx, p, u.id, d.candado, req.ip);
+      await aviso(trx, p);
+      return { id: cid };
+    });
+    return reply.status(201).send(r);
+  });
+
+  /** El dueño declara, identificándose, que retiró su candado personal. */
+  app.post('/loto/:id/candados/retirar', { preHandler: verLoto }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaRetiroPropio.parse(req.body);
+    await verificarCredencial(db, config, u.id, d.credencial, req.ip);
+    return enTransaccion(db, u.id, async (trx) => {
+      const p = await permisoVisible(trx, u, id, true);
+      if (!(await retirarCandadoPropio(trx, p, u.id, req.ip))) throw new ErrorSigi(409, 'SIN_CANDADO', 'No tiene un candado personal puesto en este permiso');
+      await aviso(trx, p);
+      return { ok: true };
+    });
+  });
+
+  // ------------------------------------------------------------------ Retiro excepcional (dos aprobaciones distintas)
+  async function datosRetiro(trx: Trx, rid: string) {
+    const r = await trx.selectFrom('loto_retiro_excepcional as r').innerJoin('loto_candado_personal as c', 'c.id', 'r.candado_id')
+      .innerJoin('usuario as uc', 'uc.id', 'c.usuario_id')
+      .select(['r.id', 'r.codigo', 'r.estado', 'r.candado_id', 'r.aprobado_prevencion_por', 'r.aprobado_supervision_por', 'c.permiso_loto_id', 'c.usuario_id as dueno_id',
+        'c.candado', 'uc.especialidad_id as dueno_especialidad', sql<string>`uc.nombres || ' ' || uc.apellidos`.as('dueno')])
+      .where('r.id', '=', rid).forUpdate().executeTakeFirst();
+    if (!r) throw noEncontrado('Retiro excepcional');
+    return r;
+  }
+  async function avisarRetiro(trx: Trx, p: Permiso, r: { codigo: string; dueno_id: string; dueno_especialidad: string | null }, titulo: string, cuerpo: string, excluir: string) {
+    const prev = await prevencionistasDestino(trx, p.maquina_id);
+    const sup = await supervisoresDestino(trx, p.maquina_id, r.dueno_especialidad ? [r.dueno_especialidad] : []);
+    const dest = new Map<string, 'PREVENCION' | 'RESPONSABLE' | 'PARTICIPANTE'>();
+    for (const x of prev) dest.set(x, 'PREVENCION');
+    for (const x of sup) if (!dest.has(x)) dest.set(x, 'RESPONSABLE');
+    dest.set(r.dueno_id, 'PARTICIPANTE');
+    dest.delete(excluir);
+    await crearNotificacion(trx, { tipo: 'RETIRO_EXCEPCIONAL', solicitudId: p.solicitud_id ?? undefined, ordenId: p.orden_id ?? undefined, maquinaId: p.maquina_id, prioridad: 'ALTA',
+      titulo, cuerpo, destinatarios: [...dest].map(([usuarioId, motivo]) => ({ usuarioId, motivo })) });
+  }
+
+  app.post('/loto/candados/:id/retiro-excepcional', { preHandler: gestionaRetiro }, async (req, reply) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaSolicitarRetiro.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      const c = await trx.selectFrom('loto_candado_personal as c').innerJoin('usuario as uc', 'uc.id', 'c.usuario_id')
+        .select(['c.id', 'c.permiso_loto_id', 'c.usuario_id', 'c.candado', 'c.retirado_en', 'uc.especialidad_id', sql<string>`uc.nombres || ' ' || uc.apellidos`.as('dueno')])
+        .where('c.id', '=', id).forUpdate().executeTakeFirst();
+      if (!c) throw noEncontrado('Candado personal');
+      const p = await permisoVisible(trx, u, c.permiso_loto_id);
+      if (c.retirado_en) throw new ErrorSigi(409, 'YA_RETIRADO', 'Ese candado ya fue retirado');
+      if (c.usuario_id === u.id) throw new ErrorSigi(409, 'CANDADO_PROPIO', 'Su propio candado lo retira usted mismo, declarando el retiro');
+      const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('RET') AS c`.execute(trx)).rows[0]!.c;
+      const nuevo = await trx.insertInto('loto_retiro_excepcional').values({ codigo, candado_id: id, solicitado_por: u.id, motivo: d.motivo, intento_ubicacion: d.intento_ubicacion,
+        area_verificada: true }).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'LOTO_RETIRO_EXCEPCIONAL_SOLICITADO', usuarioId: u.id, entidad: 'loto_retiro_excepcional', entidadId: nuevo.id, solicitudId: p.solicitud_id,
+        maquinaId: p.maquina_id, observaciones: `${codigo}: candado ${c.candado} de ${c.dueno}. Motivo: ${d.motivo}. Intento de ubicarlo: ${d.intento_ubicacion}`,
+        datos: { permiso: p.id, orden: p.orden_id, candado: id }, ip: req.ip });
+      await avisarRetiro(trx, p, { codigo, dueno_id: c.usuario_id, dueno_especialidad: c.especialidad_id }, `Retiro excepcional de candado · ${p.codigo} · ${codigo}`,
+        `${nombre(u)} solicita retirar el candado ${c.candado} de ${c.dueno}: ${d.motivo}. Requiere la aprobación de prevención y del supervisor de la especialidad.`, u.id);
+      await aviso(trx, p);
+      return nuevo;
+    });
+    return reply.status(201).send(r);
+  });
+
+  /** Aprobación con identificación. Prevención y supervisión son personas distintas; nadie aprueba el retiro de su propio candado. */
+  app.post('/loto/retiros/:id/aprobar', { preHandler: gestionaRetiro }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaAprobarRetiro.parse(req.body);
+    await verificarCredencial(db, config, u.id, d.credencial, req.ip);
+    return enTransaccion(db, u.id, async (trx) => {
+      const r = await datosRetiro(trx, id);
+      const p = await permisoVisible(trx, u, r.permiso_loto_id);
+      if (r.estado !== 'SOLICITADO') throw new ErrorSigi(409, 'ESTADO', 'El retiro ya no está pendiente de aprobación');
+      if (r.dueno_id === u.id) throw new ErrorSigi(409, 'CANDADO_PROPIO', 'No puede aprobar el retiro de su propio candado');
+      if (r.aprobado_prevencion_por === u.id || r.aprobado_supervision_por === u.id) throw new ErrorSigi(409, 'YA_APROBO', 'Ya aprobó este retiro: falta la aprobación de otra persona');
+      let rol: 'prevencion' | 'supervision';
+      if (!r.aprobado_prevencion_por && u.permisos.has('loto.retiro.aprobar_prevencion')) rol = 'prevencion';
+      else if (!r.aprobado_supervision_por && u.permisos.has('loto.retiro.aprobar_supervision')) rol = 'supervision';
+      else throw new ErrorSigi(403, 'SIN_PERMISO', 'La aprobación que le corresponde ya fue dada; falta la de la otra función');
+      if (rol === 'supervision' && r.dueno_especialidad) {
+        const yo = await trx.selectFrom('usuario').select('especialidad_id').where('id', '=', u.id).executeTakeFirstOrThrow();
+        if (yo.especialidad_id && yo.especialidad_id !== r.dueno_especialidad) throw new ErrorSigi(403, 'OTRA_ESPECIALIDAD', 'Debe aprobar el supervisor de la especialidad del trabajador');
+      }
+      const ahora = sql`clock_timestamp()` as never;
+      const completo = rol === 'prevencion' ? !!r.aprobado_supervision_por : !!r.aprobado_prevencion_por;
+      await trx.updateTable('loto_retiro_excepcional').set({
+        ...(rol === 'prevencion' ? { aprobado_prevencion_por: u.id, aprobado_prevencion_en: ahora } : { aprobado_supervision_por: u.id, aprobado_supervision_en: ahora }),
+        ...(completo ? { estado: 'APROBADO' } : {}),
+      }).where('id', '=', id).execute();
+      await registrarEvento(trx, { tipo: 'LOTO_RETIRO_EXCEPCIONAL_APROBADO', usuarioId: u.id, entidad: 'loto_retiro_excepcional', entidadId: id, solicitudId: p.solicitud_id,
+        maquinaId: p.maquina_id, observaciones: d.observaciones ?? null, datos: { rol, completo, metodo: d.credencial.pin ? 'pin' : 'password' }, ip: req.ip });
+      await avisarRetiro(trx, p, { codigo: r.codigo, dueno_id: r.dueno_id, dueno_especialidad: r.dueno_especialidad },
+        completo ? `Retiro excepcional aprobado · ${r.codigo}` : `Retiro excepcional: falta una aprobación · ${r.codigo}`,
+        completo ? `Con las dos aprobaciones, quien aprobó debe registrar el retiro del candado ${r.candado} de ${r.dueno} una vez hecho.`
+          : `${nombre(u)} aprobó como ${rol === 'prevencion' ? 'prevención' : 'supervisor de especialidad'}. Falta la aprobación de ${rol === 'prevencion' ? 'supervisión' : 'prevención'}.`, u.id);
+      await aviso(trx, p);
+      return { ok: true, estado: completo ? 'APROBADO' : 'SOLICITADO' };
+    });
+  });
+
+  app.post('/loto/retiros/:id/rechazar', { preHandler: gestionaRetiro }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const { motivo } = esquemaMotivo.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const r = await datosRetiro(trx, id);
+      const p = await permisoVisible(trx, u, r.permiso_loto_id);
+      if (!['SOLICITADO', 'APROBADO'].includes(r.estado)) throw new ErrorSigi(409, 'ESTADO', 'El retiro ya está cerrado');
+      await trx.updateTable('loto_retiro_excepcional').set({ estado: 'RECHAZADO', rechazado_por: u.id, rechazado_en: sql`clock_timestamp()` as never, motivo_rechazo: motivo })
+        .where('id', '=', id).execute();
+      await registrarEvento(trx, { tipo: 'LOTO_RETIRO_EXCEPCIONAL_RECHAZADO', usuarioId: u.id, entidad: 'loto_retiro_excepcional', entidadId: id, solicitudId: p.solicitud_id,
+        maquinaId: p.maquina_id, observaciones: motivo, ip: req.ip });
+      await avisarRetiro(trx, p, r, `Retiro excepcional rechazado · ${r.codigo}`, `${nombre(u)} rechazó retirar el candado ${r.candado} de ${r.dueno}: ${motivo}`, u.id);
+      await aviso(trx, p);
+      return { ok: true };
+    });
+  });
+
+  /** Registro del retiro hecho en terreno, por una de las personas que aprobó. SIGI no retira candados por sí solo. */
+  app.post('/loto/retiros/:id/ejecutar', { preHandler: gestionaRetiro }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaEjecutarRetiro.parse(req.body);
+    await verificarCredencial(db, config, u.id, d.credencial, req.ip);
+    return enTransaccion(db, u.id, async (trx) => {
+      const r = await datosRetiro(trx, id);
+      const p = await permisoVisible(trx, u, r.permiso_loto_id, true);
+      if (r.estado !== 'APROBADO') throw new ErrorSigi(409, 'ESTADO', 'El retiro necesita las dos aprobaciones antes de registrarse');
+      if (u.id !== r.aprobado_prevencion_por && u.id !== r.aprobado_supervision_por) throw new ErrorSigi(403, 'NO_APROBO', 'Solo una de las personas que aprobó registra el retiro');
+      await trx.updateTable('loto_retiro_excepcional').set({ estado: 'EJECUTADO', ejecutado_por: u.id, ejecutado_en: sql`clock_timestamp()` as never, observaciones_ejecucion: d.observaciones ?? null })
+        .where('id', '=', id).execute();
+      await trx.updateTable('loto_candado_personal').set({ retirado_en: sql`clock_timestamp()` as never, retiro_modo: 'EXCEPCIONAL', retiro_excepcional_id: id })
+        .where('id', '=', r.candado_id).execute();
+      await registrarEvento(trx, { tipo: 'LOTO_RETIRO_EXCEPCIONAL_EJECUTADO', usuarioId: u.id, entidad: 'loto_retiro_excepcional', entidadId: id, solicitudId: p.solicitud_id,
+        maquinaId: p.maquina_id, observaciones: `Candado ${r.candado} de ${r.dueno} retirado${d.observaciones ? `: ${d.observaciones}` : ''}`,
+        datos: { metodo: d.credencial.pin ? 'pin' : 'password', candado: r.candado_id }, ip: req.ip });
+      await avisarRetiro(trx, p, r, `Candado retirado en forma excepcional · ${r.codigo}`, `${nombre(u)} registró el retiro del candado ${r.candado} de ${r.dueno}.`, u.id);
+      await aviso(trx, p);
+      return { ok: true };
+    });
+  });
+};

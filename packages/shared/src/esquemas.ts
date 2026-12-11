@@ -256,9 +256,36 @@ export const esquemaPuestaEnMarcha = z.object({ observaciones: textoOpcional(100
 export const esquemaIniciarBloqueos = z.object({ observaciones: textoOpcional(1000) });
 export const esquemaTerminarBloqueos = z.object({
   candados: z.string().trim().min(1, 'Identifique los candados colocados').max(300),
+  /** Candado personal de quien declara los bloqueos (decisión 1 de la etapa 5). */
+  candado_personal: z.string().trim().min(1, 'Identifique su candado personal').max(100),
   llaves_en_caja: z.literal(true, { errorMap: () => ({ message: 'Confirme que dejó las llaves en la caja de bloqueo departamental' }) }),
   observaciones: textoOpcional(1000),
 });
+/** Bloqueo de un punto de aislamiento de la ficha, con verificación de energía cero (decisión 2 de la etapa 5). */
+export const esquemaBloqueoPunto = z.object({
+  punto_id: uuid,
+  candado: z.string().trim().min(1, 'Identifique el candado o dispositivo').max(100),
+  energia_cero: z.literal(true, { errorMap: () => ({ message: 'Confirme que verificó energía cero en el punto' }) }),
+  verificacion: textoOpcional(1000), foto_id: uuidOpcional,
+});
+export const esquemaCandadoPersonal = z.object({ candado: z.string().trim().min(1, 'Identifique su candado personal').max(100) });
+export const esquemaRetiroPropio = z.object({
+  credencial: esquemaCredencial,
+  confirma_retiro: z.literal(true, { errorMap: () => ({ message: 'Confirme que retiró su candado personal' }) }),
+});
+/** Retiro excepcional de un candado ajeno (decisión 3 de la etapa 5): nunca automático, con dos aprobaciones. */
+export const esquemaSolicitarRetiro = z.object({
+  motivo: z.string().trim().min(5, 'Explique por qué se debe retirar el candado').max(2000),
+  intento_ubicacion: z.string().trim().min(5, 'Registre cómo se intentó ubicar al trabajador').max(2000),
+  area_verificada: z.literal(true, { errorMap: () => ({ message: 'Confirme que se verificó el área y que no hay personas expuestas' }) }),
+});
+export const esquemaAprobarRetiro = z.object({ credencial: esquemaCredencial, observaciones: textoOpcional(1000) });
+export const esquemaEjecutarRetiro = z.object({
+  credencial: esquemaCredencial,
+  retiro_confirmado: z.literal(true, { errorMap: () => ({ message: 'Confirme que el candado fue retirado físicamente' }) }),
+  observaciones: textoOpcional(1000),
+});
+
 export const esquemaFirmarLoto = z.object({
   credencial: esquemaCredencial,
   bloqueos_revisados: z.literal(true, { errorMap: () => ({ message: 'Confirme que revisó en terreno los bloqueos correspondientes' }) }),

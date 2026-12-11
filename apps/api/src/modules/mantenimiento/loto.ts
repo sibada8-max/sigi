@@ -10,6 +10,7 @@ import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
 import { cambiarEstado, crearNotificacion, datosSolicitud, participantes, prevencionistasDestino, publicarAviso, textoUbicacion } from '../notificaciones/servicio';
 import { miIntervencion, solicitudParaAccion } from './atencion';
+import { ponerCandado, revisarPuntos } from './candados';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
@@ -88,16 +89,18 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
       const p = await permisoActivo(trx, id);
       if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos en curso');
       if (p.terminado_en) throw new ErrorSigi(409, 'YA_TERMINADO', 'Los bloqueos ya se declararon terminados');
+      const advertencia = await revisarPuntos(trx, p);
+      await ponerCandado(trx, p, u.id, d.candado_personal, req.ip);
       const act = await trx.updateTable('permiso_loto').set({ terminado_en: sql`clock_timestamp()` as never, candados: d.candados, llaves_en_caja: true,
         observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, solicitudId: id, maquinaId: s.maquina_id,
-        observaciones: `Candados: ${d.candados}. Llaves en caja de bloqueo departamental.`, ip: req.ip });
+        observaciones: `Candados: ${d.candados}. Candado personal: ${d.candado_personal}. Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, ip: req.ip });
       const datos = await datosSolicitud(trx, id);
       const dest = p.en_camino_por ? [p.en_camino_por] : await prevencionistasDestino(trx, s.maquina_id);
       await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', solicitudId: id, maquinaId: s.maquina_id, prioridad: s.prioridad,
-        titulo: `Bloqueos terminados · ${datos.maquina} · ${p.codigo}`, cuerpo: `Candados: ${d.candados}. Llaves en la caja departamental. Listo para su revisión y firma.`,
+        titulo: `Bloqueos terminados · ${datos.maquina} · ${p.codigo}`, cuerpo: `Candados: ${d.candados}. Llaves en la caja departamental. Listo para su revisión y firma.${advertencia ? ` Atención: ${advertencia}` : ''}`,
         destinatarios: dest.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
-      return act;
+      return { ...act, advertencia };
     });
   });
 

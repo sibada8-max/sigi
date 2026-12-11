@@ -115,6 +115,7 @@ export interface DB {
   maquina_lectura: MaquinaLecturaT; plan_preventivo: PlanPreventivoT; orden_trabajo: OrdenTrabajoT; orden_repuesto: OrdenRepuestoT; programa_mantencion: ProgramaMantencionT;
   matriz_riesgo: MatrizRiesgoT; matriz_peligro: MatrizPeligroT; matriz_maquina: MatrizMaquinaT; procedimiento_trabajo: ProcedimientoTrabajoT;
   procedimiento_maquina: ProcedimientoMaquinaT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
+  loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT;
 }
 
 export interface TramoT {
@@ -215,3 +216,19 @@ export interface PuntoAislamientoT {
   foto_id: string | null; instrucciones: string; metodo_verificacion: string; activo: Generated<boolean>; creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
 export interface OrdenEjecutorT { orden_id: string; usuario_id: string; asignado_por: string; asignado_en: Auto<Date> }
+
+export interface LotoPuntoBloqueoT {
+  permiso_loto_id: string; punto_id: string; candado: string; energia_cero: boolean; verificacion: string | null; foto_id: string | null;
+  registrado_por: string; registrado_en: Auto<Date>;
+}
+export interface LotoCandadoPersonalT {
+  id: Auto<string>; permiso_loto_id: string; usuario_id: string; candado: string; colocado_en: Auto<Date>; retirado_en: TsNull;
+  retiro_modo: 'PROPIO' | 'EXCEPCIONAL' | null; retiro_excepcional_id: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface LotoRetiroExcepcionalT {
+  id: Auto<string>; codigo: string; candado_id: string; solicitado_por: string; solicitado_en: Auto<Date>; motivo: string; intento_ubicacion: string;
+  area_verificada: boolean; estado: Generated<'SOLICITADO' | 'APROBADO' | 'RECHAZADO' | 'EJECUTADO'>;
+  aprobado_prevencion_por: string | null; aprobado_prevencion_en: TsNull; aprobado_supervision_por: string | null; aprobado_supervision_en: TsNull;
+  rechazado_por: string | null; rechazado_en: TsNull; motivo_rechazo: string | null; ejecutado_por: string | null; ejecutado_en: TsNull;
+  observaciones_ejecucion: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}

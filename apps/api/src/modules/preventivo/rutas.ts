@@ -1,3 +1,4 @@
+import { exigirSinCandados, ponerCandado, retirarCandadoPropio, revisarPuntos } from '../mantenimiento/candados';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -444,6 +445,8 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const p = await permisoActivoOrden(trx, id);
       if (p) {
         if (!d.retiro_candados) throw new ErrorSigi(400, 'VALIDACION', 'Confirme que retiró sus candados según el procedimiento', { campos: { retiro_candados: 'Confirme el retiro de sus candados' } });
+        await retirarCandadoPropio(trx, p, u.id, req.ip);
+        await exigirSinCandados(trx, p.id);
         await trx.updateTable('permiso_loto').set({ retiro_declarado_por: u.id, retiro_declarado_en: sql`clock_timestamp()` as never }).where('id', '=', p.id).execute();
         await registrarEvento(trx, { tipo: 'LOTO_RETIRO_DECLARADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id, datos: { orden: id }, ip: req.ip });
       }
@@ -522,14 +525,17 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos en curso');
       if (p.terminado_en) throw new ErrorSigi(409, 'YA_TERMINADO', 'Los bloqueos ya se declararon terminados');
       if (p.iniciado_por !== u.id && o.responsable_id !== u.id) throw new ErrorSigi(403, 'NO_PARTICIPA', 'Solo quien ejecuta la orden declara sus bloqueos');
+      const advertencia = await revisarPuntos(trx, p);
+      await ponerCandado(trx, p, u.id, d.candado_personal, req.ip);
       const act = await trx.updateTable('permiso_loto').set({ terminado_en: sql`clock_timestamp()` as never, candados: d.candados, llaves_en_caja: true,
         observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
-        observaciones: `Candados: ${d.candados}. Llaves en caja de bloqueo departamental.`, datos: { orden: id }, ip: req.ip });
+        observaciones: `Candados: ${d.candados}. Candado personal: ${d.candado_personal}. Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id }, ip: req.ip });
       const dest = p.en_camino_por ? [p.en_camino_por] : await prevencionistasDestino(trx, o.maquina_id);
       await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', titulo: `Bloqueos terminados · ${o.codigo} · ${p.codigo}`,
-        cuerpo: `Candados: ${d.candados}. Llaves en la caja departamental. Listo para su revisión y firma.`, destinatarios: dest.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
-      return act;
+        cuerpo: `Candados: ${d.candados}. Llaves en la caja departamental. Listo para su revisión y firma.${advertencia ? ` Atención: ${advertencia}` : ''}`,
+        destinatarios: dest.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+      return { ...act, advertencia };
     });
   });
 

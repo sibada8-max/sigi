@@ -121,7 +121,7 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/iniciar`)).json().error.codigo).toBe('LOTO_REQUERIDO');
     await expect(app.db.updateTable('orden_trabajo').set({ estado: 'EN_EJECUCION', iniciada_por: x.tec.id, iniciada_en: new Date() }).where('id', '=', o.id).execute()).rejects.toThrow(/LOTO/);
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).statusCode).toBe(201);
-    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-31', llaves_en_caja: true })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-31', candado_personal: 'CP-C-31', llaves_en_caja: true })).statusCode).toBe(200);
     // No hay autoverificación en el preventivo; el ejecutor no firma su permiso.
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/autoverificar`, {})).statusCode).toBe(404);
     const firma = { credencial: cred, bloqueos_revisados: true };
@@ -164,7 +164,7 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     const [o] = (await adm.c.get(`/api/ordenes?maquina_id=${x.maquina.id}&mias=true`)).json();
     expect(o.responsable_id).toBe(adm.id);
     expect((await adm.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).statusCode).toBe(201);
-    expect((await adm.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-50', llaves_en_caja: true })).statusCode).toBe(200);
+    expect((await adm.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-50', candado_personal: 'CP-C-50', llaves_en_caja: true })).statusCode).toBe(200);
     // Ve los bloqueos activos (solo lectura): no puede firmar ni marcar "en camino".
     expect((await adm.c.get('/api/loto/pendientes')).json().some((p: { orden_id: string }) => p.orden_id === o.id)).toBe(true);
     expect((await adm.c.post(`/api/ordenes/${o.id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(403);
