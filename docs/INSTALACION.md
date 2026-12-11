@@ -25,7 +25,8 @@ Copie `.env.example` y ajuste los valores. Variables principales:
 | --- | --- | --- |
 | `DATABASE_URL` | Conexión a PostgreSQL | (obligatoria) |
 | `PORT` / `HOST` | Puerto y dirección de la API | 3000 / 0.0.0.0 |
-| `COOKIE_SECURE` | Cookie solo por HTTPS. Use `false` únicamente en desarrollo local | true |
+| `COOKIE_SECURE` | Cookie solo por HTTPS. Use `false` para entrar por el Wi-Fi de la planta (http). Aun en `false`, una entrada por HTTPS (túnel o proxy) recibe la cookie segura | true |
+| `CONFIAR_PROXY` | De qué proxy se aceptan `X-Forwarded-For`/`-Proto` (IP real y HTTPS). `loopback` = solo un túnel o proxy en el mismo equipo; así nadie en la red puede falsear su IP | loopback |
 | `SESION_HORAS` | Duración máxima de una sesión | 12 |
 | `SESION_INACTIVIDAD_MIN` | Cierre automático por inactividad | 120 |
 | `LOGIN_MAX_INTENTOS` / `LOGIN_BLOQUEO_MIN` | Bloqueo temporal por intentos fallidos | 5 / 15 |
@@ -36,6 +37,23 @@ Copie `.env.example` y ajuste los valores. Variables principales:
 | `TRABAJADOR_ALERTAS` | Ejecuta la repetición, el push y el escalamiento de alertas en este proceso (`false` para desactivarlo) | true |
 | `ALERTAS_INTERVALO_SEG` | Cada cuántos segundos se revisan las alertas pendientes | 5 |
 | `SIGI_ADMIN_PASSWORD` | Contraseña del admin inicial; si falta se genera y se muestra una vez | (vacío) |
+
+## 2.1 Usar SIGI en el celular por el Wi-Fi de la planta (iPhone y Android)
+
+En el PC donde corre SIGI:
+
+1. En `.env`: `HOST=0.0.0.0` y `COOKIE_SECURE=false` (por http no existe cookie segura).
+2. Permita el puerto 3000 en el Firewall de Windows solo para redes privadas (PowerShell como administrador):
+   `netsh advfirewall firewall add rule name="SIGI" dir=in action=allow protocol=TCP localport=3000 profile=private`
+   La red Wi-Fi del PC debe estar marcada como "Privada" en Windows.
+3. Reinicie SIGI y abra **Mi cuenta → Usar SIGI en el celular**: muestra la dirección (`http://IP-del-PC:3000`) y su QR.
+
+En el celular, conectado al mismo Wi-Fi: escanee el QR o escriba la dirección. Para dejarlo como aplicación:
+- **iPhone**: en Safari, Compartir → "Agregar a inicio".
+- **Android**: en Chrome, menú ⋮ → "Instalar aplicación" (o "Agregar a la pantalla principal").
+
+Por http las alertas llegan dentro de SIGI (campana, sonido y tiempo real). Las notificaciones push con la aplicación cerrada requieren HTTPS.
+Fuera de la planta (datos móviles) se necesita una salida a internet con HTTPS; elegirla es una decisión aparte y no se expone nada sin aprobación.
 
 ## 3. Instalación y datos iniciales
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useSesion } from '../lib/sesion';
 import { Cargando } from './ui';
@@ -38,10 +38,24 @@ const MENU: { grupo: string; items: Item[] }[] = [
   { grupo: 'Cuenta', items: [{ a: '/app/cuenta', texto: 'Mi cuenta' }] },
 ];
 
+/** true en pantallas de celular (mismo corte que estilos.css). Se usa para mostrar el usuario y "Cerrar sesión" en un solo lugar. */
+function useEsMovil() {
+  const consulta = '(max-width: 820px)';
+  const [movil, setMovil] = useState(() => window.matchMedia(consulta).matches);
+  useEffect(() => {
+    const m = window.matchMedia(consulta);
+    const cambio = () => setMovil(m.matches);
+    m.addEventListener('change', cambio);
+    return () => m.removeEventListener('change', cambio);
+  }, []);
+  return movil;
+}
+
 /** Estructura de la aplicación interna: menú según los permisos del usuario. */
 export function Disposicion() {
   const { yo, cargando, puede, salir } = useSesion();
   const [abierto, setAbierto] = useState(false);
+  const movil = useEsMovil();
   const ubic = useLocation();
   if (cargando) return <Cargando />;
   if (!yo) return <Navigate to="/login" replace state={{ desde: ubic.pathname }} />;
@@ -75,16 +89,25 @@ export function Disposicion() {
             );
           })}
         </nav>
+        {/* En el celular, el usuario y el cierre de sesión van en el menú para dejar la cabecera despejada. */}
+        {movil && <div className="lateral-usuario">
+          <div><b>{yo.nombres} {yo.apellidos}</b></div>
+          <div style={{ opacity: 0.8, fontSize: '0.85rem' }}>{yo.roles.map((r) => r.nombre).join(', ')}</div>
+          <button className="btn secundario chico" style={{ marginTop: 8 }} onClick={() => void salir()}>Cerrar sesión</button>
+        </div>}
       </aside>
+      {abierto && <div className="fondo-menu" onClick={() => setAbierto(false)} aria-hidden />}
       <main className="contenido">
         <div className="cabecera">
           <button className="btn secundario chico boton-menu" onClick={() => setAbierto(true)} aria-label="Abrir menú">☰ Menú</button>
-          <div />
+          <div className="marca-movil solo-movil">SIG<span>I</span></div>
           <div className="usuario-caja">
             <CentroAlertas />
             <Campana />
-            <div><b>{yo.nombres} {yo.apellidos}</b> · {yo.roles.map((r) => r.nombre).join(', ')}</div>
-            <button className="btn secundario chico" onClick={() => void salir()}>Cerrar sesión</button>
+            {!movil && <>
+              <div><b>{yo.nombres} {yo.apellidos}</b> · {yo.roles.map((r) => r.nombre).join(', ')}</div>
+              <button className="btn secundario chico" onClick={() => void salir()}>Cerrar sesión</button>
+            </>}
           </div>
         </div>
         <Outlet />

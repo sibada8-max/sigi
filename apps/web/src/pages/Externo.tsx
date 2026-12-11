@@ -11,6 +11,13 @@ interface TrabajoPortal extends FilaTrabajoContratista {
   personal: { id: string; rut: string; nombres: string; apellidos: string; cargo: string | null; induccion_vigente_hasta: string | null; induccion_ok: boolean }[];
   asignados: string[]; puede_enviar: boolean;
   seguridad: Parameters<typeof SeguridadTrabajo>[0]['s'];
+  loto: LotoTrabajo | null; bloqueo_solicitado_en: string | null; iniciado_en: string | null; finalizado_en: string | null; trabajo_realizado: string | null;
+  evidencias: { archivo_id: string; descripcion: string; agregado_en: string; nombre_original: string; tipo_mime: string }[];
+}
+export interface LotoTrabajo {
+  id: string; codigo: string; terminado_en: string | null; firmado_en: string | null; retiro_declarado_en: string | null; rechazado_en: string | null; motivo_rechazo: string | null;
+  iniciado_por: string; firmado_por: string | null;
+  candados: { id: string; tipo: 'PERSONAL' | 'SUPERVISOR'; candado: string; colocado_en: string; retirado_en: string | null; trabajador_contratista_id: string | null; dueno: string }[];
 }
 
 function Marco({ children, salir }: { children: ReactNode; salir?: () => void }) {
@@ -126,7 +133,8 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
     { t: '2. Seguridad', hecho: enviado && !t.puede_enviar },
     { t: '3. Personal', hecho: enviado && !t.puede_enviar },
     { t: '4. Autorización de prevención', hecho: autorizado },
-    ...(t.requiere_loto ? [{ t: '5. Bloqueo LOTO y candados', hecho: false }] : []),
+    ...(t.requiere_loto ? [{ t: '5. Bloqueo LOTO y candados', hecho: !!t.loto?.firmado_en }] : []),
+    { t: `${t.requiere_loto ? 6 : 5}. Trabajo y FINALIZAR`, hecho: ['FINALIZADO', 'CERRADO'].includes(t.estado) },
   ];
   const actual = pasos.findIndex((p) => !p.hecho);
   return (
@@ -191,6 +199,125 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
           <ul>{t.personal.filter((w) => t.asignados.includes(w.id)).map((w) => <li key={w.id}>{w.nombres} {w.apellidos} · <span className="mono">{rutConPuntos(w.rut)}</span></li>)}</ul>
         </div>
       )}
+      {t.requiere_loto && t.enviado_en && !['ANULADO', 'CERRADO'].includes(t.estado) && <BloqueoPortal t={t} />}
+      {!t.requiere_loto && t.estado === 'ENVIADO' && autorizado && t.orden_estado === 'PROGRAMADA' && <IniciarPortal />}
+      {t.estado === 'EN_EJECUCION' && <FinalizarPortal t={t} />}
+      {t.estado === 'FINALIZADO' && <div className="alerta ok" style={{ marginTop: 16 }}><b>Trabajo finalizado</b> el {fechaHora(t.finalizado_en)}. La planta inspeccionará el área y el equipo y registrará la recepción.</div>}
+    </div>
+  );
+}
+
+const personalDelTrabajo = (t: TrabajoPortal) => t.personal.filter((w) => t.asignados.includes(w.id));
+
+/** 11.2 · Bloqueo LOTO: pedirlo, esperar a los técnicos de turno y registrar el candado de cada trabajador con su RUT. */
+function BloqueoPortal({ t }: { t: TrabajoPortal }) {
+  const qc = useQueryClient();
+  const [d, setD] = useState({ rut: '', candado: '' });
+  const refrescar = () => void qc.invalidateQueries({ queryKey: ['portal'] });
+  const pedir = useMutation({ mutationFn: () => api.post('/portal/trabajo/solicitar-bloqueo'), onSuccess: refrescar });
+  const poner = useMutation({ mutationFn: () => api.post('/portal/candados', d), onSuccess: () => { setD({ rut: '', candado: '' }); refrescar(); } });
+  const e = erroresDeCampo(poner.error);
+  const l = t.loto && !t.loto.retiro_declarado_en ? t.loto : null;
+  const mios = new Map((l?.candados ?? []).filter((c) => c.trabajador_contratista_id && !c.retirado_en).map((c) => [c.trabajador_contratista_id!, c]));
+  return (
+    <div className="tarjeta bloque-seguridad" style={{ marginTop: 16 }}>
+      <h2 style={{ marginTop: 0 }}>5. Bloqueo LOTO</h2>
+      <MensajeError error={pedir.error} />
+      {!l && t.orden_estado === 'PROGRAMADA' && (t.bloqueo_solicitado_en
+        ? <p>Bloqueo pedido a la planta el {fechaHora(t.bloqueo_solicitado_en)}. Espere en el lugar a los técnicos de turno: <b>nadie interviene el equipo antes de la firma de prevención</b>.</p>
+        : <><p>Cuando su personal esté en el lugar, pida el bloqueo. Lo realizan los técnicos eléctrico y mecánico de turno de la planta.</p>
+          <button className="btn peligro grande" disabled={pedir.isPending} onClick={() => pedir.mutate()}>Solicitar bloqueo LOTO</button></>)}
+      {l && !l.terminado_en && <p><b>Los técnicos de turno están bloqueando el equipo</b> ({l.codigo}, inició {l.iniciado_por}). Ponga su candado cuando terminen y dejen las llaves en la caja.{l.rechazado_en ? ` Prevención pidió corregir: ${l.motivo_rechazo}.` : ''}</p>}
+      {l?.terminado_en && (
+        <>
+          <p>Bloqueo <b>{l.codigo}</b> terminado: las llaves están en la caja de bloqueo. {l.firmado_en ? <>Prevención firmó el bloqueo ({l.firmado_por}, {fechaHora(l.firmado_en)}).</> : 'Cada trabajador pone su candado personal en las argollas de la caja y lo registra aquí con su RUT. Luego prevención revisa y firma.'}</p>
+          <table className="tabla-simple"><tbody>
+            {personalDelTrabajo(t).map((w) => (
+              <tr key={w.id}><td>{w.nombres} {w.apellidos}</td><td>{mios.has(w.id) ? <span className="estado verde">Candado {mios.get(w.id)!.candado}</span> : <span className="estado rojo">Sin candado</span>}</td></tr>
+            ))}
+          </tbody></table>
+          {!l.firmado_en && personalDelTrabajo(t).some((w) => !mios.has(w.id)) && (
+            <form onSubmit={(x) => { x.preventDefault(); poner.mutate(); }} style={{ marginTop: 12 }}>
+              <MensajeError error={poner.error} />
+              <div className="rejilla-2">
+                <div className="campo"><label htmlFor="cp-rut">Su RUT</label><input id="cp-rut" required autoComplete="off" value={d.rut} onChange={(x) => setD({ ...d, rut: x.target.value })} />{e.rut && <span className="error">{e.rut}</span>}</div>
+                <div className="campo"><label htmlFor="cp-cand">N.º o marca de su candado</label><input id="cp-cand" required value={d.candado} onChange={(x) => setD({ ...d, candado: x.target.value })} /></div>
+              </div>
+              <button type="submit" className="btn" disabled={poner.isPending}>Registrar mi candado</button>
+            </form>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function IniciarPortal() {
+  const qc = useQueryClient();
+  const m = useMutation({ mutationFn: () => api.post('/portal/trabajo/iniciar'), onSuccess: () => void qc.invalidateQueries({ queryKey: ['portal'] }) });
+  return (
+    <div className="tarjeta" style={{ marginTop: 16 }}>
+      <h2 style={{ marginTop: 0 }}>Iniciar el trabajo</h2>
+      <MensajeError error={m.error} />
+      <p>Prevención autorizó el permiso. Revise que su personal use el EPP indicado y que el área esté delimitada antes de comenzar.</p>
+      <button className="btn exito grande" disabled={m.isPending} onClick={() => m.mutate()}>Iniciar trabajo</button>
+    </div>
+  );
+}
+
+/** 11.4 · Retiro de candados (cada uno con su RUT), evidencias y FINALIZAR TRABAJO. */
+function FinalizarPortal({ t }: { t: TrabajoPortal }) {
+  const qc = useQueryClient();
+  const refrescar = () => void qc.invalidateQueries({ queryKey: ['portal'] });
+  const [ret, setRet] = useState({ rut: '', confirma_retiro: false });
+  const [ev, setEv] = useState<{ f: File | null; descripcion: string }>({ f: null, descripcion: '' });
+  const [fin, setFin] = useState({ trabajo_realizado: '', observaciones: '', area_ordenada: false });
+  const retirar = useMutation({ mutationFn: () => api.post('/portal/candados/retirar', ret), onSuccess: () => { setRet({ rut: '', confirma_retiro: false }); refrescar(); } });
+  const subir = useMutation({
+    mutationFn: async () => {
+      const fd = new FormData(); fd.append('descripcion', ev.descripcion || 'Evidencia del trabajo'); fd.append('archivo', ev.f!);
+      const r = await fetch('/api/portal/evidencias', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-SIGI': '1' } });
+      const j = await r.json();
+      if (!r.ok) throw new ErrorApi(r.status, j.error?.codigo ?? 'ERROR', j.error?.mensaje ?? 'No se pudo subir el archivo');
+      return j;
+    },
+    onSuccess: () => { setEv({ f: null, descripcion: '' }); refrescar(); },
+  });
+  const finalizar = useMutation({ mutationFn: () => api.post('/portal/trabajo/finalizar', { ...fin, observaciones: fin.observaciones || null }), onSuccess: refrescar });
+  const e = erroresDeCampo(finalizar.error);
+  const activos = (t.loto?.candados ?? []).filter((c) => c.trabajador_contratista_id && !c.retirado_en);
+  return (
+    <div style={{ marginTop: 16 }}>
+      <div className="alerta ok"><b>Trabajo en ejecución</b> desde {fechaHora(t.iniciado_en)}.</div>
+      {activos.length > 0 && (
+        <form className="tarjeta bloque-seguridad" onSubmit={(x) => { x.preventDefault(); retirar.mutate(); }}>
+          <h2 style={{ marginTop: 0 }}>Retiro de candados personales</h2>
+          <p>Al terminar, <b>cada trabajador retira su propio candado</b> de la caja y lo declara con su RUT. Nadie retira el candado de otra persona. Con candados: {activos.map((c) => `${c.dueno} (${c.candado})`).join(', ')}.</p>
+          <MensajeError error={retirar.error} />
+          <div className="campo"><label htmlFor="rc-rut">Su RUT</label><input id="rc-rut" required autoComplete="off" value={ret.rut} onChange={(x) => setRet({ ...ret, rut: x.target.value })} /></div>
+          <label className="casilla"><input type="checkbox" checked={ret.confirma_retiro} onChange={(x) => setRet({ ...ret, confirma_retiro: x.target.checked })} /> <span>Retiré mi candado personal de la caja de bloqueo</span></label>
+          <button type="submit" className="btn" disabled={retirar.isPending || !ret.confirma_retiro}>Declarar retiro de mi candado</button>
+        </form>
+      )}
+      <div className="tarjeta" style={{ marginTop: 16 }}>
+        <h2 style={{ marginTop: 0 }}>Evidencias</h2>
+        <MensajeError error={subir.error} />
+        {t.evidencias.length > 0 && <ul>{t.evidencias.map((x) => <li key={x.archivo_id}><a href={`/api/portal/archivos/${x.archivo_id}`} target="_blank" rel="noreferrer">{x.descripcion}</a> · {fechaHora(x.agregado_en)}</li>)}</ul>}
+        <div className="rejilla-2">
+          <div className="campo"><label htmlFor="ev-arch">Foto o PDF</label><input id="ev-arch" type="file" accept="image/*,application/pdf" capture="environment" onChange={(x) => setEv({ ...ev, f: x.target.files?.[0] ?? null })} /></div>
+          <div className="campo"><label htmlFor="ev-desc">Qué muestra</label><input id="ev-desc" value={ev.descripcion} onChange={(x) => setEv({ ...ev, descripcion: x.target.value })} /></div>
+        </div>
+        <button className="btn secundario" disabled={!ev.f || subir.isPending} onClick={() => subir.mutate()}>{subir.isPending ? 'Subiendo…' : 'Subir evidencia'}</button>
+      </div>
+      <form className="tarjeta" style={{ marginTop: 16 }} onSubmit={(x) => { x.preventDefault(); finalizar.mutate(); }}>
+        <h2 style={{ marginTop: 0 }}>FINALIZAR TRABAJO</h2>
+        <MensajeError error={finalizar.error} />
+        <div className="campo"><label htmlFor="fn-trab">Trabajo realizado *</label><textarea id="fn-trab" required minLength={3} value={fin.trabajo_realizado} onChange={(x) => setFin({ ...fin, trabajo_realizado: x.target.value })} />{e.trabajo_realizado && <span className="error">{e.trabajo_realizado}</span>}</div>
+        <div className="campo"><label htmlFor="fn-obs">Observaciones</label><textarea id="fn-obs" value={fin.observaciones} onChange={(x) => setFin({ ...fin, observaciones: x.target.value })} /></div>
+        <label className="casilla" style={{ fontWeight: 600 }}><input type="checkbox" checked={fin.area_ordenada} onChange={(x) => setFin({ ...fin, area_ordenada: x.target.checked })} /> <span>Retiramos herramientas, materiales y residuos; el área queda ordenada para la inspección de la planta.</span></label>
+        <button type="submit" className="btn exito grande" disabled={finalizar.isPending || !fin.area_ordenada || activos.length > 0}>FINALIZAR TRABAJO</button>
+        {activos.length > 0 && <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Primero cada trabajador retira su candado personal.</p>}
+      </form>
     </div>
   );
 }

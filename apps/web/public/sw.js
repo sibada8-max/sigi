@@ -9,8 +9,8 @@ self.addEventListener('push', (e) => {
   const critica = d.prioridad === 'CRITICA';
   e.waitUntil(self.registration.showNotification(d.titulo || 'SIGI', {
     body: d.cuerpo || '',
-    icon: '/icono.svg',
-    badge: '/icono.svg',
+    icon: '/icono-192.png',
+    badge: '/icono-192.png',
     tag: d.id || undefined,
     renotify: true,
     requireInteraction: !!d.requiere || critica,

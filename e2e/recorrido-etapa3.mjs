@@ -144,7 +144,7 @@ await tec.goto(B + `/app/solicitudes/${sol}`); await tec.getByText('Tramos de es
 await tec.getByText('Solicitud cerrada').first().waitFor(); await tec.getByText(/Retiro de candados declarado/).waitFor();
 await shot(tec, '42-detalle-trazabilidad'); paso('detalle con tiempos por fase, tramos, LOTO completo y repuestos');
 await tec.click('nav >> text=Mi cuenta'); await tec.fill('#pin-pass', 'Tecnico-2027'); await tec.fill('#pin-nuevo', '4815'); await tec.click('button:has-text("Guardar PIN")');
-await tec.getByText('PIN guardado.').waitFor(); await tec.getByText('Notificaciones push').waitFor();
+await tec.getByText('PIN guardado.').waitFor(); await tec.getByRole('heading', { name: 'Notificaciones push' }).waitFor();
 await shot(tec, '43-mi-cuenta-pin-push'); paso('PIN personal y activación de push en Mi cuenta');
 await tec.setViewportSize({ width: 390, height: 844 }); await tec.goto(B + '/app/mantenimiento'); await tec.getByText('Mi historial').waitFor();
 await shot(tec, '44-panel-tecnico-movil'); paso('panel del técnico en móvil');

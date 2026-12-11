@@ -2,6 +2,25 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.6.2] SIGI en el celular (Wi-Fi) y etapa 6 parte 3 en la API y el portal · 2026-12-11
+
+Pedido de Luis Sibada (2026-12-11): ver SIGI en el celular, iPhone o Android. Eligió "Wi-Fi ahora, nube después".
+
+### Agregado
+- **Celular**: diseño adaptado bajo 820 px (cabecera compacta con "SIGI", usuario y "Cerrar sesión" dentro del menú, fondo para cerrar el menú, tablas con desplazamiento horizontal, ventanas a pantalla completa, márgenes seguros del iPhone). Revisado en iPhone 13 y Pixel 7 sin desbordes.
+- **Aplicación instalable**: íconos PNG 180/192/512 y maskable, manifiesto con `start_url /app`, metadatos de iPhone ("Agregar a inicio" a pantalla completa).
+- **Mi cuenta → Usar SIGI en el celular**: dirección del PC en la red local con su QR (`GET /api/sistema/acceso-movil`), aviso si `COOKIE_SECURE` impide entrar por http, y pasos para iPhone y Android. Notificaciones push explica que requieren HTTPS.
+- **Contratistas, parte 3 (API y portal)**: candado personal de cada trabajador contratista registrado con su RUT desde el portal (la firma LOTO exige el de todos, por trigger), solicitud de bloqueo, inicio desde el portal en trabajos sin LOTO, evidencias (foto/PDF), FINALIZAR TRABAJO (exige retirar sus candados) y recepción del área por la planta con credencial (`POST /contratistas/trabajos/:id/recibir`, 409 si queda LOTO abierto). Migración `015_contratistas_loto_cierre.sql`. Pendiente: pantallas de planta para la recepción y los candados del contratista.
+
+### Cambiado
+- `trustProxy` ya no confía en cualquiera: `CONFIAR_PROXY` (por defecto `loopback`). La cookie de sesión es segura siempre que la entrada sea HTTPS, aunque `COOKIE_SECURE=false`.
+
+### Corregido
+- Retiro excepcional de candado: `FOR UPDATE` sobre un join externo fallaba (500) tras la migración 015; ahora bloquea solo las filas del retiro y del candado.
+
+### Pruebas
+- 109 pruebas de API (`test/acceso-movil.test.ts` nuevo, 2 de contratistas parte 3). Todos los recorridos e2e pasan sin errores de consola. Entrada por la IP de la red con sesión, tiempo real y QR comprobada en navegador.
+
 ## [0.6.1] Etapa 6 parte 2: portal externo de contratistas y solicitud de trabajo · 2026-12-11
 
 Decisiones de Luis Sibada (2026-12-11): acceso con RUT del responsable + código temporal por trabajo con QR, y registro de empresas nuevas desde el portal ("Ambos"); ingreso ágil con énfasis en los procesos de seguridad.

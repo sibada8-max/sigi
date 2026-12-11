@@ -110,7 +110,7 @@ export function CentroAlertas() {
     <>
       {!sonido && (
         <button className="btn secundario chico" title="Los navegadores exigen un toque para permitir sonido" onClick={() => void habilitarSonido().then(() => setSonido(true))}>
-          🔔 Activar sonido de alertas
+          🔔 <span className="solo-escritorio">Activar sonido de alertas</span><span className="solo-movil">Sonido</span>
         </button>
       )}
       <span className={`punto-conexion ${conectado ? 'ok' : ''}`} title={conectado ? 'Conectado en tiempo real' : 'Sin conexión en tiempo real (se consulta cada 30 s)'} />

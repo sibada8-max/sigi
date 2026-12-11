@@ -64,7 +64,7 @@ export const rutasAuth: FastifyPluginAsync = async (app) => {
     });
 
     reply.setCookie(COOKIE_SESION, token, {
-      httpOnly: true, sameSite: 'strict', secure: config.cookieSecure, path: '/', maxAge: config.sesionHoras * 3600,
+      httpOnly: true, sameSite: 'strict', secure: config.cookieSecure || req.protocol === 'https', path: '/', maxAge: config.sesionHoras * 3600,
     });
     return { ok: true, debe_cambiar_password: u.debe_cambiar_password };
   });

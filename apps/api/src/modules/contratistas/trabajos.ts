@@ -1,14 +1,15 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { esquemaAnularTrabajoContratista, esquemaTrabajoContratista } from '@sigi/shared';
+import { esquemaAnularTrabajoContratista, esquemaRecibirArea, esquemaTrabajoContratista } from '@sigi/shared';
+import { verificarCredencial } from '../../core/credencial';
 import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
 import { enTransaccion, type Db, type Trx } from '../../core/db';
 import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 import { hashPassword } from '../../core/password';
 import { consultaMaquinas } from '../activos/consultas';
-import { crearNotificacion, publicarAviso } from '../notificaciones/servicio';
+import { crearNotificacion, prevencionistasDestino, publicarAviso } from '../notificaciones/servicio';
 import { codigoOrden } from '../preventivo/servicio';
 import { codigoLegible, nuevoCodigoAcceso, seguridadDelTrabajo, venceCodigo } from './servicio';
 
@@ -31,7 +32,24 @@ export const consultaTrabajos = (db: Db | Trx) => db.selectFrom('trabajo_contrat
     'o.requiere_loto', 'o.maquina_id', 'o.matriz_familia_id', 'o.procedimiento_familia_id', 'm.nombre as maquina', 'tp.nombre as tipo_permiso', 'tp.exige_loto',
     'tp.requisitos as requisitos_tipo', 'pt.codigo as permiso_codigo', 'pt.estado as permiso_estado', 'pt.correccion_motivo', 'pt.motivo_rechazo',
     'pt.observaciones_prevencion', 'pt.autorizado_hasta',
+    't.bloqueo_solicitado_en', 't.iniciado_en', 't.finalizado_en', 't.trabajo_realizado', 't.observaciones_cierre_contratista', 't.area_recibida_en', 't.observaciones_recepcion',
+    't.creado_por', sql<string | null>`(SELECT u.nombres || ' ' || u.apellidos FROM usuario u WHERE u.id = t.area_recibida_por)`.as('area_recibida_por'),
     sql<string>`(SELECT u.nombres || ' ' || u.apellidos FROM usuario u WHERE u.id = t.creado_por)`.as('programado_por')]);
+
+/** Bloqueo LOTO vigente de la orden del trabajo (o el último, si ya se cerró) con sus candados. */
+export async function lotoDelTrabajo(db: Db | Trx, ordenId: string) {
+  const p = await db.selectFrom('permiso_loto').select(['id', 'codigo', 'creado_en', 'terminado_en', 'firmado_en', 'retiro_declarado_en', 'rechazado_en', 'motivo_rechazo',
+    sql<string>`(SELECT u.nombres || ' ' || u.apellidos FROM usuario u WHERE u.id = permiso_loto.iniciado_por)`.as('iniciado_por'),
+    sql<string | null>`(SELECT u.nombres || ' ' || u.apellidos FROM usuario u WHERE u.id = permiso_loto.firmado_por)`.as('firmado_por')])
+    .where((eb) => eb.or([eb('orden_id', '=', ordenId), eb('id', 'in', eb.selectFrom('permiso_loto_orden').select('permiso_loto_id').where('orden_id', '=', ordenId))]))
+    .orderBy('creado_en', 'desc').executeTakeFirst();
+  if (!p) return null;
+  const candados = await db.selectFrom('loto_candado_personal as c').leftJoin('usuario as u', 'u.id', 'c.usuario_id').leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id')
+    .select(['c.id', 'c.tipo', 'c.candado', 'c.colocado_en', 'c.retirado_en', 'c.retiro_modo', 'c.trabajador_contratista_id',
+      sql<string>`coalesce(u.nombres || ' ' || u.apellidos, w.nombres || ' ' || w.apellidos)`.as('dueno')])
+    .where('c.permiso_loto_id', '=', p.id).orderBy('c.colocado_en').execute();
+  return { ...p, candados };
+}
 
 /**
  * Etapa 6 parte 2 · Trabajos de contratistas programados por la planta (11.1). Cada trabajo es una orden de trabajo de
@@ -39,7 +57,7 @@ export const consultaTrabajos = (db: Db | Trx) => db.selectFrom('trabajo_contrat
  * al portal que el supervisor entrega al responsable de la empresa, junto con el QR.
  */
 export const rutasTrabajosContratistas: FastifyPluginAsync = async (app) => {
-  const { db } = app;
+  const { db, config } = app;
   const ver = exigirPermiso('contratistas.trabajos.programar', 'admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel');
   const programar = exigirPermiso('contratistas.trabajos.programar');
 
@@ -67,8 +85,11 @@ export const rutasTrabajosContratistas: FastifyPluginAsync = async (app) => {
     const eventos = await db.selectFrom('evento as ev').leftJoin('usuario as us', 'us.id', 'ev.usuario_id')
       .select(['ev.id', 'ev.tipo', 'ev.ocurrido_en', 'ev.observaciones', sql<string | null>`us.nombres || ' ' || us.apellidos`.as('usuario')])
       .where('ev.entidad', '=', 'trabajo_contratista').where('ev.entidad_id', '=', id).orderBy('ev.ocurrido_en').execute();
-    return { ...t, personal, eventos, seguridad: await seguridadDelTrabajo(db, t),
-      yo: { puede_programar: u.permisos.has('contratistas.trabajos.programar') && !['CERRADO', 'ANULADO'].includes(t.estado) } };
+    const evidencias = await db.selectFrom('trabajo_contratista_archivo as x').innerJoin('archivo as a', 'a.id', 'x.archivo_id')
+      .select(['x.archivo_id', 'x.descripcion', 'x.agregado_en', 'a.nombre_original', 'a.tipo_mime']).where('x.trabajo_id', '=', id).orderBy('x.agregado_en').execute();
+    return { ...t, personal, eventos, evidencias, loto: await lotoDelTrabajo(db, t.orden_id), seguridad: await seguridadDelTrabajo(db, t),
+      yo: { puede_programar: u.permisos.has('contratistas.trabajos.programar') && !['CERRADO', 'ANULADO'].includes(t.estado),
+        puede_recibir: u.permisos.has('contratistas.trabajos.programar') && t.estado === 'FINALIZADO' } };
   });
 
   /** Programar el trabajo: crea la orden de tipo CONTRATISTA y entrega el código de acceso (se muestra una sola vez). */
@@ -121,6 +142,41 @@ export const rutasTrabajosContratistas: FastifyPluginAsync = async (app) => {
       await trx.updateTable('sesion_contratista').set({ revocada_en: sql`clock_timestamp()` as never }).where('trabajo_id', '=', id).where('revocada_en', 'is', null).execute();
       await registrarEvento(trx, { tipo: 'TRABAJO_CONTRATISTA_CODIGO', usuarioId: u.id, entidad: 'trabajo_contratista', entidadId: id, maquinaId: t.maquina_id, ip: req.ip });
       return { codigo_acceso: codigoLegible(c), acceso_vence_en: vence };
+    });
+  });
+
+
+  /**
+   * Inspección final y recepción del área (11.4): el supervisor confirma con su clave o PIN que inspeccionó el área y el
+   * equipo. Exige que el bloqueo LOTO esté cerrado (todos los candados fuera, el del supervisor último); cierra el
+   * permiso de trabajo y el trabajo de contratista, y avisa a prevención.
+   */
+  app.post('/contratistas/trabajos/:id/recibir', { preHandler: programar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaRecibirArea.parse(req.body);
+    await verificarCredencial(db, config, u.id, d.credencial, req.ip);
+    return enTransaccion(db, u.id, async (trx) => {
+      await trx.selectFrom('trabajo_contratista').select('id').where('id', '=', id).forUpdate().execute();
+      const t = await trabajoVisible(trx, u, id);
+      if (t.estado !== 'FINALIZADO') throw new ErrorSigi(409, 'ESTADO', 'La contratista aún no finaliza el trabajo');
+      const abierto = await trx.selectFrom('permiso_loto').select(['codigo']).where('id', '=', sql<string>`sigi_permiso_activo_orden(${t.orden_id}::uuid)`).executeTakeFirst();
+      if (abierto) throw new ErrorSigi(409, 'LOTO_ABIERTO', `El bloqueo ${abierto.codigo} sigue abierto: tras la inspección, el supervisor retira su candado (último) para cerrarlo`);
+      if (t.permiso_trabajo_id && t.permiso_estado === 'AUTORIZADO') {
+        await trx.updateTable('permiso_trabajo').set({ estado: 'CERRADO', cerrado_por: u.id, cerrado_en: sql`clock_timestamp()` as never,
+          observaciones_cierre: `Área recibida tras inspección.${d.observaciones ? ` ${d.observaciones}` : ''}` }).where('id', '=', t.permiso_trabajo_id).execute();
+        await registrarEvento(trx, { tipo: 'PERMISO_TRABAJO_CERRADO', usuarioId: u.id, entidad: 'permiso_trabajo', entidadId: t.permiso_trabajo_id, maquinaId: t.maquina_id,
+          observaciones: d.observaciones ?? 'Área recibida', ip: req.ip });
+      }
+      await trx.updateTable('trabajo_contratista').set({ estado: 'CERRADO', area_recibida_por: u.id, area_recibida_en: sql`clock_timestamp()` as never,
+        observaciones_recepcion: d.observaciones ?? null }).where('id', '=', id).execute();
+      await trx.updateTable('sesion_contratista').set({ revocada_en: sql`clock_timestamp()` as never }).where('trabajo_id', '=', id).where('revocada_en', 'is', null).execute();
+      await registrarEvento(trx, { tipo: 'TRABAJO_CONTRATISTA_AREA_RECIBIDA', usuarioId: u.id, entidad: 'trabajo_contratista', entidadId: id, maquinaId: t.maquina_id,
+        observaciones: d.observaciones ?? null, datos: { metodo: d.credencial.pin ? 'pin' : 'password' }, ip: req.ip });
+      const prev = await prevencionistasDestino(trx, t.maquina_id);
+      await crearNotificacion(trx, { tipo: 'CONTRATISTA', trabajoContratistaId: id, ordenId: t.orden_id, maquinaId: t.maquina_id, prioridad: 'BAJA',
+        titulo: `Área recibida · ${t.empresa} · ${t.codigo}`, cuerpo: `${nombre(u)} inspeccionó y recibió el área de "${t.titulo}" en ${t.maquina}.${d.observaciones ? ` ${d.observaciones}` : ''}`,
+        destinatarios: prev.filter((x) => x !== u.id).map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+      await publicarAviso(trx, { t: 'orden', id: t.orden_id });
+      return { ok: true };
     });
   });
 

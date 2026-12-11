@@ -1,3 +1,4 @@
+import { AccesoMovil } from '../components/AccesoMovil';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, fechaHora } from '../lib/api';
@@ -46,9 +47,9 @@ function Push() {
   const desactivar = useMutation({ mutationFn: desactivarPush, onSettled: refrescar });
   return (
     <div>
-      {!pushSoportado() ? <div className="alerta error">Este navegador no admite notificaciones push.</div>
+      {!window.isSecureContext ? <div className="alerta aviso">Las notificaciones push con la aplicación cerrada requieren una conexión segura (HTTPS). Por el Wi-Fi local, las alertas llegan dentro de SIGI con la campana y el sonido.</div>
+        : !pushSoportado() ? <div className="alerta aviso">{/iPhone|iPad/.test(navigator.userAgent) ? 'En iPhone, primero agregue SIGI a la pantalla de inicio (Safari → Compartir → Agregar a inicio) y ábralo desde ese ícono para activar las notificaciones.' : 'Este navegador no admite notificaciones push.'}</div>
         : clave.data && !clave.data.clave ? <div className="alerta error">El servidor no tiene configuradas las claves push (VAPID). Las alertas siguen llegando dentro de SIGI con sonido.</div>
-        : !window.isSecureContext ? <div className="alerta error">Las notificaciones push requieren HTTPS (o localhost).</div>
         : (
           <div className="acciones">
             {sub.data ? <><span className="estado verde">Activadas en este dispositivo</span>
@@ -121,6 +122,7 @@ export function MiCuenta() {
         <div className="tarjeta"><h2>PIN de identificación</h2><FormularioPin /></div>
         <div className="tarjeta"><h2>Notificaciones push</h2><Push /></div>
       </div>
+      <AccesoMovil />
       <div className="tarjeta">
         <h2>Sesiones abiertas</h2>
         <MensajeError error={sesiones.error ?? revocar.error} />

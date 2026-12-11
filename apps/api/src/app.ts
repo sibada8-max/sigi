@@ -22,6 +22,7 @@ import { rutasPrevencion } from './modules/prevencion/rutas';
 import { rutasContratistas } from './modules/contratistas/rutas';
 import { rutasTrabajosContratistas } from './modules/contratistas/trabajos';
 import { rutasPortal } from './modules/contratistas/portal';
+import { rutasSistema } from './modules/sistema/rutas';
 import { procesarPreventivo } from './modules/preventivo/servicio';
 import { rutasNotificaciones } from './modules/notificaciones/rutas';
 import { procesarAlertas } from './modules/notificaciones/servicio';
@@ -38,7 +39,7 @@ declare module 'fastify' {
 
 export async function construirApp(opciones: { config?: Partial<Config>; logger?: boolean } = {}): Promise<FastifyInstance> {
   const config = cargarConfig(opciones.config);
-  const app = Fastify({ logger: opciones.logger ?? true, trustProxy: true, bodyLimit: 1_000_000 });
+  const app = Fastify({ logger: opciones.logger ?? true, trustProxy: config.confiarProxy, bodyLimit: 1_000_000 });
   const db = crearDb(config.databaseUrl);
 
   app.decorate('db', db);
@@ -90,6 +91,7 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasContratistas, { prefix: '/api' });
   await app.register(rutasTrabajosContratistas, { prefix: '/api' });
   await app.register(rutasPortal, { prefix: '/api' });
+  await app.register(rutasSistema, { prefix: '/api' });
   await app.register(rutasNotificaciones, { prefix: '/api' });
 
   // Tiempo real (6.2): WebSocket autenticado por la cookie de sesión; los avisos llegan por LISTEN/NOTIFY.

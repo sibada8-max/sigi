@@ -11,7 +11,7 @@ import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 
 /** Firmas binarias aceptadas: el tipo se determina por el contenido, no por el nombre del archivo. */
-function detectarImagen(b: Buffer): { mime: string; ext: string } | null {
+export function detectarImagen(b: Buffer): { mime: string; ext: string } | null {
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
   if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
   if (b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
@@ -19,7 +19,7 @@ function detectarImagen(b: Buffer): { mime: string; ext: string } | null {
 }
 
 /** Documentos (etapa 4): procedimientos en PDF y cartas Gantt en PDF o Excel. */
-function detectarDocumento(b: Buffer): { mime: string; ext: string } | null {
+export function detectarDocumento(b: Buffer): { mime: string; ext: string } | null {
   if (b.length > 5 && b.subarray(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
   if (b.length > 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04 && b.includes(Buffer.from('xl/'))) {
     return { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' };
@@ -93,6 +93,9 @@ export const rutasArchivos: FastifyPluginAsync = async (app) => {
           OR (EXISTS (SELECT 1 FROM permiso_trabajo_archivo pa WHERE pa.archivo_id = ${id})
               AND ${['permiso_trabajo.solicitar', 'permiso_trabajo.aprobar', 'supervision.panel'].some((c) => u.permisos.has(c))})
           -- Documentos de empresas contratistas (seguros, inducciones): quien gestiona o revisa contratistas.
+          -- Evidencias de trabajos de contratistas: quien programa, revisa o supervisa trabajos de contratistas.
+          OR (EXISTS (SELECT 1 FROM trabajo_contratista_archivo tca WHERE tca.archivo_id = ${id})
+              AND ${['contratistas.trabajos.programar', 'contratistas.revisar', 'admin.contratistas.gestionar', 'supervision.panel'].some((c) => u.permisos.has(c))})
           OR (EXISTS (SELECT 1 FROM empresa_contratista_documento ed WHERE ed.archivo_id = ${id})
               AND ${['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel'].some((c) => u.permisos.has(c))}) AS ok`.execute(db);
       if (!visible.rows[0]?.ok) throw noEncontrado('Archivo');

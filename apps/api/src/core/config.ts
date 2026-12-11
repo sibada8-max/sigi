@@ -12,6 +12,8 @@ export interface Config {
   port: number;
   host: string;
   cookieSecure: boolean;
+  /** Proxies de confianza para X-Forwarded-For/Proto (IP real y HTTPS). 'loopback': solo un túnel o proxy en el mismo equipo. */
+  confiarProxy: string;
   sesionHoras: number;
   sesionInactividadMin: number;
   loginMaxIntentos: number;
@@ -37,6 +39,7 @@ export function cargarConfig(sobre: Partial<Config> = {}): Config {
     port: sobre.port ?? entero('PORT', 3000),
     host: sobre.host ?? process.env.HOST ?? '0.0.0.0',
     cookieSecure: sobre.cookieSecure ?? process.env.COOKIE_SECURE !== 'false',
+    confiarProxy: sobre.confiarProxy ?? process.env.CONFIAR_PROXY ?? 'loopback',
     sesionHoras: sobre.sesionHoras ?? entero('SESION_HORAS', 12),
     sesionInactividadMin: sobre.sesionInactividadMin ?? entero('SESION_INACTIVIDAD_MIN', 120),
     loginMaxIntentos: sobre.loginMaxIntentos ?? entero('LOGIN_MAX_INTENTOS', 5),

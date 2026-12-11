@@ -100,7 +100,8 @@ export async function retirarCandadoPropio(trx: Trx, p: Permiso, usuarioId: stri
     .where('retirado_en', 'is', null).forUpdate().executeTakeFirst();
   if (!c) return false;
   if (c.tipo === 'SUPERVISOR') {
-    const quedan = await trx.selectFrom('loto_candado_personal as k').innerJoin('usuario as u', 'u.id', 'k.usuario_id').select(sql<string>`u.nombres || ' ' || u.apellidos`.as('n'))
+    const quedan = await trx.selectFrom('loto_candado_personal as k').leftJoin('usuario as u', 'u.id', 'k.usuario_id').leftJoin('trabajador_contratista as w', 'w.id', 'k.trabajador_contratista_id')
+      .select(sql<string>`coalesce(u.nombres || ' ' || u.apellidos, w.nombres || ' ' || w.apellidos || ' (contratista)')`.as('n'))
       .where('k.permiso_loto_id', '=', p.id).where('k.tipo', '=', 'PERSONAL').where('k.retirado_en', 'is', null).execute();
     if (quedan.length) throw new ErrorSigi(409, 'SUPERVISOR_ULTIMO', `El candado del supervisor es el último en salir. Aún tienen su candado: ${quedan.map((x) => x.n).join(', ')}`);
   }
@@ -112,8 +113,8 @@ export async function retirarCandadoPropio(trx: Trx, p: Permiso, usuarioId: stri
 
 /** Antes de cerrar el trabajo: no debe quedar ningún candado personal puesto. */
 export async function exigirSinCandados(trx: Trx, permisoId: string, soloDe?: string[]) {
-  const r = await trx.selectFrom('loto_candado_personal as c').innerJoin('usuario as u', 'u.id', 'c.usuario_id')
-    .select(sql<string>`u.nombres || ' ' || u.apellidos`.as('n')).where('c.permiso_loto_id', '=', permisoId).where('c.retirado_en', 'is', null).where('c.tipo', '=', 'PERSONAL')
+  const r = await trx.selectFrom('loto_candado_personal as c').leftJoin('usuario as u', 'u.id', 'c.usuario_id').leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id')
+    .select(sql<string>`coalesce(u.nombres || ' ' || u.apellidos, w.nombres || ' ' || w.apellidos || ' (contratista)')`.as('n')).where('c.permiso_loto_id', '=', permisoId).where('c.retirado_en', 'is', null).where('c.tipo', '=', 'PERSONAL')
     .$if(!!soloDe, (q) => q.where('c.usuario_id', 'in', soloDe!.length ? soloDe! : ['00000000-0000-0000-0000-000000000000'])).execute();
   if (r.length) {
     throw new ErrorSigi(409, 'CANDADOS_ACTIVOS', `Aún tienen su candado personal puesto: ${r.map((x) => x.n).join(', ')}. Cada uno debe declarar su retiro; si no es posible, solicite el retiro excepcional.`);
@@ -168,8 +169,10 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
         .select(['pa.id', 'pa.codigo', 'pa.orden', sql<string>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad_requerida'), 'pa.descripcion', 'pa.ubicacion', 'pa.tipo_energia', 'pa.dispositivo', 'pa.instrucciones', 'pa.metodo_verificacion', 'pa.foto_id',
           'b.candado', 'b.verificacion', 'b.foto_id as bloqueo_foto_id', 'b.registrado_en', sql<string | null>`ub.nombres || ' ' || ub.apellidos`.as('registrado_por')])
         .where('pa.maquina_id', '=', p.maquina_id).where((w) => w.or([w('pa.activo', '=', true), w('b.punto_id', 'is not', null)])).orderBy('pa.orden').orderBy('pa.codigo').execute(),
-      db.selectFrom('loto_candado_personal as c').innerJoin('usuario as uc', 'uc.id', 'c.usuario_id').leftJoin('especialidad as es', 'es.id', 'uc.especialidad_id')
-        .select(['c.id', 'c.usuario_id', 'c.candado', 'c.tipo', 'c.colocado_en', 'c.retirado_en', 'c.retiro_modo', sql<string>`uc.nombres || ' ' || uc.apellidos`.as('trabajador'), 'es.nombre as especialidad'])
+      db.selectFrom('loto_candado_personal as c').leftJoin('usuario as uc', 'uc.id', 'c.usuario_id').leftJoin('especialidad as es', 'es.id', 'uc.especialidad_id')
+        .leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id').leftJoin('empresa_contratista as ec', 'ec.id', 'w.empresa_id')
+        .select(['c.id', 'c.usuario_id', 'c.trabajador_contratista_id', 'c.candado', 'c.tipo', 'c.colocado_en', 'c.retirado_en', 'c.retiro_modo',
+          sql<string>`coalesce(uc.nombres || ' ' || uc.apellidos, w.nombres || ' ' || w.apellidos)`.as('trabajador'), sql<string | null>`coalesce(es.nombre, ec.razon_social)`.as('especialidad')])
         .where('c.permiso_loto_id', '=', id).orderBy('c.colocado_en').execute(),
       db.selectFrom('loto_retiro_excepcional as r').innerJoin('loto_candado_personal as c', 'c.id', 'r.candado_id')
         .select(['r.id', 'r.codigo', 'r.candado_id', 'r.estado', 'r.motivo', 'r.intento_ubicacion', 'r.solicitado_en', 'r.aprobado_prevencion_en', 'r.aprobado_supervision_en',
@@ -274,20 +277,20 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
   // ------------------------------------------------------------------ Retiro excepcional (dos aprobaciones distintas)
   async function datosRetiro(trx: Trx, rid: string) {
     const r = await trx.selectFrom('loto_retiro_excepcional as r').innerJoin('loto_candado_personal as c', 'c.id', 'r.candado_id')
-      .innerJoin('usuario as uc', 'uc.id', 'c.usuario_id')
+      .leftJoin('usuario as uc', 'uc.id', 'c.usuario_id').leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id')
       .select(['r.id', 'r.codigo', 'r.estado', 'r.candado_id', 'r.aprobado_prevencion_por', 'r.aprobado_supervision_por', 'c.permiso_loto_id', 'c.usuario_id as dueno_id',
-        'c.candado', 'uc.especialidad_id as dueno_especialidad', sql<string>`uc.nombres || ' ' || uc.apellidos`.as('dueno')])
-      .where('r.id', '=', rid).forUpdate().executeTakeFirst();
+        'c.candado', 'uc.especialidad_id as dueno_especialidad', sql<string>`coalesce(uc.nombres || ' ' || uc.apellidos, w.nombres || ' ' || w.apellidos)`.as('dueno')])
+      .where('r.id', '=', rid).forUpdate(['r', 'c']).executeTakeFirst();
     if (!r) throw noEncontrado('Retiro excepcional');
     return r;
   }
-  async function avisarRetiro(trx: Trx, p: Permiso, r: { codigo: string; dueno_id: string; dueno_especialidad: string | null }, titulo: string, cuerpo: string, excluir: string) {
+  async function avisarRetiro(trx: Trx, p: Permiso, r: { codigo: string; dueno_id: string | null; dueno_especialidad: string | null }, titulo: string, cuerpo: string, excluir: string) {
     const prev = await prevencionistasDestino(trx, p.maquina_id);
     const sup = await supervisoresDestino(trx, p.maquina_id, r.dueno_especialidad ? [r.dueno_especialidad] : []);
     const dest = new Map<string, 'PREVENCION' | 'RESPONSABLE' | 'PARTICIPANTE'>();
     for (const x of prev) dest.set(x, 'PREVENCION');
     for (const x of sup) if (!dest.has(x)) dest.set(x, 'RESPONSABLE');
-    dest.set(r.dueno_id, 'PARTICIPANTE');
+    if (r.dueno_id) dest.set(r.dueno_id, 'PARTICIPANTE');
     dest.delete(excluir);
     await crearNotificacion(trx, { tipo: 'RETIRO_EXCEPCIONAL', solicitudId: p.solicitud_id ?? undefined, ordenId: p.orden_id ?? undefined, maquinaId: p.maquina_id, prioridad: 'ALTA',
       titulo, cuerpo, destinatarios: [...dest].map(([usuarioId, motivo]) => ({ usuarioId, motivo })) });
@@ -296,9 +299,10 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
   app.post('/loto/candados/:id/retiro-excepcional', { preHandler: gestionaRetiro }, async (req, reply) => {
     const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaSolicitarRetiro.parse(req.body);
     const r = await enTransaccion(db, u.id, async (trx) => {
-      const c = await trx.selectFrom('loto_candado_personal as c').innerJoin('usuario as uc', 'uc.id', 'c.usuario_id')
-        .select(['c.id', 'c.permiso_loto_id', 'c.usuario_id', 'c.candado', 'c.retirado_en', 'uc.especialidad_id', sql<string>`uc.nombres || ' ' || uc.apellidos`.as('dueno')])
-        .where('c.id', '=', id).forUpdate().executeTakeFirst();
+      const c = await trx.selectFrom('loto_candado_personal as c').leftJoin('usuario as uc', 'uc.id', 'c.usuario_id').leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id')
+        .select(['c.id', 'c.permiso_loto_id', 'c.usuario_id', 'c.candado', 'c.retirado_en', 'uc.especialidad_id',
+          sql<string>`coalesce(uc.nombres || ' ' || uc.apellidos, w.nombres || ' ' || w.apellidos || ' (contratista)')`.as('dueno')])
+        .where('c.id', '=', id).forUpdate('c').executeTakeFirst();
       if (!c) throw noEncontrado('Candado personal');
       const p = await permisoVisible(trx, u, c.permiso_loto_id);
       if (c.retirado_en) throw new ErrorSigi(409, 'YA_RETIRADO', 'Ese candado ya fue retirado');

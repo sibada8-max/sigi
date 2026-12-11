@@ -503,6 +503,9 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     const r = await enTransaccion(db, u.id, async (trx) => {
       const o = await ordenParaAccion(trx, u, id);
       if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', 'Los bloqueos se inician antes de comenzar la orden');
+      if (o.tipo === 'CONTRATISTA' && !(await trx.selectFrom('trabajo_contratista').select('id').where('orden_id', '=', id).where('estado', '=', 'ENVIADO').executeTakeFirst())) {
+        throw new ErrorSigi(409, 'CONTRATISTA_PENDIENTE', 'La contratista aún no envía su solicitud de trabajo desde el portal');
+      }
       if (await permisoActivoOrden(trx, id)) throw new ErrorSigi(409, 'LOTO_EXISTENTE', 'Ya hay un permiso LOTO activo para esta orden');
       const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('LOTO') AS c`.execute(trx)).rows[0]!.c;
       const prev = await prevencionistasDestino(trx, o.maquina_id);

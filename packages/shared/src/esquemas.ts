@@ -575,3 +575,22 @@ export const esquemaRegistroEmpresaPortal = z.object({
   responsable: z.object({ rut: esquemaRut, nombres: textoReq(1, 120), apellidos: textoReq(1, 120), cargo: textoOpcional(120), telefono: textoOpcional(40) }),
   motivo: textoReq(3, 1000),
 });
+
+/** Candado personal del trabajador contratista: lo registra y retira él mismo en el portal con su RUT (decisión de Luis Sibada). */
+export const esquemaCandadoPortal = z.object({ rut: esquemaRut, candado: z.string().trim().min(1, 'Identifique su candado personal').max(100) });
+export const esquemaRetiroCandadoPortal = z.object({
+  rut: esquemaRut,
+  confirma_retiro: z.literal(true, { errorMap: () => ({ message: 'Confirme que retiró su candado personal de la caja' }) }),
+});
+/** FINALIZAR TRABAJO (11.4): trabajo realizado, observaciones y confirmación de área ordenada; las evidencias se suben aparte. */
+export const esquemaFinalizarPortal = z.object({
+  trabajo_realizado: z.string().trim().min(3, 'Describa el trabajo realizado').max(4000),
+  observaciones: textoOpcional(2000),
+  area_ordenada: z.literal(true, { errorMap: () => ({ message: 'Confirme que retiró herramientas, materiales y residuos del área' }) }),
+});
+/** Inspección final y recepción del área por la planta (11.4), con clave o PIN. */
+export const esquemaRecibirArea = z.object({
+  credencial: esquemaCredencial,
+  area_inspeccionada: z.literal(true, { errorMap: () => ({ message: 'Confirme que inspeccionó el área y el equipo' }) }),
+  observaciones: textoOpcional(2000),
+});

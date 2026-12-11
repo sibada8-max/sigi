@@ -71,7 +71,7 @@ export interface TipoDetencionT extends Maestro {
 }
 export interface ArchivoT {
   id: Auto<string>; nombre_original: string; tipo_mime: string; tamano_bytes: number; sha256: string; ruta: string;
-  subido_por: string; subido_en: Auto<Date>;
+  subido_por: string | null; subido_por_contratista: Generated<string | null>; subido_en: Auto<Date>;
 }
 type Num = ColumnType<string | null, number | string | null | undefined, number | string | null>;
 export interface RegistroProduccionT {
@@ -118,7 +118,7 @@ export interface DB {
   loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
   tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
   empresa_contratista: EmpresaContratistaT; trabajador_contratista: TrabajadorContratistaT; empresa_contratista_documento: EmpresaContratistaDocumentoT;
-  trabajo_contratista: TrabajoContratistaT; trabajo_contratista_trabajador: TrabajoContratistaTrabajadorT; sesion_contratista: SesionContratistaT;
+  trabajo_contratista: TrabajoContratistaT; trabajo_contratista_trabajador: TrabajoContratistaTrabajadorT; sesion_contratista: SesionContratistaT; trabajo_contratista_archivo: TrabajoContratistaArchivoT;
 }
 
 export interface TramoT {
@@ -226,7 +226,7 @@ export interface LotoPuntoBloqueoT {
   registrado_por: string; registrado_en: Auto<Date>;
 }
 export interface LotoCandadoPersonalT {
-  id: Auto<string>; permiso_loto_id: string; usuario_id: string; candado: string; colocado_en: Auto<Date>; retirado_en: TsNull;
+  id: Auto<string>; permiso_loto_id: string; usuario_id: string | null; trabajador_contratista_id: Generated<string | null>; candado: string; colocado_en: Auto<Date>; retirado_en: TsNull;
   retiro_modo: 'PROPIO' | 'EXCEPCIONAL' | null; retiro_excepcional_id: string | null; tipo: Generated<'PERSONAL' | 'SUPERVISOR'>; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
 export interface LotoRetiroExcepcionalT {
@@ -273,7 +273,10 @@ export interface TrabajoContratistaT {
   inicio_previsto: Ts; fin_previsto: Ts; estado: Generated<EstadoTrabajoContratista>; token_hash: string; acceso_vence_en: Ts; acceso_generado_por: string;
   acceso_generado_en: Auto<Date>; acceso_intentos: Generated<number>; acceso_bloqueado_hasta: TsNull; enviado_en: TsNull; instruccion_declarada: Generated<boolean>;
   observaciones_contratista: string | null; permiso_trabajo_id: string | null; motivo_anulacion: string | null; creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  bloqueo_solicitado_en: TsNull; iniciado_en: TsNull; iniciado_por_trabajador: string | null; finalizado_en: TsNull; finalizado_por_trabajador: string | null;
+  trabajo_realizado: string | null; observaciones_cierre_contratista: string | null; area_recibida_por: string | null; area_recibida_en: TsNull; observaciones_recepcion: string | null;
 }
+export interface TrabajoContratistaArchivoT { trabajo_id: string; archivo_id: string; descripcion: string; agregado_en: Auto<Date> }
 export interface TrabajoContratistaTrabajadorT { trabajo_id: string; trabajador_id: string; agregado_en: Auto<Date> }
 export interface SesionContratistaT {
   id: Generated<string>; trabajo_id: string; trabajador_id: string; token_hash: string; expira_en: Ts; revocada_en: TsNull; ip: string | null; user_agent: string | null;
