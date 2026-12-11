@@ -2,6 +2,25 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.5.3] Etapa 5 parte 4: permisos de trabajo por tipo; LOTO firmado solo por prevención · 2026-12-11
+
+Decisiones de Luis Sibada (2026-12-11): los permisos de trabajo los autorizan solo los prevencionistas (decisión 4), y el permiso LOTO también lo firman solo los prevencionistas ("Solo prevencionistas").
+
+### Agregado
+- **Permisos de trabajo** (documento maestro 9.3), menú "Permisos de trabajo":
+  - Tipos configurables por prevención: trabajo eléctrico, mecánico, en caliente, en altura, espacios confinados, excavaciones y otros, más los que se creen. Cada tipo define si exige LOTO, los requisitos que confirma el solicitante, los documentos que se adjuntan y la vigencia máxima.
+  - Se solicitan desde la falla, desde la orden de trabajo o sueltos (los que exigen LOTO solo asociados a una falla u orden; la orden queda con LOTO obligatorio). Se indican lugar, horario previsto, personas que trabajan bajo el permiso, requisitos y documentos.
+  - Prevención revisa, pide correcciones (el solicitante corrige y reenvía), autoriza con su clave o PIN (firma electrónica con fecha y hora del servidor y vigencia hasta el máximo del tipo) o rechaza con motivo. Quien solicita o trabaja bajo el permiso no lo autoriza. Un tipo que exige LOTO se autoriza solo con el bloqueo LOTO del trabajo en curso.
+  - Un trabajo (falla u orden) con un permiso de trabajo pendiente, en corrección o vencido no pasa a ejecución (API y base de datos). El permiso se cierra con firma confirmando que el área quedó normalizada; se puede anular antes de su autorización.
+  - Avisos a prevención al solicitar o corregir, y al solicitante y su equipo en cada decisión. Historial completo por permiso.
+- Migración `012_permisos_trabajo.sql`.
+
+### Cambiado
+- Los perfiles supervisor eléctrico y supervisor mecánico ya no tienen `loto.autorizar`: el LOTO lo firman solo los prevencionistas. Los supervisores conservan su candado de supervisor y la aprobación de retiros excepcionales. Las fallas fuera del horario de prevención siguen con la autoverificación del técnico.
+
+### Pruebas
+- 102 pruebas de API (3 nuevas en `test/permisos-trabajo.test.ts`). Recorrido nuevo `e2e/recorrido-permisos-trabajo.mjs`; todos los recorridos pasan sin errores de consola. Migración 012 probada sobre una base 0.5.2.
+
 ## [0.5.2] Etapa 5 parte 3: bloqueos de técnicos de turno, candado del supervisor y bloqueo grupal · 2026-12-11
 
 Decisiones de Luis Sibada (2026-12-11): los bloqueos los realizan el eléctrico y el mecánico de turno según la energía de cada punto; el candado del supervisor eléctrico o mecánico va en las argollas de la caja departamental junto a los candados personales, y dentro de la caja solo van las llaves de los bloqueos de los técnicos de turno; el candado del supervisor es obligatorio solo en preventivos (en fallas es opcional, por ejemplo en mantenciones de noche).

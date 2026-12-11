@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_FRECUENCIA } from '@sigi/shared';
 import { api, fechaHora } from '../lib/api';
+import { PermisosDelTrabajo } from './PermisosTrabajo';
 import { useSesion } from '../lib/sesion';
 import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
 import { CampoCredencial, type Credencial } from '../components/Credencial';
@@ -178,6 +179,7 @@ export function DetalleOrden() {
         </div>
       </div>
       <SeguridadOrden o={o} />
+      <PermisosDelTrabajo ordenId={o.id} maquinaId={o.maquina_id} />
       {o.loto.length > 0 && (
         <div className="tarjeta"><h2>Permiso LOTO</h2>
           {o.loto.map((p) => <PasosLoto key={p.id} p={{ ...p, tecnico: p.tecnico, firmado_por: p.firmado_por_nombre, en_camino_por: p.en_camino_por_nombre, autoverificacion_disponible: false } as PermisoLoto} />)}

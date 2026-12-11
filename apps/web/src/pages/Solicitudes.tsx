@@ -6,6 +6,7 @@ import { api, fechaHora } from '../lib/api';
 import { Cargando, MensajeError } from '../components/ui';
 import { duracion } from './Produccion';
 import { AccionesSolicitud, PasosLoto, type DatosAtencion } from './Atencion';
+import { PermisosDelTrabajo } from './PermisosTrabajo';
 
 /** Segundos de espera calculados por el servidor más lo transcurrido desde la consulta (no depende del reloj del equipo). */
 export function useEspera(actualizadoEn: number) {
@@ -87,6 +88,7 @@ export function DetalleSolicitud() {
         <span className={`estado ${clasePrioridad(s.prioridad)}`}>Prioridad {NOMBRES_PRIORIDAD[s.prioridad]}</span>
       </div>
       <AccionesSolicitud s={s} />
+      <PermisosDelTrabajo solicitudId={s.id} maquinaId={s.maquina_id} />
       <div className="rejilla">
         <div className="tarjeta">
           <h2>Falla {s.falla_codigo}</h2>

@@ -478,3 +478,38 @@ export const esquemaPuntoAislamiento = z.object({
   foto_id: uuidOpcional, instrucciones: textoReq(3, 4000, 'Indique cómo aislar'), metodo_verificacion: textoReq(3, 2000, 'Indique cómo verificar energía cero'),
   activo: z.boolean().default(true),
 });
+
+// ------------------------------------------------------------------ Permisos de trabajo (9.3; decisión 4 de la etapa 5)
+const listaTextos = (max: number) => z.array(z.string().trim().min(1).max(300)).max(max).default([]);
+export const esquemaTipoPermisoTrabajo = z.object({
+  codigo: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{2,30}$/, 'Use mayúsculas, números o _ (2 a 30)'),
+  nombre: textoReq(3, 120), descripcion: textoOpcional(2000), exige_loto: z.boolean().default(false),
+  requisitos: listaTextos(40), documentos: listaTextos(20),
+  vigencia_horas: z.coerce.number().int().min(1, 'Mínimo 1 hora').max(168, 'Máximo 168 horas').default(12),
+  activo: z.boolean().default(true),
+});
+const camposPermisoTrabajo = {
+  descripcion: textoReq(3, 2000, 'Describa el trabajo'), ubicacion: textoOpcional(300),
+  inicio_previsto: z.coerce.date({ errorMap: () => ({ message: 'Fecha y hora inválidas' }) }),
+  fin_previsto: z.coerce.date({ errorMap: () => ({ message: 'Fecha y hora inválidas' }) }),
+  requisitos: z.array(z.object({ requisito: z.string().trim().min(1).max(300), cumple: z.boolean() })).max(40).default([]),
+  trabajadores_ids: z.array(uuid).max(30).default([]),
+  archivos: z.array(z.object({ archivo_id: uuid, descripcion: z.string().trim().min(1, 'Indique qué documento es').max(200) })).max(20).default([]),
+};
+export const esquemaPermisoTrabajo = z.object({
+  tipo_id: uuid, maquina_id: uuidOpcional, solicitud_id: uuidOpcional, orden_id: uuidOpcional, ...camposPermisoTrabajo,
+}).refine((d) => !(d.solicitud_id && d.orden_id), { message: 'Asocie el permiso a una falla o a una orden, no a ambas', path: ['orden_id'] })
+  .refine((d) => d.fin_previsto > d.inicio_previsto, { message: 'El término debe ser posterior al inicio', path: ['fin_previsto'] });
+export const esquemaCorregirPermisoTrabajo = z.object(camposPermisoTrabajo)
+  .refine((d) => d.fin_previsto > d.inicio_previsto, { message: 'El término debe ser posterior al inicio', path: ['fin_previsto'] });
+export const esquemaAutorizarPermisoTrabajo = z.object({
+  credencial: esquemaCredencial,
+  revisado: z.literal(true, { errorMap: () => ({ message: 'Confirme que revisó la documentación y las condiciones en terreno' }) }),
+  vigencia_horas: z.coerce.number().int().min(1).max(168).optional(),
+  observaciones: textoOpcional(1000),
+});
+export const esquemaCerrarPermisoTrabajo = z.object({
+  credencial: esquemaCredencial,
+  area_normalizada: z.literal(true, { errorMap: () => ({ message: 'Confirme que el trabajo terminó y el área quedó normalizada' }) }),
+  observaciones: textoOpcional(1000),
+});

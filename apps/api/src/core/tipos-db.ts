@@ -116,6 +116,7 @@ export interface DB {
   matriz_riesgo: MatrizRiesgoT; matriz_peligro: MatrizPeligroT; matriz_maquina: MatrizMaquinaT; procedimiento_trabajo: ProcedimientoTrabajoT;
   procedimiento_maquina: ProcedimientoMaquinaT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
   loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
+  tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
 }
 
 export interface TramoT {
@@ -149,7 +150,7 @@ export interface ConfiguracionLotoT { id: Generated<boolean>; autoverificacion_a
 export interface PoliticaAlertaT { prioridad: string; repetir_seg: number; escalar_seg: number; max_repeticiones: number; actualizado_en: Auto<Date> }
 export interface NotificacionT {
   id: Auto<string>; tipo: string; solicitud_id: string | null; orden_id: string | null; maquina_id: string | null; prioridad: string; titulo: string; cuerpo: string;
-  requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>;
+  requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>; permiso_trabajo_id: Generated<string | null>;
 }
 export interface NotificacionDestinatarioT {
   id: Generated<string>; notificacion_id: string; usuario_id: string; motivo: string; enviada_en: Auto<Date>; push_enviado_en: TsNull; push_error: string | null;
@@ -234,3 +235,18 @@ export interface LotoRetiroExcepcionalT {
   observaciones_ejecucion: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
 export interface PermisoLotoOrdenT { permiso_loto_id: string; orden_id: string; agregado_por: string; agregado_en: Auto<Date> }
+
+export interface TipoPermisoTrabajoT {
+  id: Generated<string>; codigo: string; nombre: string; descripcion: string | null; exige_loto: Generated<boolean>; requisitos: Generated<string[]>;
+  documentos: Generated<string[]>; vigencia_horas: Generated<number>; activo: Generated<boolean>; creado_por: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface PermisoTrabajoT {
+  id: Generated<string>; codigo: string; tipo_id: string; maquina_id: string | null; solicitud_id: string | null; orden_id: string | null;
+  descripcion: string; ubicacion: string | null; inicio_previsto: Date; fin_previsto: Date; requisitos: ColumnType<{ requisito: string; cumple: boolean }[], string, string>;
+  estado: Generated<'SOLICITADO' | 'CORRECCION' | 'AUTORIZADO' | 'RECHAZADO' | 'CERRADO' | 'ANULADO'>; solicitado_por: string; solicitado_en: Auto<Date>;
+  correccion_motivo: string | null; correccion_por: string | null; correccion_en: TsNull; autorizado_por: string | null; autorizado_en: TsNull; autorizado_hasta: TsNull;
+  observaciones_prevencion: string | null; rechazado_por: string | null; rechazado_en: TsNull; motivo_rechazo: string | null;
+  cerrado_por: string | null; cerrado_en: TsNull; observaciones_cierre: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface PermisoTrabajoArchivoT { permiso_trabajo_id: string; archivo_id: string; descripcion: string; agregado_por: string; agregado_en: Auto<Date> }
+export interface PermisoTrabajoTrabajadorT { permiso_trabajo_id: string; usuario_id: string }

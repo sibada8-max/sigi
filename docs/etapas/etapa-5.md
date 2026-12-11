@@ -49,7 +49,21 @@ Caja departamental (según el documento de prevención de riesgos que indicó Lu
 
 Pruebas: `apps/api/test/loto-candados.test.ts` (3 pruebas), `mantenimiento.test.ts`, `supervision.test.ts`; recorridos `e2e/recorrido-etapa4.mjs` y `e2e/recorrido-loto-candados.mjs`.
 
-## Parte 4 (siguiente)
-- Permisos de trabajo por tipo configurable, aprobados solo por prevención; cada tipo indica si exige LOTO (decisión 4).
+## Parte 4 (versión 0.5.3, 2026-12-11): entregada
+
+| Requisito (9.3) | Estado | Dónde |
+|---|---|---|
+| Crear permisos y asociarlos a solicitudes u órdenes | Hecho | Falla u orden → "Permisos de trabajo"; `POST /api/permisos-trabajo` |
+| Tipos configurables (eléctrico, mecánico, caliente, altura, confinado, excavación, otros) | Hecho | Permisos de trabajo → Tipos de permiso; `tipo_permiso_trabajo` |
+| Revisar documentación y solicitar correcciones | Hecho | `/api/permisos-trabajo/:id/correccion`, `PUT /api/permisos-trabajo/:id` |
+| Autorizar o rechazar, solo prevención, con firma electrónica, fecha, hora y responsable | Hecho | `/autorizar` (clave o PIN), `/rechazar`; trigger `sigi_permiso_trabajo_control` |
+| Cerrar permisos | Hecho | `/cerrar` con firma; `/anular` antes de autorizar |
+| Sin permiso autorizado y vigente el trabajo no inicia | Hecho | trigger `sigi_exigir_permiso_trabajo` en solicitudes y órdenes |
+| Tipos que exigen LOTO | Hecho | se autorizan con el LOTO del trabajo en curso |
+| LOTO firmado solo por prevencionistas (decisión de Luis) | Hecho | migración 012 quita `loto.autorizar` a supervisores |
+
+Pruebas: `apps/api/test/permisos-trabajo.test.ts`; recorrido `e2e/recorrido-permisos-trabajo.mjs`.
+
+Con esto la etapa 5 queda completa. Siguiente: etapa 6 (contratistas), que usará estos permisos de trabajo.
 
 Restricciones que se mantienen: SIGI no escribe en PLC; un LOTO nunca queda bloqueado por marcar una casilla; ningún candado personal se retira automáticamente; ninguna autorización de bypass se concede automáticamente.

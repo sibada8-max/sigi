@@ -7,6 +7,7 @@ import { enTransaccion, type Db, type Trx } from '../../core/db';
 import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
+import { rutasPermisosTrabajo } from './permisos-trabajo';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombreUsuario = (alias: string) => sql<string | null>`(SELECT u.nombres || ' ' || u.apellidos FROM usuario u WHERE u.id = ${sql.ref(alias)})`;
@@ -33,6 +34,7 @@ async function maquinaVisible(db: Db | Trx, u: UsuarioSesion, id: string) {
  */
 export const rutasPrevencion: FastifyPluginAsync = async (app) => {
   const { db } = app;
+  await app.register(rutasPermisosTrabajo);
   const ver = exigirPermiso('maquinas.ver', 'maquinas.ver_todas');
   const gestionarMatrices = exigirPermiso('prevencion.matrices.gestionar');
   const gestionarProcedimientos = exigirPermiso('prevencion.procedimientos.gestionar');

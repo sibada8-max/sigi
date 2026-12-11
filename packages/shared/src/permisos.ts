@@ -93,7 +93,7 @@ const SUPERVISOR_TURNO: CodigoPermiso[] = [
 
 const SUPERVISOR_ESPECIALIDAD: CodigoPermiso[] = [
   ...SUPERVISOR_TURNO, 'solicitud.asignar', 'solicitud.atender', 'orden.ejecutar', 'preventivo.gestionar', 'loto.ver',
-  'loto.ejecutar', 'loto.autorizar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor',
+  'loto.ejecutar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor',
 ];
 
 const TECNICO: CodigoPermiso[] = [

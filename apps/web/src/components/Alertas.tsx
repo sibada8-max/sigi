@@ -5,7 +5,7 @@ import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 
 export interface Notificacion {
-  id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; orden_id?: string | null; maquina_id: string | null;
+  id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; orden_id?: string | null; permiso_trabajo_id?: string | null; maquina_id: string | null;
   creada_en: string; requiere_reconocimiento: boolean; motivo: string; vista_en: string | null; reconocida_en: string | null;
   repeticiones: number; push_enviado_en: string | null; repetir_seg: number | null; alerta_activa: boolean;
 }

@@ -11,6 +11,7 @@ export interface NuevaNotificacion {
   tipo: string;
   solicitudId?: string | null;
   ordenId?: string | null;
+  permisoTrabajoId?: string | null;
   maquinaId?: string | null;
   prioridad: string;
   titulo: string;
@@ -29,7 +30,7 @@ export async function crearNotificacion(trx: Trx, n: NuevaNotificacion): Promise
   const vistos = new Map<string, MotivoDestino>();
   for (const d of n.destinatarios) if (!vistos.has(d.usuarioId)) vistos.set(d.usuarioId, d.motivo);
   const noti = await trx.insertInto('notificacion').values({
-    tipo: n.tipo, solicitud_id: n.solicitudId ?? null, orden_id: n.ordenId ?? null, maquina_id: n.maquinaId ?? null, prioridad: n.prioridad,
+    tipo: n.tipo, solicitud_id: n.solicitudId ?? null, orden_id: n.ordenId ?? null, permiso_trabajo_id: n.permisoTrabajoId ?? null, maquina_id: n.maquinaId ?? null, prioridad: n.prioridad,
     titulo: n.titulo, cuerpo: n.cuerpo, requiere_reconocimiento: n.requiereReconocimiento ?? false,
   }).returning('id').executeTakeFirstOrThrow();
   const usuarios = [...vistos.keys()];
@@ -79,6 +80,14 @@ export async function supervisoresDestino(trx: Trx | Db, maquinaId: string, espe
 }
 
 /** Prevencionistas: responsabilidad PREVENCIONISTA sobre la máquina, o permiso loto.autorizar con alcance o vista total. */
+/** Prevencionistas que autorizan permisos de trabajo (con alcance sobre la máquina, si la hay). */
+export async function aprobadoresPermisoTrabajo(trx: Trx | Db, maquinaId: string | null): Promise<string[]> {
+  const r = await sql<{ id: string }>`
+    SELECT u.id FROM usuario u WHERE u.activo AND sigi_tiene_permiso(u.id, 'permiso_trabajo.aprobar')
+       AND (${maquinaId}::uuid IS NULL OR sigi_tiene_permiso(u.id, 'maquinas.ver_todas') OR sigi_alcance_vigente(u.id, ${maquinaId}::uuid))`.execute(trx);
+  return r.rows.map((x) => x.id);
+}
+
 export async function prevencionistasDestino(trx: Trx | Db, maquinaId: string): Promise<string[]> {
   const r = await sql<{ id: string }>`
     SELECT usuario_id AS id FROM sigi_responsables(${maquinaId}::uuid, ARRAY['PREVENCIONISTA'], '{}'::uuid[])
