@@ -2,6 +2,24 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.5.2] Etapa 5 parte 3: bloqueos de técnicos de turno, candado del supervisor y bloqueo grupal · 2026-12-11
+
+Decisiones de Luis Sibada (2026-12-11): los bloqueos los realizan el eléctrico y el mecánico de turno según la energía de cada punto; el candado del supervisor eléctrico o mecánico va en las argollas de la caja departamental junto a los candados personales, y dentro de la caja solo van las llaves de los bloqueos de los técnicos de turno; el candado del supervisor es obligatorio solo en preventivos (en fallas es opcional, por ejemplo en mantenciones de noche).
+
+### Agregado
+- **Bloqueo por especialidad de turno**: cada punto de aislamiento indica quién lo bloquea (energía eléctrica → eléctrico de turno; neumática, hidráulica, mecánica y demás → mecánico de turno). Solo un técnico de turno de esa especialidad registra el punto (API y base de datos). En órdenes, "Terminé los bloqueos" lo declara el técnico de turno; los ejecutores de horario administrativo piden el bloqueo ("Pedir bloqueo LOTO a técnicos de turno") y ponen su candado personal. Al pedir el bloqueo se avisa a los técnicos de turno de las especialidades de la máquina y a prevención; al terminar, a prevención y a los ejecutores para que pongan su candado.
+- **Candado del supervisor** (permiso `loto.candado_supervisor`, perfiles supervisor eléctrico y mecánico): "Poner candado de supervisor" en el permiso. Primero en poner: en preventivos prevención no firma sin él. Último en sacar: no se retira mientras quede un candado personal. En fallas es opcional; si el supervisor lo pone, la máquina no se entrega a producción hasta que lo retire.
+- **Cierre del permiso**: se cierra solo cuando no queda ningún candado en la caja y todos los trabajos cubiertos terminaron (lo dispara la última acción: orden terminada, intervención finalizada o candado retirado).
+- **Bloqueo grupal de la carta Gantt**: en el programa de mantención, "Bloqueo grupal LOTO" crea un permiso para varios trabajos de la misma máquina que requieren LOTO. Los técnicos de turno bloquean una vez, cada ejecutor pone su candado, el supervisor el suyo y prevención firma una vez: todas las órdenes pasan a ejecución. Cada orden termina con su propio candado retirado; el permiso sigue vigente mientras otra orden del grupo esté abierta. El programa muestra sus bloqueos grupales y su estado.
+- Migración `011_loto_turno_grupal.sql` (tabla `permiso_loto_orden`, función `sigi_permiso_activo_orden`, especialidad por energía, tipo de candado, `exige_supervisor`). Los permisos existentes no exigen el candado del supervisor.
+
+### Cambiado
+- El candado personal al declarar bloqueos es opcional en órdenes (el técnico de turno solo bloquea; lo pone si también trabaja). En fallas sigue siendo obligatorio.
+- La firma de prevención valida que no firme nadie que trabaje bajo el permiso, incluidas las órdenes del bloqueo grupal y los técnicos que bloquearon puntos.
+
+### Pruebas
+- 99 pruebas de API (bloqueo grupal nuevo; candado del supervisor y especialidad por energía en las existentes). Recorridos `recorrido-etapa4.mjs` y `recorrido-loto-candados.mjs` actualizados (técnica de turno bloquea, supervisor primero en poner y último en sacar, bloqueo grupal); todos pasan sin errores de consola. Migración 011 probada sobre una base 0.5.1.
+
 ## [0.5.1] Etapa 5 parte 2: LOTO por punto, candado personal y retiro excepcional · 2026-12-11
 
 Implementa las decisiones 1 a 3 aprobadas por Luis Sibada para la etapa 5.

@@ -34,8 +34,22 @@ Pruebas: `apps/api/test/prevencion.test.ts` (4), `supervision.test.ts` (indicado
 
 Pruebas: `apps/api/test/loto-candados.test.ts`, recorrido `e2e/recorrido-loto-candados.mjs`.
 
-## Parte 3 (siguiente)
-- Bloqueo grupal de la carta Gantt: un bloqueo del eléctrico de turno que cubre varios trabajos, con el candado personal de cada ejecutor (decisión 1).
+## Parte 3 (versión 0.5.2, 2026-12-11): entregada
+
+| Requisito | Estado | Dónde |
+|---|---|---|
+| Bloqueos los hacen el eléctrico y el mecánico de turno según la energía de cada punto | Hecho | `/api/loto/:id/puntos`; trigger `loto_punto_bloqueo_especialidad`; `sigi_especialidad_energia` |
+| Ejecutores de día piden el bloqueo y ponen su candado personal | Hecho | Orden → "Pedir bloqueo LOTO a técnicos de turno" |
+| Candado del supervisor: primero en poner, último en sacar | Hecho | `/api/loto/:id/candado-supervisor`; triggers `sigi_loto_reglas_candados`, `sigi_loto_candado_inmutable` |
+| Candado del supervisor obligatorio solo en preventivos; opcional en fallas | Hecho (decisión de Luis "Solo en preventivos") | `permiso_loto.exige_supervisor` + `solicitud_id IS NULL` |
+| Bloqueo grupal de la carta Gantt (decisión 1) | Hecho | Programa → "Bloqueo grupal LOTO"; `/api/programas/:id/bloqueos`; `permiso_loto_orden` |
+| Cierre del permiso al salir el último candado | Hecho | `cerrarPermisoSiCorresponde` |
+
+Caja departamental (según el documento de prevención de riesgos que indicó Luis): dentro, solo las llaves de los bloqueos de los técnicos de turno; en las argollas, el candado personal de cada persona que trabaja y el candado del supervisor eléctrico o mecánico.
+
+Pruebas: `apps/api/test/loto-candados.test.ts` (3 pruebas), `mantenimiento.test.ts`, `supervision.test.ts`; recorridos `e2e/recorrido-etapa4.mjs` y `e2e/recorrido-loto-candados.mjs`.
+
+## Parte 4 (siguiente)
 - Permisos de trabajo por tipo configurable, aprobados solo por prevención; cada tipo indica si exige LOTO (decisión 4).
 
 Restricciones que se mantienen: SIGI no escribe en PLC; un LOTO nunca queda bloqueado por marcar una casilla; ningún candado personal se retira automáticamente; ninguna autorización de bypass se concede automáticamente.

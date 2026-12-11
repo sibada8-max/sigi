@@ -59,6 +59,18 @@ async function conLoto(x: Awaited<ReturnType<typeof escenario>>, id: string) {
   expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
 }
 
+const permisoDe = async (id: string) => (await app.db.selectFrom('permiso_loto').select('id').where('solicitud_id', '=', id).orderBy('iniciado_en', 'desc').executeTakeFirstOrThrow()).id;
+/** El supervisor pone su candado en las argollas de la caja departamental (primero en poner). */
+async function supervisorPone(x: Awaited<ReturnType<typeof escenario>>, id: string) {
+  expect((await x.sup.c.post(`/api/loto/${await permisoDe(id)}/candado-supervisor`, { candado: 'SUP-1' })).statusCode).toBe(201);
+}
+/** El supervisor retira su candado al final (último en sacar): cierra el permiso. */
+async function supervisorRetira(x: Awaited<ReturnType<typeof escenario>>, id: string) {
+  const r = await x.sup.c.post(`/api/loto/${await permisoDe(id)}/candados/retirar`, { credencial: cred, confirma_retiro: true });
+  expect(r.statusCode).toBe(200);
+  return r.json();
+}
+
 const finalizar = (c: Cliente, id: string, extra: Record<string, unknown> = {}) => c.post(`/api/solicitudes/${id}/finalizar`, {
   credencial: cred, diagnostico: 'Contactor quemado', causa: 'Desgaste', trabajo_realizado: 'Reemplazo de contactor', estado_final: 'REPARADA', ...extra });
 
@@ -132,6 +144,10 @@ describe('Intervención del técnico (6.3 a 6.5) y puesta en marcha', () => {
     await conLoto(x, id);
     await sql`SELECT pg_sleep(0.2)`.execute(app.db);
     const rep = (await admin.post('/api/admin/repuestos', { codigo: `CT-${n}`, nombre: 'Contactor 25A', unidad: 'unidad' })).json();
+    // En fallas el candado del supervisor no se exige (decisión de Luis Sibada), pero si lo pone rige "último en sacar".
+    await supervisorPone(x, id);
+    const antes = await x.sup.c.post(`/api/loto/${await permisoDe(id)}/candados/retirar`, { credencial: cred, confirma_retiro: true });
+    expect(antes.json().error.codigo).toBe('SUPERVISOR_ULTIMO');
     const fin = await finalizar(x.tec.c, id, { repuestos: [{ repuesto_id: rep.id, cantidad: 1 }, { descripcion: 'Terminales', cantidad: 4, unidad: 'unidad' }], retiro_candados: true });
     expect(fin.statusCode).toBe(200);
     expect((await estado(id)).estado).toBe('REPARACION_TERMINADA');
@@ -140,6 +156,10 @@ describe('Intervención del técnico (6.3 a 6.5) y puesta en marcha', () => {
       .innerJoin('solicitud_mantenimiento as s', 's.falla_id', 'f.id').where('s.id', '=', id).executeTakeFirstOrThrow()).fin;
     expect(await det()).toBeNull();
     expect((await x.op.c.post(`/api/solicitudes/${id}/puesta-en-marcha`, {})).json().error.codigo).toBe('ESTADO');
+    // Sin el retiro del candado del supervisor la máquina no se entrega.
+    expect(fin.json().advertencia).toMatch(/supervisor/);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/entregar`, { credencial: cred })).json().error.codigo).toBe('CANDADOS_EN_CAJA');
+    expect((await supervisorRetira(x, id)).permiso_cerrado).toBe(true);
     expect((await x.tec.c.post(`/api/solicitudes/${id}/entregar`, { credencial: cred })).statusCode).toBe(200);
     const pm = await x.op.c.post(`/api/solicitudes/${id}/puesta-en-marcha`, { observaciones: 'Produciendo normal' });
     expect(pm.statusCode).toBe(200);
@@ -234,6 +254,8 @@ describe('Permiso LOTO por trabajo (flujo definido por el cliente)', () => {
     expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/rechazar`, { motivo: 'Falta candado en válvula neumática' })).statusCode).toBe(200);
     expect((await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, firma)).json().error.codigo).toBe('BLOQUEOS_EN_CURSO');
     await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-12, C-13, C-14', candado_personal: 'CP-C-12, C-13, C-14', llaves_en_caja: true });
+    // Quien no es supervisor no pone el candado de supervisor (en fallas no se exige para la firma).
+    expect((await x.tec2.c.post(`/api/loto/${await permisoDe(id)}/candado-supervisor`, { candado: 'X' })).statusCode).toBe(403);
     const ok = await x.prev.c.post(`/api/solicitudes/${id}/loto/firmar`, firma);
     expect(ok.statusCode).toBe(200);
     expect((await estado(id)).estado).toBe('TRABAJO_EN_EJECUCION');
@@ -244,7 +266,8 @@ describe('Permiso LOTO por trabajo (flujo definido por el cliente)', () => {
     // Al finalizar, el técnico declara el retiro de sus candados (el software no los retira).
     expect((await finalizar(x.tec.c, id)).json().error.codigo).toBe('VALIDACION');
     expect((await finalizar(x.tec.c, id, { retiro_candados: true })).statusCode).toBe(200);
-    const p = await app.db.selectFrom('permiso_loto').select(['retiro_declarado_en', 'firmado_por']).where('solicitud_id', '=', id).executeTakeFirstOrThrow();
+    const lp = () => app.db.selectFrom('permiso_loto').select(['retiro_declarado_en', 'firmado_por']).where('solicitud_id', '=', id).executeTakeFirstOrThrow();
+    const p = await lp();
     expect(p.retiro_declarado_en).not.toBeNull();
     expect(p.firmado_por).toBe(x.prev.id);
     const ev = (await app.db.selectFrom('evento').select('tipo').where('solicitud_id', '=', id).execute()).map((e) => e.tipo);

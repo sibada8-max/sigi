@@ -35,7 +35,7 @@ export function TablaPeligros({ peligros }: { peligros: PeligroMatriz[] }) {
 }
 interface DetalleOrden extends Omit<FilaOrden, 'loto'> {
   trabajo_realizado: string | null; observaciones: string | null; contador_valor: string | null; iniciada_por: string | null; ejecutada_por: string | null;
-  creada_en: string; loto: PermisoOrden[]; soy_responsable: boolean; soy_ejecutor: boolean; inicio_loto_mio: boolean;
+  creada_en: string; loto: PermisoOrden[]; soy_responsable: boolean; soy_ejecutor: boolean; inicio_loto_mio: boolean; soy_tecnico_turno: boolean; mi_candado_activo: boolean;
   ejecutores_lista: { id: string; nombre: string }[];
   matriz: { id: string; codigo: string; version: number; titulo: string; actividad: string | null; estado: string; peligros: PeligroMatriz[] } | null;
   procedimiento: { id: string; codigo: string; version: number; nombre_actividad: string; estado: string; epp: string | null; secuencia: string[];
@@ -112,13 +112,14 @@ export function DetalleOrden() {
   const botones: ReactNode[] = [];
   const b = (k: string, t: string, f: () => void, c = 'btn') => botones.push(<button key={k} className={c} disabled={simple.isPending} onClick={() => { setAviso(null); f(); }}>{t}</button>);
   if (ejecutor && o.estado === 'PROGRAMADA' && !loto) {
-    if (o.requiere_loto) b('lini', 'Comenzar bloqueos LOTO', () => setDialogo('loto-iniciar'), 'btn peligro grande');
+    if (o.requiere_loto) b('lini', o.soy_tecnico_turno ? 'Comenzar bloqueos LOTO' : 'Pedir bloqueo LOTO a técnicos de turno', () => setDialogo('loto-iniciar'), 'btn peligro grande');
     else {
       b('ini', 'Iniciar trabajo', () => simple.mutate({ ruta: 'iniciar', ok: 'Trabajo iniciado.' }), 'btn exito grande');
-      if (puede('loto.ejecutar')) b('lini', 'Comenzar bloqueos LOTO (intervendré el equipo)', () => setDialogo('loto-iniciar'), 'btn peligro');
+      if (puede('loto.ejecutar')) b('lini', o.soy_tecnico_turno ? 'Comenzar bloqueos LOTO (intervendré el equipo)' : 'Pedir bloqueo LOTO (intervendré el equipo)', () => setDialogo('loto-iniciar'), 'btn peligro');
     }
   }
-  if (ejecutor && loto && !loto.firmado_en && !loto.terminado_en && (loto.iniciado_por === yo?.id || o.soy_responsable)) b('lter', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
+  // Los bloqueos los hace y declara el técnico eléctrico o mecánico de turno (decisión de planta).
+  if (o.soy_tecnico_turno && loto && !loto.firmado_en && !loto.terminado_en) b('lter', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
   if (ejecutor && o.estado === 'EN_EJECUCION') b('fin', 'Trabajo finalizado', () => setDialogo('terminar'), 'btn exito grande');
   if (puede('loto.autorizar') && loto && !loto.firmado_en) {
     if (!loto.en_camino_en) b('pcam', 'Voy en camino (prevención)', () => simple.mutate({ ruta: 'loto/en-camino', ok: 'Registrado: prevención en camino.' }));
@@ -136,7 +137,9 @@ export function DetalleOrden() {
     b('anu', 'Anular', () => setDialogo('anular'), 'btn secundario');
   }
   const paso = o.estado === 'PROGRAMADA' ? (o.requiere_loto ? 'esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe revisar y firmar antes de iniciar.' : 'cuando comience, presione "Iniciar trabajo".')
-    : o.estado === 'ESPERA_BLOQUEO' ? (!loto?.terminado_en ? 'termine de colocar los candados y declare los bloqueos.' : 'espere la revisión y firma de prevención.')
+    : o.estado === 'ESPERA_BLOQUEO' ? (!loto?.terminado_en
+      ? (o.soy_tecnico_turno ? 'bloquee los puntos de su especialidad (eléctrico o mecánico de turno), deje las llaves en la caja y declare los bloqueos.' : 'los técnicos de turno están bloqueando la máquina. Cuando terminen, ponga su candado personal en la caja.')
+      : 'cada ejecutor pone su candado personal en la caja y el supervisor el suyo; luego prevención revisa y firma.')
     : o.estado === 'EN_EJECUCION' ? 'al terminar, presione "Trabajo finalizado" y confirme con su clave.' : null;
   return (
     <div>
@@ -185,11 +188,11 @@ export function DetalleOrden() {
         <tbody>{o.eventos.map((e) => <tr key={e.id}><td>{fechaHora(e.ocurrido_en)}</td><td className="mono">{e.tipo}</td><td>{e.usuario ?? 'SIGI'}</td><td>{e.observaciones ?? '—'}</td></tr>)}</tbody>
       </table></div>
 
-      {dialogo === 'terminar' && <DialogoTerminar o={o} lotoFirmado={!!loto?.firmado_en} alListo={(sig) => hecho(`Orden ejecutada.${sig ? ' Se generó la siguiente orden del plan.' : ''}`)} alCerrar={() => setDialogo(null)} />}
-      {dialogo === 'loto-iniciar' && <DialogoSimple titulo="Comenzar bloqueos LOTO" ruta={`/ordenes/${id}/loto/iniciar`} campo={{ id: 'lobs', etiqueta: 'Equipos a bloquear (opcional)', clave: 'observaciones' }}
-        ayuda="Prevención recibe la alerta de inmediato para ir a revisar. El trabajo no puede iniciar hasta que el prevencionista firme."
-        alListo={() => hecho('Bloqueos LOTO iniciados: se avisó a prevención.')} alCerrar={() => setDialogo(null)} />}
-      {dialogo === 'loto-terminar' && <DialogoBloqueos ruta={`/ordenes/${id}/loto/terminar`} alListo={() => hecho('Bloqueos terminados: prevención fue notificada para revisar y firmar.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'terminar' && <DialogoTerminar o={o} lotoFirmado={!!loto?.firmado_en && o.mi_candado_activo} alListo={(sig, adv) => hecho(`Orden ejecutada.${sig ? ' Se generó la siguiente orden del plan.' : ''}${adv ? ` ${adv}` : ''}`)} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-iniciar' && <DialogoSimple titulo={o.soy_tecnico_turno ? 'Comenzar bloqueos LOTO' : 'Pedir bloqueo LOTO'} ruta={`/ordenes/${id}/loto/iniciar`} campo={{ id: 'lobs', etiqueta: 'Equipos a bloquear (opcional)', clave: 'observaciones' }}
+        ayuda="Se avisa al técnico eléctrico y al mecánico de turno (bloquean según la energía de cada punto) y a prevención para que vaya a revisar. El trabajo no puede iniciar hasta que el prevencionista firme."
+        alListo={() => hecho('Bloqueo LOTO pedido: se avisó a los técnicos de turno y a prevención.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-terminar' && <DialogoBloqueos ruta={`/ordenes/${id}/loto/terminar`} alListo={() => hecho('Bloqueos terminados: se avisó a prevención y a los ejecutores para que pongan su candado personal.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-firmar' && <DialogoFirma ruta={`/ordenes/${id}/loto/firmar`} alListo={() => hecho('Permiso LOTO firmado: la orden quedó en ejecución.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta={`/ordenes/${id}/loto/rechazar`} alListo={() => hecho('Corrección solicitada.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'incumplir' && <DialogoMotivo titulo="Registrar incumplimiento" ayuda="La orden queda incumplida y el plan continúa con el periodo siguiente." ruta={`/ordenes/${id}/incumplir`} alListo={() => hecho('Incumplimiento registrado.')} alCerrar={() => setDialogo(null)} />}
@@ -218,16 +221,16 @@ function DialogoSimple({ titulo, ruta, ayuda, campo, alListo, alCerrar }: { titu
 
 function DialogoBloqueos({ ruta, alListo, alCerrar }: { ruta: string; alListo: () => void; alCerrar: () => void }) {
   const [candados, setCandados] = useState(''); const [llaves, setLlaves] = useState(false); const [personal, setPersonal] = useState('');
-  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, candado_personal: personal, llaves_en_caja: llaves }), onSuccess: alListo });
+  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, candado_personal: personal || undefined, llaves_en_caja: llaves }), onSuccess: alListo });
   const e = erroresDeCampo(m.error);
   return (
     <Modal titulo="Bloqueos terminados" alCerrar={alCerrar}>
       <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
         <MensajeError error={m.error} />
         <div className="campo"><label htmlFor="cand">Candados colocados *</label><input id="cand" required value={candados} onChange={(x) => setCandados(x.target.value)} />{e.candados && <span className="error">{e.candados}</span>}</div>
-        <div className="campo"><label htmlFor="cand-personal">Su candado personal *</label><input id="cand-personal" required value={personal} onChange={(x) => setPersonal(x.target.value)} />
+        <div className="campo"><label htmlFor="cand-personal">Su candado personal (solo si usted también trabaja en la orden)</label><input id="cand-personal" value={personal} onChange={(x) => setPersonal(x.target.value)} />
           {e.candado_personal && <span className="error">{e.candado_personal}</span>}
-          <small style={{ color: 'var(--gris-3)' }}>Los ejecutores registran su propio candado en el permiso.</small></div>
+          <small style={{ color: 'var(--gris-3)' }}>Las llaves de sus bloqueos quedan dentro de la caja. Los ejecutores ponen su candado personal en las argollas.</small></div>
         <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required /> Dejé las llaves en la caja de bloqueo departamental</label>
         <button className="btn peligro" type="submit" disabled={m.isPending}>Declarar bloqueos terminados</button>
       </form>
@@ -284,18 +287,18 @@ function DialogoAsignar({ o, alListo, alCerrar }: { o: Pick<FilaOrden, 'id' | 'm
 }
 
 interface RepuestoCat { id: string; codigo: string; nombre: string; unidad: string }
-function DialogoTerminar({ o, lotoFirmado, alListo, alCerrar }: { o: DetalleOrden; lotoFirmado: boolean; alListo: (siguiente: boolean) => void; alCerrar: () => void }) {
+function DialogoTerminar({ o, lotoFirmado, alListo, alCerrar }: { o: DetalleOrden; lotoFirmado: boolean; alListo: (siguiente: boolean, advertencia: string | null) => void; alCerrar: () => void }) {
   const cat = useQuery({ queryKey: ['repuestos'], queryFn: () => api.get<RepuestoCat[]>('/repuestos') });
   const [trabajo, setTrabajo] = useState(''); const [obs, setObs] = useState(''); const [contador, setContador] = useState('');
   const [reps, setReps] = useState<{ repuesto_id: string; descripcion: string; cantidad: string }[]>([]);
   const [retiro, setRetiro] = useState(false); const [cred, setCred] = useState<Credencial>({});
   const porContador = o.plan?.frecuencia === 'HORAS' || o.plan?.frecuencia === 'CICLOS';
   const m = useMutation({
-    mutationFn: () => api.post<{ siguiente: string | null }>(`/ordenes/${o.id}/terminar`, {
+    mutationFn: () => api.post<{ siguiente: string | null; advertencia: string | null }>(`/ordenes/${o.id}/terminar`, {
       credencial: cred, trabajo_realizado: trabajo, observaciones: obs || null, contador_valor: contador === '' ? null : Number(contador),
       repuestos: reps.map((r) => ({ repuesto_id: r.repuesto_id || null, descripcion: r.descripcion || undefined, cantidad: r.cantidad })), retiro_candados: lotoFirmado ? retiro : undefined,
     }),
-    onSuccess: (r) => alListo(!!r.siguiente),
+    onSuccess: (r) => alListo(!!r.siguiente, r.advertencia),
   });
   const e = erroresDeCampo(m.error);
   const enviar = (ev: FormEvent) => { ev.preventDefault(); m.mutate(); };
@@ -320,7 +323,7 @@ function DialogoTerminar({ o, lotoFirmado, alListo, alCerrar }: { o: DetalleOrde
           <button type="button" className="btn secundario chico" onClick={() => setReps([...reps, { repuesto_id: '', descripcion: '', cantidad: '1' }])}>Agregar repuesto</button>
         </div>
         <div className="campo"><label htmlFor="ot-obs">Observaciones</label><textarea id="ot-obs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
-        {lotoFirmado && <label className="casilla"><input type="checkbox" checked={retiro} onChange={(x) => setRetiro(x.target.checked)} required /> Retiré mis candados según el procedimiento LOTO (cada persona retira solo su propio candado)</label>}
+        {lotoFirmado && <label className="casilla"><input type="checkbox" checked={retiro} onChange={(x) => setRetiro(x.target.checked)} required /> Retiré mi candado personal de la caja según el procedimiento LOTO (cada persona retira solo el suyo)</label>}
         <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
         <button className="btn exito" type="submit" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Confirmar trabajo finalizado'}</button>
       </form>

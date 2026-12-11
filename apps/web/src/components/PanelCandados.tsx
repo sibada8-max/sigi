@@ -6,18 +6,22 @@ import { CampoCredencial, type Credencial } from './Credencial';
 import { MensajeError, Modal, erroresDeCampo } from './ui';
 import { subirDocumento } from '../pages/Preventivo';
 
-interface Punto { id: string; codigo: string; descripcion: string; ubicacion: string; tipo_energia: keyof typeof NOMBRES_ENERGIA; dispositivo: string; instrucciones: string;
+interface Punto { id: string; codigo: string; especialidad_requerida: 'ELEC' | 'MEC'; descripcion: string; ubicacion: string; tipo_energia: keyof typeof NOMBRES_ENERGIA; dispositivo: string; instrucciones: string;
   metodo_verificacion: string; candado: string | null; verificacion: string | null; bloqueo_foto_id: string | null; registrado_en: string | null; registrado_por: string | null }
-interface Candado { id: string; usuario_id: string; trabajador: string; especialidad: string | null; candado: string; colocado_en: string; retirado_en: string | null; retiro_modo: 'PROPIO' | 'EXCEPCIONAL' | null }
+interface Candado { id: string; usuario_id: string; trabajador: string; especialidad: string | null; candado: string; tipo: 'PERSONAL' | 'SUPERVISOR'; colocado_en: string; retirado_en: string | null; retiro_modo: 'PROPIO' | 'EXCEPCIONAL' | null }
 interface Retiro { id: string; codigo: string; candado_id: string; estado: 'SOLICITADO' | 'APROBADO' | 'RECHAZADO' | 'EJECUTADO'; motivo: string; intento_ubicacion: string;
   solicitado_por: string; solicitado_en: string; prevencion: string | null; aprobado_prevencion_en: string | null; supervision: string | null; aprobado_supervision_en: string | null;
   rechazado_por: string | null; motivo_rechazo: string | null; ejecutado_por: string | null; ejecutado_en: string | null; observaciones_ejecucion: string | null; aprobe: boolean }
 interface Detalle {
-  permiso: { id: string; terminado_en: string | null; firmado_en: string | null; retiro_declarado_en: string | null };
+  permiso: { id: string; terminado_en: string | null; firmado_en: string | null; retiro_declarado_en: string | null; grupal: boolean; solicitud_id: string | null };
+  ordenes: { id: string; codigo: string; titulo: string; estado: string }[];
   ficha: { obligatoria: boolean } | null; puntos: Punto[]; candados: Candado[]; retiros: Retiro[];
-  yo: { trabajador: boolean; candado_activo: string | null; puede_bloquear_puntos: boolean; puede_poner_candado: boolean; aprueba_prevencion: boolean; aprueba_supervision: boolean };
+  yo: { trabajador: boolean; candado_activo: string | null; puede_bloquear_puntos: boolean; puede_poner_candado: boolean; puede_poner_supervisor: boolean;
+    aprueba_prevencion: boolean; aprueba_supervision: boolean; especialidad: string | null; exige_supervisor: boolean };
 }
-type Dialogo = { t: 'punto'; p: Punto } | { t: 'poner' } | { t: 'retirar' } | { t: 'solicitar'; c: Candado } | { t: 'aprobar' | 'ejecutar' | 'rechazar'; r: Retiro } | null;
+type Dialogo = { t: 'punto'; p: Punto } | { t: 'poner' } | { t: 'supervisor' } | { t: 'retirar' } | { t: 'solicitar'; c: Candado } | { t: 'aprobar' | 'ejecutar' | 'rechazar'; r: Retiro } | null;
+
+const ESPECIALIDAD_PUNTO = { ELEC: 'eléctrico de turno', MEC: 'mecánico de turno' };
 
 const NOMBRE_ESTADO_RETIRO = { SOLICITADO: 'Esperando aprobaciones', APROBADO: 'Aprobado: falta registrar el retiro', RECHAZADO: 'Rechazado', EJECUTADO: 'Candado retirado' };
 
@@ -35,8 +39,20 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
   const gestionaRetiro = yo.aprueba_prevencion || yo.aprueba_supervision;
   const abierto = (c: Candado) => retiros.find((r) => r.candado_id === c.id && (r.estado === 'SOLICITADO' || r.estado === 'APROBADO'));
   const faltan = puntos.filter((x) => !x.candado).length;
+  const activos = candados.filter((c) => !c.retirado_en);
+  const supervisorPuesto = activos.some((c) => c.tipo === 'SUPERVISOR');
+  const personales = activos.filter((c) => c.tipo === 'PERSONAL').length;
   return (
     <div className="panel-candados">
+      {q.data.ordenes.length > 1 && (
+        <div className="alerta info">Bloqueo grupal: cubre {q.data.ordenes.length} trabajos ({q.data.ordenes.map((o) => `${o.codigo} ${o.titulo}`).join(' · ')}). Prevención firma una vez y el permiso se cierra cuando todos terminan y no queda candado en la caja.</div>
+      )}
+      {!p.firmado_en && yo.exige_supervisor && !supervisorPuesto && (
+        <div className="alerta aviso">Falta el candado del supervisor eléctrico o mecánico en las argollas de la caja departamental: sin él prevención no puede firmar.</div>
+      )}
+      {p.firmado_en && !p.retiro_declarado_en && supervisorPuesto && personales === 0 && (
+        <div className="alerta aviso">Ya no quedan candados personales: el supervisor retira su candado (último en sacar) y se cierra el permiso.</div>
+      )}
       <h4>Puntos de aislamiento</h4>
       {puntos.length === 0
         ? <div className="alerta aviso">La máquina no tiene ficha de puntos de aislamiento: el bloqueo se registra sin puntos. Prevención puede crear la ficha en la pantalla de la máquina.</div>
@@ -44,39 +60,46 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
           <>
             {!p.terminado_en && faltan > 0 && <div className={`alerta ${ficha?.obligatoria ? "error" : "aviso"}`}>{ficha?.obligatoria ? 'Ficha obligatoria: ' : ''}faltan {faltan} de {puntos.length} puntos por registrar.</div>}
             <div className="tabla-caja"><table>
-              <thead><tr><th>Punto</th><th>Energía</th><th>Cómo aislar y verificar</th><th>Bloqueo</th>{yo.puede_bloquear_puntos && <th />}</tr></thead>
+              <thead><tr><th>Punto</th><th>Energía (bloquea)</th><th>Cómo aislar y verificar</th><th>Bloqueo</th>{yo.puede_bloquear_puntos && <th />}</tr></thead>
               <tbody>{puntos.map((x) => (
                 <tr key={x.id}>
                   <td><span className="mono">{x.codigo}</span><div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{x.descripcion} · {x.ubicacion}</div></td>
-                  <td>{NOMBRES_ENERGIA[x.tipo_energia]}</td>
+                  <td>{NOMBRES_ENERGIA[x.tipo_energia]}<div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{ESPECIALIDAD_PUNTO[x.especialidad_requerida]}</div></td>
                   <td style={{ fontSize: '0.85rem' }}>{x.instrucciones}<div style={{ color: 'var(--gris-3)' }}>Verificar: {x.metodo_verificacion}</div></td>
                   <td>{x.candado
                     ? <><span className="estado verde">Bloqueado · energía cero</span><div style={{ fontSize: '0.8rem' }}>{x.candado} · {x.registrado_por} · {fechaHora(x.registrado_en)}{x.verificacion ? ` · ${x.verificacion}` : ''}</div>
                         {x.bloqueo_foto_id && <a href={`/api/archivos/${x.bloqueo_foto_id}`} target="_blank" rel="noreferrer">Ver foto</a>}</>
                     : <span className="estado amarillo">Sin registrar</span>}</td>
-                  {yo.puede_bloquear_puntos && <td><button className="btn secundario chico" onClick={() => setDialogo({ t: 'punto', p: x })}>{x.candado ? 'Corregir' : 'Registrar bloqueo'}</button></td>}
+                  {yo.puede_bloquear_puntos && <td>{yo.especialidad === x.especialidad_requerida
+                    ? <button className="btn secundario chico" onClick={() => setDialogo({ t: 'punto', p: x })}>{x.candado ? 'Corregir' : 'Registrar bloqueo'}</button>
+                    : <span style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>Lo bloquea el {ESPECIALIDAD_PUNTO[x.especialidad_requerida]}</span>}</td>}
                 </tr>
               ))}</tbody>
             </table></div>
           </>
         )}
-      <h4>Candados personales</h4>
-      {candados.length === 0 ? <p className="vacio">Aún no hay candados personales. Quien declara los bloqueos registra el suyo; cada ejecutor pone el propio.</p> : (
+      <h4>Candados en la caja departamental</h4>
+      <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Dentro de la caja: las llaves de los bloqueos de los técnicos de turno. En las argollas: el candado personal de cada persona que trabaja y el del supervisor (primero en poner, último en sacar{yo.exige_supervisor ? '' : '; en fallas es opcional'}).</p>
+      {candados.length === 0 ? <p className="vacio">Aún no hay candados en la caja. Cada persona que trabaja pone el suyo.</p> : (
         <ul className="lista-limpia">{candados.map((c) => {
           const r = abierto(c);
           return (
             <li key={c.id}>
-              <b>{c.trabajador}</b>{c.especialidad ? ` (${c.especialidad})` : ''} · candado <span className="mono">{c.candado}</span> · puesto {fechaHora(c.colocado_en)}{' '}
+              {c.tipo === 'SUPERVISOR' && <span className="estado azul">Supervisor</span>} <b>{c.trabajador}</b>{c.especialidad ? ` (${c.especialidad})` : ''} · candado <span className="mono">{c.candado}</span> · puesto {fechaHora(c.colocado_en)}{' '}
               {c.retirado_en
                 ? <span className={`estado ${c.retiro_modo === 'EXCEPCIONAL' ? 'rojo' : 'gris'}`}>{c.retiro_modo === 'EXCEPCIONAL' ? 'Retiro excepcional' : 'Retirado por su dueño'} · {fechaHora(c.retirado_en)}</span>
                 : <span className="estado amarillo">Puesto</span>}
-              {!c.retirado_en && c.id === yo.candado_activo && p.firmado_en && <> <button className="btn secundario chico" onClick={() => setDialogo({ t: 'retirar' })}>Retiré mi candado</button></>}
-              {!c.retirado_en && c.id !== yo.candado_activo && gestionaRetiro && !r && <> <button className="btn peligro chico" onClick={() => setDialogo({ t: 'solicitar', c })}>Solicitar retiro excepcional</button></>}
+              {!c.retirado_en && c.id === yo.candado_activo && (p.firmado_en || c.tipo === 'SUPERVISOR') && (c.tipo === 'PERSONAL' || personales === 0) && <> <button className="btn secundario chico" onClick={() => setDialogo({ t: 'retirar' })}>Retiré mi candado</button></>}
+              {!c.retirado_en && c.id === yo.candado_activo && c.tipo === 'SUPERVISOR' && personales > 0 && <span style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}> · se retira al final, cuando no quede ningún candado personal</span>}
+              {!c.retirado_en && c.tipo === 'PERSONAL' && c.id !== yo.candado_activo && gestionaRetiro && !r && <> <button className="btn peligro chico" onClick={() => setDialogo({ t: 'solicitar', c })}>Solicitar retiro excepcional</button></>}
             </li>
           );
         })}</ul>
       )}
-      {yo.puede_poner_candado && <button className="btn secundario chico" onClick={() => setDialogo({ t: 'poner' })}>Poner mi candado personal</button>}
+      <div className="acciones">
+        {yo.puede_poner_candado && <button className="btn secundario chico" onClick={() => setDialogo({ t: 'poner' })}>Poner mi candado personal</button>}
+        {yo.puede_poner_supervisor && <button className="btn secundario chico" onClick={() => setDialogo({ t: 'supervisor' })}>Poner candado de supervisor{yo.exige_supervisor ? '' : ' (opcional)'}</button>}
+      </div>
       {retiros.length > 0 && (
         <>
           <h4>Retiros excepcionales</h4>
@@ -109,6 +132,14 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
         <Formulario titulo="Poner mi candado personal" ruta={`/loto/${permisoId}/candados`} alListo={listo} alCerrar={() => setDialogo(null)} boton="Registrar mi candado"
           texto="Coloque su candado personal en la caja de bloqueo departamental. Solo usted puede declarar su retiro."
           campos={(v, s) => <div className="campo"><label htmlFor="cp-cand">Identificación de su candado *</label><input id="cp-cand" required value={v.candado ?? ''} onChange={(x) => s({ ...v, candado: x.target.value })} /></div>}
+          cuerpo={(v) => ({ candado: v.candado })} />
+      )}
+      {dialogo?.t === 'supervisor' && (
+        <Formulario titulo="Candado de supervisor" ruta={`/loto/${permisoId}/candado-supervisor`} alListo={listo} alCerrar={() => setDialogo(null)} boton="Registrar candado de supervisor"
+          texto={yo.exige_supervisor
+            ? 'Coloque su candado en las argollas de la caja departamental. Es el primero en ponerse (sin él prevención no firma) y el último en sacarse.'
+            : 'En fallas es opcional: regístrelo si está presente y lo colocó en las argollas de la caja. Desde ahora será el último en sacarse y la máquina no se entrega hasta que lo retire.'}
+          campos={(v, s) => <div className="campo"><label htmlFor="cs-cand">Identificación de su candado *</label><input id="cs-cand" required value={v.candado ?? ''} onChange={(x) => s({ ...v, candado: x.target.value })} /></div>}
           cuerpo={(v) => ({ candado: v.candado })} />
       )}
       {dialogo?.t === 'retirar' && (

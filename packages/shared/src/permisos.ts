@@ -63,6 +63,7 @@ export const PERMISOS = [
   { codigo: 'loto.autorizar', modulo: 'LOTO', descripcion: 'Autorizar bloqueos y su retiro', etapa: 5 },
   { codigo: 'loto.retiro.aprobar_prevencion', modulo: 'LOTO', descripcion: 'Aprobar, como prevención, el retiro excepcional de un candado personal', etapa: 5 },
   { codigo: 'loto.retiro.aprobar_supervision', modulo: 'LOTO', descripcion: 'Aprobar, como supervisor de especialidad, el retiro excepcional de un candado personal', etapa: 5 },
+  { codigo: 'loto.candado_supervisor', modulo: 'LOTO', descripcion: 'Poner el candado de supervisor en la caja de bloqueo departamental', etapa: 5 },
   { codigo: 'loto.ver', modulo: 'LOTO', descripcion: 'Consultar los bloqueos LOTO activos (solo lectura)', etapa: 4 },
 
   // Contratistas (etapa 6)
@@ -77,7 +78,7 @@ export const CODIGOS_PERMISO: readonly CodigoPermiso[] = PERMISOS.map((p) => p.c
  * Permisos de seguridad: nunca se asignan por defecto al administrador (separación de funciones).
  * El administrador puede asignar a OTRAS personas perfiles que los contengan, nunca a sí mismo.
  */
-export const PERMISOS_SEGURIDAD: readonly CodigoPermiso[] = ['permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar', 'loto.retiro.aprobar_prevencion', 'loto.retiro.aprobar_supervision'];
+export const PERMISOS_SEGURIDAD: readonly CodigoPermiso[] = ['permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar', 'loto.retiro.aprobar_prevencion', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor'];
 const SEGURIDAD = PERMISOS_SEGURIDAD;
 /**
  * Permisos que el administrador no tiene por separación de funciones pero que puede entregar a OTRAS personas mediante perfiles:
@@ -92,7 +93,7 @@ const SUPERVISOR_TURNO: CodigoPermiso[] = [
 
 const SUPERVISOR_ESPECIALIDAD: CodigoPermiso[] = [
   ...SUPERVISOR_TURNO, 'solicitud.asignar', 'solicitud.atender', 'orden.ejecutar', 'preventivo.gestionar', 'loto.ver',
-  'loto.ejecutar', 'loto.autorizar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision',
+  'loto.ejecutar', 'loto.autorizar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor',
 ];
 
 const TECNICO: CodigoPermiso[] = [

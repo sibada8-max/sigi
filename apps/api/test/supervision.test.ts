@@ -127,6 +127,10 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     const firma = { credencial: cred, bloqueos_revisados: true };
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/firmar`, firma)).statusCode).toBe(403);
     expect((await x.prev.c.get(`/api/ordenes/${o.id}`)).statusCode).toBe(200);
+    const lid = (await x.prev.c.get(`/api/ordenes/${o.id}`)).json().loto[0].id;
+    // Preventivo: el supervisor pone su candado en la caja antes de la firma (primero en poner).
+    expect((await x.prev.c.post(`/api/ordenes/${o.id}/loto/firmar`, firma)).statusCode).toBe(400);
+    expect((await x.sup.c.post(`/api/loto/${lid}/candado-supervisor`, { candado: 'SUP-31' })).statusCode).toBe(201);
     expect((await x.prev.c.post(`/api/ordenes/${o.id}/loto/firmar`, firma)).statusCode).toBe(200);
     const det = (await x.tec.c.get(`/api/ordenes/${o.id}`)).json();
     expect(det.estado).toBe('EN_EJECUCION');
@@ -138,6 +142,7 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     const ok = await x.tec.c.post(`/api/ordenes/${o.id}/terminar`, { ...fin, retiro_candados: true, repuestos: [{ descripcion: 'Grasa EP2', cantidad: 1, unidad: 'kg' }] });
     expect(ok.statusCode).toBe(200);
     expect(ok.json().siguiente).toBeTruthy();
+    expect((await x.sup.c.post(`/api/loto/${lid}/candados/retirar`, { credencial: cred, confirma_retiro: true })).json().permiso_cerrado).toBe(true);
     const sig = await app.db.selectFrom('orden_trabajo').select(['fecha_programada', 'estado']).where('id', '=', ok.json().siguiente).executeTakeFirstOrThrow();
     expect(sig.estado).toBe('PROGRAMADA');
     expect(sig.fecha_programada > f).toBe(true);
@@ -164,13 +169,20 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     const [o] = (await adm.c.get(`/api/ordenes?maquina_id=${x.maquina.id}&mias=true`)).json();
     expect(o.responsable_id).toBe(adm.id);
     expect((await adm.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).statusCode).toBe(201);
-    expect((await adm.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-50', candado_personal: 'CP-C-50', llaves_en_caja: true })).statusCode).toBe(200);
+    // Los bloqueos los hace y declara el técnico de turno; el ejecutor de horario administrativo pone su candado personal.
+    const term = { candados: 'C-50', llaves_en_caja: true };
+    expect((await adm.c.post(`/api/ordenes/${o.id}/loto/terminar`, term)).json().error.codigo).toBe('NO_TURNO');
+    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, term)).statusCode).toBe(200);
+    const lid = (await adm.c.get(`/api/ordenes/${o.id}`)).json().loto[0].id;
+    expect((await adm.c.post(`/api/loto/${lid}/candados`, { candado: 'CP-C-50' })).statusCode).toBe(201);
+    expect((await x.sup.c.post(`/api/loto/${lid}/candado-supervisor`, { candado: 'SUP-50' })).statusCode).toBe(201);
     // Ve los bloqueos activos (solo lectura): no puede firmar ni marcar "en camino".
     expect((await adm.c.get('/api/loto/pendientes')).json().some((p: { orden_id: string }) => p.orden_id === o.id)).toBe(true);
     expect((await adm.c.post(`/api/ordenes/${o.id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(403);
     expect((await x.prev.c.post(`/api/ordenes/${o.id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
     const ok = await adm.c.post(`/api/ordenes/${o.id}/terminar`, { credencial: cred, trabajo_realizado: 'Revisión de tablero completa', retiro_candados: true });
     expect(ok.statusCode).toBe(200);
+    expect((await x.sup.c.post(`/api/loto/${lid}/candados/retirar`, { credencial: cred, confirma_retiro: true })).json().permiso_cerrado).toBe(true);
   });
 
   it('una orden sin LOTO se inicia directo; reprogramar una atrasada deja el incumplimiento registrado', async () => {

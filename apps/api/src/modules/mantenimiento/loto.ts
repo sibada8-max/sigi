@@ -89,6 +89,7 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
       const p = await permisoActivo(trx, id);
       if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos en curso');
       if (p.terminado_en) throw new ErrorSigi(409, 'YA_TERMINADO', 'Los bloqueos ya se declararon terminados');
+      if (!d.candado_personal) throw new ErrorSigi(400, 'VALIDACION', 'Identifique su candado personal', { campos: { candado_personal: 'Identifique su candado personal' } });
       const advertencia = await revisarPuntos(trx, p);
       await ponerCandado(trx, p, u.id, d.candado_personal, req.ip);
       const act = await trx.updateTable('permiso_loto').set({ terminado_en: sql`clock_timestamp()` as never, candados: d.candados, llaves_en_caja: true,

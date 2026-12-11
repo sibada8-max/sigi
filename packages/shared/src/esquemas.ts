@@ -256,8 +256,11 @@ export const esquemaPuestaEnMarcha = z.object({ observaciones: textoOpcional(100
 export const esquemaIniciarBloqueos = z.object({ observaciones: textoOpcional(1000) });
 export const esquemaTerminarBloqueos = z.object({
   candados: z.string().trim().min(1, 'Identifique los candados colocados').max(300),
-  /** Candado personal de quien declara los bloqueos (decisión 1 de la etapa 5). */
-  candado_personal: z.string().trim().min(1, 'Identifique su candado personal').max(100),
+  /**
+   * Candado personal de quien declara los bloqueos (decisión 1 de la etapa 5). Obligatorio en fallas (el técnico de turno trabaja);
+   * en órdenes, el técnico de turno solo bloquea y los ejecutores ponen su candado, así que es opcional.
+   */
+  candado_personal: z.string().trim().max(100).optional().transform((v) => v || undefined),
   llaves_en_caja: z.literal(true, { errorMap: () => ({ message: 'Confirme que dejó las llaves en la caja de bloqueo departamental' }) }),
   observaciones: textoOpcional(1000),
 });
@@ -269,6 +272,12 @@ export const esquemaBloqueoPunto = z.object({
   verificacion: textoOpcional(1000), foto_id: uuidOpcional,
 });
 export const esquemaCandadoPersonal = z.object({ candado: z.string().trim().min(1, 'Identifique su candado personal').max(100) });
+/** Bloqueo grupal de la carta Gantt: un permiso LOTO para varias órdenes de la misma máquina. */
+export const esquemaBloqueoGrupal = z.object({
+  maquina_id: uuid,
+  ordenes_ids: z.array(uuid).min(1, 'Elija las órdenes que cubre el bloqueo').max(50),
+  observaciones: textoOpcional(1000),
+});
 export const esquemaRetiroPropio = z.object({
   credencial: esquemaCredencial,
   confirma_retiro: z.literal(true, { errorMap: () => ({ message: 'Confirme que retiró su candado personal' }) }),

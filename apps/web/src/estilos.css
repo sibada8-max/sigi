@@ -105,6 +105,7 @@ tr.inactivo td { color: var(--gris-3); }
 .estado.amarillo { background: #fff7e0; color: var(--amarillo-texto); }
 .estado.rojo { background: #fdecea; color: var(--rojo); }
 .estado.gris { background: var(--gris-1); color: var(--gris-3); }
+.estado.azul { background: #e8f0fa; color: var(--azul); }
 
 .tarjetas-maquina { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 .maquina { background: var(--blanco); border-radius: var(--radio); box-shadow: var(--sombra); padding: 16px; border-top: 4px solid var(--azul-3);

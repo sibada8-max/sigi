@@ -69,12 +69,17 @@ await tec.click('nav >> text=Mantenimiento (técnico)');
 await tec.locator('a.tarjeta', { hasText: 'Revisión tablero eléctrico' }).click();
 await tec.getByRole('button', { name: 'Comenzar bloqueos LOTO' }).click();
 await tec.fill('#lobs', 'Interruptor general del tablero TG-H1'); await enviar(tec);
-await tec.getByText(/Bloqueos LOTO iniciados/).waitFor();
+await tec.getByText(/Bloqueo LOTO pedido/).waitFor();
 if (await tec.getByRole('button', { name: 'Iniciar trabajo' }).count()) throw new Error('no debe poder iniciar sin firma de prevención');
 await tec.getByRole('button', { name: 'Terminé los bloqueos' }).click();
 await tec.fill('#cand', 'Candado rojo C-07'); await tec.fill('#cand-personal', 'CP-07'); await tec.locator('.modal').getByLabel(/llaves en la caja/).check(); await enviar(tec);
-await tec.getByText(/prevención fue notificada/).waitFor();
-await shot(tec, '64-orden-espera-firma'); paso('el técnico declara los bloqueos; la orden espera la firma de prevención (sin autoverificación)');
+await tec.getByText(/se avisó a prevención y a los ejecutores/).waitFor();
+await shot(tec, '64-orden-espera-firma'); paso('el técnico de turno declara los bloqueos; la orden espera la firma de prevención (sin autoverificación)');
+// Preventivo: el supervisor pone su candado en las argollas de la caja antes de la firma (primero en poner).
+const urlOrden = tec.url();
+await sp.goto(urlOrden); await sp.getByRole('button', { name: 'Poner candado de supervisor' }).click();
+await sp.fill('#cs-cand', 'Candado supervisor S-01'); await enviar(sp); await sp.getByText('Candado supervisor S-01').waitFor();
+paso('el supervisor pone su candado en la caja departamental');
 
 // Prevención firma desde su bandeja.
 const prev = await sesion('prevencion1', 'Prevencion-2027');
@@ -91,10 +96,16 @@ paso('prevención revisa y firma: la orden pasa a ejecución');
 
 // Técnico: trabajo finalizado con PIN; se genera la orden del mes siguiente.
 await tec.reload(); await tec.getByRole('button', { name: 'Trabajo finalizado' }).click();
-await tec.fill('#ot-trab', 'Aislación 500 MΩ; bornes reapretados'); await tec.locator('.modal').getByLabel(/Retiré mis candados/).check();
+await tec.fill('#ot-trab', 'Aislación 500 MΩ; bornes reapretados'); await tec.locator('.modal').getByLabel(/Retiré mi candado personal/).check();
 await tec.fill('#cred', '4815'); await enviar(tec);
 await tec.getByText(/Orden ejecutada. Se generó la siguiente orden del plan/).waitFor();
 await shot(tec, '66-orden-ejecutada'); paso('el técnico finaliza con su PIN y SIGI genera la siguiente orden del plan');
+// Último en sacar: el supervisor retira su candado y el permiso se cierra.
+await sp.goto(urlOrden); await sp.getByRole('button', { name: 'Retiré mi candado' }).click();
+await sp.locator('.modal').getByLabel(/Retiré mi candado personal de la caja/).check(); await sp.fill('#cred', 'Supervisor-2027'); await enviar(sp);
+await sp.locator('.modal').waitFor({ state: 'detached' }); await sp.reload();
+await sp.getByText('LOTO_RETIRO_DECLARADO').waitFor();
+paso('el supervisor retira su candado al final y el permiso queda cerrado');
 await tec.context().close();
 
 // Indicadores.

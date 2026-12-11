@@ -35,43 +35,61 @@ const r = await sp.request.put(`${B}/api/ordenes/${orden.id}/ejecutores`, { data
 if (!r.ok()) throw new Error(`ejecutores: ${await r.text()}`);
 const url = `${B}/app/ordenes/${orden.id}`;
 
-// Marcela comienza los bloqueos; la ficha es obligatoria: registra el punto con energía cero y su candado personal.
+// Marcela (horario administrativo) pide el bloqueo: lo hace la técnica eléctrica de turno (punto eléctrico).
 const ma = await sesion('tecnicoadm1', 'Tecnico-2027');
-await ma.goto(url); await ma.getByRole('button', { name: 'Comenzar bloqueos LOTO' }).click();
+await ma.goto(url); await ma.getByRole('button', { name: 'Pedir bloqueo LOTO a técnicos de turno' }).click();
 await ma.fill('#lobs', 'Detención para cambio de rodamientos'); await enviar(ma);
-await ma.getByText(/Bloqueos LOTO iniciados/).waitFor();
-await ma.getByText('Ficha obligatoria: faltan 1 de 1 puntos por registrar.').waitFor();
-await ma.getByRole('button', { name: 'Terminé los bloqueos' }).click();
-await ma.fill('#cand', 'Pinza PZ-1'); await ma.fill('#cand-personal', 'Candado azul MD-03'); await modal(ma).getByLabel(/llaves en la caja/).check(); await enviar(ma);
-await modal(ma).getByText(/falta registrar el bloqueo de P1/).waitFor();
-await modal(ma).getByRole('button', { name: 'Cerrar' }).click();
-paso('con ficha obligatoria no se declaran terminados los bloqueos sin todos los puntos');
-await ma.getByRole('button', { name: 'Registrar bloqueo' }).click();
-await ma.fill('#pb-cand', 'Pinza PZ-1 en Q1'); await modal(ma).getByLabel(/Verifiqué energía cero/).check(); await ma.fill('#pb-ver', '0 V entre fases con detector');
-await enviar(ma); await ma.getByText('Bloqueado · energía cero').waitFor();
-await ma.getByRole('button', { name: 'Terminé los bloqueos' }).click();
-await ma.fill('#cand', 'Pinza PZ-1'); await ma.fill('#cand-personal', 'Candado azul MD-03'); await modal(ma).getByLabel(/llaves en la caja/).check(); await enviar(ma);
-await ma.getByText(/prevención fue notificada/).waitFor();
-await shot(ma, '90-bloqueo-por-punto-y-candado'); paso('la ejecutora registra el punto con energía cero y su candado personal');
+await ma.getByText(/Bloqueo LOTO pedido/).waitFor();
+if (await ma.getByRole('button', { name: 'Terminé los bloqueos' }).count()) throw new Error('la ejecutora de día no declara los bloqueos');
+if (await ma.getByRole('button', { name: 'Registrar bloqueo' }).count()) throw new Error('la ejecutora de día no bloquea puntos');
+paso('la ejecutora de horario administrativo pide el bloqueo a los técnicos de turno');
 
-// Tomás pone su candado personal.
+const an = await sesion('tecnico1', 'Tecnico-2027');
+await an.goto(url); await an.getByText('Ficha obligatoria: faltan 1 de 1 puntos por registrar.').waitFor();
+await an.getByText('eléctrico de turno').first().waitFor();
+await an.getByRole('button', { name: 'Terminé los bloqueos' }).click();
+await an.fill('#cand', 'Pinza PZ-1'); await modal(an).getByLabel(/llaves en la caja/).check(); await enviar(an);
+await modal(an).getByText(/falta registrar el bloqueo de P1/).waitFor();
+await modal(an).getByRole('button', { name: 'Cerrar' }).click();
+paso('con ficha obligatoria no se declaran terminados los bloqueos sin todos los puntos');
+await an.getByRole('button', { name: 'Registrar bloqueo' }).click();
+await an.fill('#pb-cand', 'Pinza PZ-1 en Q1'); await modal(an).getByLabel(/Verifiqué energía cero/).check(); await an.fill('#pb-ver', '0 V entre fases con detector');
+await enviar(an); await an.getByText('Bloqueado · energía cero').waitFor();
+await an.getByRole('button', { name: 'Terminé los bloqueos' }).click();
+await an.fill('#cand', 'Pinza PZ-1'); await modal(an).getByLabel(/llaves en la caja/).check(); await enviar(an);
+await an.getByText(/se avisó a prevención y a los ejecutores/).waitFor();
+await shot(an, '90-bloqueo-por-punto-y-candado'); paso('la técnica eléctrica de turno bloquea el punto eléctrico con energía cero y deja las llaves en la caja');
+await an.context().close();
+
+// Cada ejecutor pone su candado personal en las argollas de la caja.
+await ma.reload(); await ma.getByRole('button', { name: 'Poner mi candado personal' }).click();
+await ma.fill('#cp-cand', 'Candado azul MD-03'); await enviar(ma); await ma.getByText('Candado azul MD-03').waitFor();
 const to = await sesion('tecnico2', 'Tecnico-2026', 'Tecnico-2027');
 await to.goto(url); await to.getByRole('button', { name: 'Poner mi candado personal' }).click();
 await to.fill('#cp-cand', 'Candado verde TV-11'); await enviar(to); await to.getByText('Candado verde TV-11').waitFor();
-paso('el segundo ejecutor registra su propio candado');
+paso('cada ejecutor registra su propio candado');
 await to.context().close();
 
-// Prevención revisa puntos y candados y firma.
+// Prevención no firma sin el candado del supervisor (primero en poner); el supervisor lo pone y prevención firma.
 const pv = await sesion('prevencion1', 'Prevencion-2027');
 await pv.goto(url); await pv.getByText('Candado verde TV-11').waitFor();
+await pv.getByText(/Falta el candado del supervisor/).waitFor();
 await pv.getByRole('button', { name: 'Firmar permiso LOTO' }).click();
 await modal(pv).getByLabel(/Revisé en terreno/).check(); await pv.fill('#cred', 'Prevencion-2027'); await enviar(pv);
+await modal(pv).getByText(/candado del supervisor/).waitFor();
+await modal(pv).getByRole('button', { name: 'Cerrar' }).click();
+paso('sin el candado del supervisor en la caja prevención no puede firmar');
+await sp.goto(url); await sp.getByRole('button', { name: 'Poner candado de supervisor' }).click();
+await sp.fill('#cs-cand', 'Candado supervisor S-01'); await enviar(sp); await sp.getByText('Candado supervisor S-01').waitFor();
+await shot(sp, '89-candado-supervisor'); paso('el supervisor eléctrico pone su candado en las argollas de la caja');
+await pv.reload(); await pv.getByRole('button', { name: 'Firmar permiso LOTO' }).click();
+await modal(pv).getByLabel(/Revisé en terreno/).check(); await pv.fill('#cred', 'Prevencion-2027'); await enviar(pv);
 await pv.getByText(/Permiso LOTO firmado/).waitFor();
-paso('prevención firma viendo puntos y candados personales');
+paso('prevención firma viendo puntos, candados personales y el del supervisor');
 
 // Marcela no puede cerrar el trabajo mientras Tomás tenga su candado puesto.
 await ma.reload(); await ma.getByRole('button', { name: 'Trabajo finalizado' }).click();
-await ma.fill('#ot-trab', 'Rodamientos reemplazados'); await modal(ma).getByLabel(/Retiré mis candados/).check(); await ma.fill('#cred', 'Tecnico-2027'); await enviar(ma);
+await ma.fill('#ot-trab', 'Rodamientos reemplazados'); await modal(ma).getByLabel(/Retiré mi candado personal/).check(); await ma.fill('#cred', 'Tecnico-2027'); await enviar(ma);
 await modal(ma).getByText(/Tomás Vera/).waitFor();
 await shot(ma, '91-no-cierra-con-candado-ajeno'); paso('no se cierra el trabajo con un candado personal ajeno puesto');
 await modal(ma).getByRole('button', { name: 'Cerrar' }).click();
@@ -94,9 +112,59 @@ await shot(sp, '92-retiro-excepcional'); paso('el supervisor de especialidad apr
 
 // Ahora Marcela cierra el trabajo retirando su propio candado.
 await ma.reload(); await ma.getByRole('button', { name: 'Trabajo finalizado' }).click();
-await ma.fill('#ot-trab', 'Rodamientos reemplazados'); await modal(ma).getByLabel(/Retiré mis candados/).check(); await ma.fill('#cred', 'Tecnico-2027'); await enviar(ma);
+await ma.fill('#ot-trab', 'Rodamientos reemplazados'); await modal(ma).getByLabel(/Retiré mi candado personal/).check(); await ma.fill('#cred', 'Tecnico-2027'); await enviar(ma);
 await ma.getByText(/Orden ejecutada/).waitFor();
 await ma.reload(); await ma.getByText(/Retirado por su dueño/).first().waitFor();
-await shot(ma, '93-orden-cerrada-candados'); paso('la ejecutora cierra el trabajo y su candado queda retirado por ella');
+paso('la ejecutora cierra el trabajo y su candado queda retirado por ella');
+// Último en sacar: el supervisor retira su candado y el permiso se cierra.
+await sp.goto(url); await sp.getByText(/el supervisor retira su candado/).waitFor();
+await sp.getByRole('button', { name: 'Retiré mi candado' }).click();
+await modal(sp).getByLabel(/Retiré mi candado personal de la caja/).check(); await sp.fill('#cred', 'Supervisor-2027'); await enviar(sp);
+await modal(sp).waitFor({ state: 'detached' }); await sp.reload(); await sp.getByText('LOTO_RETIRO_DECLARADO').waitFor();
+await shot(sp, '93-orden-cerrada-candados'); paso('el supervisor retira su candado al final y el permiso queda cerrado');
+
+// Bloqueo grupal de la carta Gantt: un bloqueo de los técnicos de turno para dos trabajos de Hartmann 2.
+const progs = await (await sp.request.get(B + '/api/programas')).json();
+const prog = progs.find((p) => p.titulo === 'Detención H2-H3');
+if (!prog) throw new Error('falta el programa del recorrido de etapa 4');
+const maqs = await (await sp.request.get(B + '/api/maquinas')).json();
+const h2 = maqs.find((m) => m.nombre === 'Hartmann 2');
+const hoy = (await (await sp.request.get(`${B}/api/programas/${prog.id}`)).json()).fecha;
+const tecsH2 = await (await sp.request.get(`${B}/api/maquinas/${h2.id}/tecnicos`)).json();
+const idH2 = (ap) => tecsH2.find((t) => t.apellidos === ap).id;
+for (const [titulo, resp] of [['Cambio de cuchillos del moldeador', 'Díaz'], ['Revisión de reductor del stacker', 'Vera']]) {
+  const ro = await sp.request.post(`${B}/api/ordenes`, { data: { maquina_id: h2.id, titulo, fecha_programada: hoy, duracion_estimada_min: 60, requiere_loto: true,
+    responsable_id: idH2(resp), programa_id: prog.id }, headers: { 'X-SIGI': '1' } });
+  if (!ro.ok()) throw new Error(`orden: ${await ro.text()}`);
+}
+await sp.goto(`${B}/app/programas/${prog.id}`);
+await sp.getByRole('button', { name: 'Bloqueo grupal LOTO' }).click();
+await modal(sp).locator('#bg-maq').selectOption({ label: 'Hartmann 2' });
+await modal(sp).getByLabel(/Cambio de cuchillos del moldeador/).check(); await modal(sp).getByLabel(/Revisión de reductor del stacker/).check();
+await shot(sp, '94-bloqueo-grupal-dialogo');
+await enviar(sp); await modal(sp).getByText(/Se avisó a/).waitFor(); await modal(sp).locator('button.btn:not(.secundario)', { hasText: 'Cerrar' }).click();
+await sp.getByText('Técnicos de turno bloqueando').waitFor();
+paso('el supervisor pide un bloqueo grupal de Hartmann 2 para dos trabajos de la carta Gantt');
+const grupo = (await (await sp.request.get(`${B}/api/programas/${prog.id}`)).json());
+const og = grupo.ordenes.filter((o) => /cuchillos|reductor/.test(o.titulo));
+const an2 = await sesion('tecnico1', 'Tecnico-2027');
+await an2.goto(`${B}/app/ordenes/${og[0].id}`); await an2.getByText(/Bloqueo grupal: cubre 2 trabajos/).waitFor();
+await an2.getByRole('button', { name: 'Terminé los bloqueos' }).click();
+await an2.fill('#cand', 'C-21 tablero, C-22 válvula'); await modal(an2).getByLabel(/llaves en la caja/).check(); await enviar(an2);
+await an2.getByText(/se avisó a prevención y a los ejecutores/).waitFor();
+await an2.context().close();
+for (const [u, c, o] of [[ma, 'Candado azul MD-03', og.find((k) => /cuchillos/.test(k.titulo))], [await sesion('tecnico2', 'Tecnico-2027'), 'Candado verde TV-11', og.find((k) => /reductor/.test(k.titulo))]]) {
+  await u.goto(`${B}/app/ordenes/${o.id}`); await u.getByRole('button', { name: 'Poner mi candado personal' }).click();
+  await u.fill('#cp-cand', c); await enviar(u); await u.getByText(c).first().waitFor();
+}
+await sp.goto(`${B}/app/ordenes/${og[0].id}`); await sp.getByRole('button', { name: 'Poner candado de supervisor' }).click();
+await sp.fill('#cs-cand', 'Candado supervisor S-01'); await enviar(sp); await sp.getByText('Candado supervisor S-01').waitFor();
+await pv.goto(`${B}/app/ordenes/${og[1].id}`); await pv.getByRole('button', { name: 'Firmar permiso LOTO' }).click();
+await modal(pv).getByLabel(/Revisé en terreno/).check(); await pv.fill('#cred', 'Prevencion-2027'); await enviar(pv);
+await pv.getByText(/Permiso LOTO firmado/).waitFor();
+await sp.goto(`${B}/app/programas/${prog.id}`); await sp.getByText('Firmado: trabajos en ejecución').waitFor();
+const est = (await (await sp.request.get(`${B}/api/programas/${prog.id}`)).json()).ordenes.filter((o) => /cuchillos|reductor/.test(o.titulo)).map((o) => o.estado);
+if (est.some((e) => e !== 'EN_EJECUCION')) throw new Error(`las dos órdenes deben quedar en ejecución: ${est}`);
+await shot(sp, '95-bloqueo-grupal-firmado'); paso('una sola firma de prevención deja en ejecución los dos trabajos del bloqueo grupal');
 console.log('errores de consola:', errores.length ? errores : 'ninguno');
 await browser.close();

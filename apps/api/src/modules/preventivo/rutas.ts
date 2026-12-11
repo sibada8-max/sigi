@@ -1,4 +1,4 @@
-import { exigirSinCandados, ponerCandado, retirarCandadoPropio, revisarPuntos } from '../mantenimiento/candados';
+import { cerrarPermisoSiCorresponde, esTecnicoTurno, exigirSinCandados, ordenesPermiso, ponerCandado, retirarCandadoPropio, revisarPuntos, tecnicosTurnoBloqueo, trabajadoresPermiso } from '../mantenimiento/candados';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -6,7 +6,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
-  esquemaAnalizarCarta, esquemaAsignarOrden, esquemaCerrarOrden, esquemaConfirmarCarta, esquemaEjecutoresOrden, esquemaSeguridadOrden, esquemaFirmarLoto, esquemaIniciarBloqueos, esquemaLectura, esquemaMotivo, esquemaOrdenManual,
+  esquemaAnalizarCarta, esquemaAsignarOrden, esquemaBloqueoGrupal, esquemaCerrarOrden, esquemaConfirmarCarta, esquemaEjecutoresOrden, esquemaSeguridadOrden, esquemaFirmarLoto, esquemaIniciarBloqueos, esquemaLectura, esquemaMotivo, esquemaOrdenManual,
   esquemaPlanPreventivo, esquemaPrograma, esquemaReprogramar, esquemaTerminarBloqueos, esquemaTerminarOrden,
 } from '@sigi/shared';
 import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
@@ -49,8 +49,9 @@ async function ordenParaAccion(trx: Trx, u: UsuarioSesion, id: string) {
 }
 type Orden = Awaited<ReturnType<typeof ordenParaAccion>>;
 
+/** Permiso LOTO vigente de la orden: el propio o el bloqueo grupal de la carta Gantt que la cubre. */
 async function permisoActivoOrden(trx: Trx, ordenId: string) {
-  return trx.selectFrom('permiso_loto').selectAll().where('orden_id', '=', ordenId).where('retiro_declarado_en', 'is', null).forUpdate().executeTakeFirst();
+  return trx.selectFrom('permiso_loto').selectAll().where('id', '=', sql<string>`sigi_permiso_activo_orden(${ordenId}::uuid)`).forUpdate().executeTakeFirst();
 }
 
 /** Técnicos que ejecutan la orden: el responsable y quien la inició o comenzó sus bloqueos. */
@@ -58,7 +59,8 @@ async function ejecutoresOrden(trx: Trx, o: Orden): Promise<{ usuarioId: string;
   const ids = new Set<string>();
   if (o.responsable_id) ids.add(o.responsable_id);
   if (o.iniciada_por) ids.add(o.iniciada_por);
-  const p = await trx.selectFrom('permiso_loto').select('iniciado_por').where('orden_id', '=', o.id).execute();
+  const p = await trx.selectFrom('permiso_loto').select('iniciado_por').where((eb) => eb.or([eb('orden_id', '=', o.id),
+    eb('id', 'in', eb.selectFrom('permiso_loto_orden').select('permiso_loto_id').where('orden_id', '=', o.id))])).execute();
   for (const x of p) ids.add(x.iniciado_por);
   for (const x of await trx.selectFrom('orden_ejecutor').select('usuario_id').where('orden_id', '=', o.id).execute()) ids.add(x.usuario_id);
   return [...ids].map((usuarioId) => ({ usuarioId, motivo: 'PARTICIPANTE' as const }));
@@ -91,7 +93,7 @@ const columnasOrden = (db: Db) => db.selectFrom('orden_trabajo as o')
     sql<string | null>`r.nombres || ' ' || r.apellidos`.as('responsable'),
     sql<number>`(o.fecha_programada - sigi_hoy_maquina(o.maquina_id))`.as('dias'),
     sql<string | null>`(SELECT CASE WHEN l.firmado_en IS NOT NULL THEN 'FIRMADO' WHEN l.terminado_en IS NOT NULL THEN 'POR_FIRMAR' ELSE 'EN_CURSO' END
-                         FROM permiso_loto l WHERE l.orden_id = o.id AND l.retiro_declarado_en IS NULL LIMIT 1)`.as('loto')]);
+                         FROM permiso_loto l WHERE l.id = sigi_permiso_activo_orden(o.id))`.as('loto')]);
 
 /**
  * Mantenimiento preventivo y planificado (sección 13): planes, órdenes de trabajo, ejecución con LOTO completo,
@@ -236,12 +238,15 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       db.selectFrom('permiso_loto as p').innerJoin('usuario as t', 't.id', 'p.iniciado_por').leftJoin('usuario as f', 'f.id', 'p.firmado_por').leftJoin('usuario as c', 'c.id', 'p.en_camino_por')
         .selectAll('p').select([sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`f.nombres || ' ' || f.apellidos`.as('firmado_por_nombre'),
           sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino_por_nombre')])
-        .where('p.orden_id', '=', id).orderBy('p.iniciado_en').execute(),
+        .select(sql<string[]>`ARRAY(SELECT oc.codigo FROM permiso_loto_orden po JOIN orden_trabajo oc ON oc.id = po.orden_id WHERE po.permiso_loto_id = p.id ORDER BY oc.codigo)`.as('ordenes_cubiertas'))
+        .where((eb) => eb.or([eb('p.orden_id', '=', id), eb('p.id', 'in', eb.selectFrom('permiso_loto_orden').select('permiso_loto_id').where('orden_id', '=', id))]))
+        .orderBy('p.iniciado_en').execute(),
       db.selectFrom('orden_repuesto').selectAll().where('orden_id', '=', id).orderBy('registrado_en').execute(),
       db.selectFrom('evento as e').leftJoin('usuario as us', 'us.id', 'e.usuario_id')
         .select(['e.id', 'e.tipo', 'e.ocurrido_en', 'e.observaciones', sql<string | null>`us.nombres || ' ' || us.apellidos`.as('usuario')])
         .where('e.entidad', 'in', ['orden_trabajo', 'permiso_loto']).where((eb) => eb.or([eb('e.entidad_id', '=', id),
-          eb('e.entidad_id', 'in', eb.selectFrom('permiso_loto').select(sql<string>`id::text`.as('id')).where('orden_id', '=', id))]))
+          eb('e.entidad_id', 'in', eb.selectFrom('permiso_loto').select(sql<string>`id::text`.as('id')).where((w) => w.or([w('orden_id', '=', id),
+            w('id', 'in', w.selectFrom('permiso_loto_orden').select('permiso_loto_id').where('orden_id', '=', id))])))]))
         .orderBy('e.ocurrido_en').execute(),
       o.plan_id ? db.selectFrom('plan_preventivo as p').leftJoin('archivo as a', 'a.id', 'p.procedimiento_id')
         .select(['p.id', 'p.codigo', 'p.frecuencia', 'p.intervalo', 'p.procedimiento_id', 'a.nombre_original as procedimiento_nombre']).where('p.id', '=', o.plan_id).executeTakeFirst() : null,
@@ -269,7 +274,10 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     return { ...o, loto, repuestos, eventos, plan, hora_servidor: new Date().toISOString(), ejecutores_lista: ejecutores,
       matriz: matriz ? { ...matriz, peligros } : null, procedimiento: procedimiento ?? null,
       documentos_maquina: { matrices: relacionados[0].filter((m) => m.id !== matriz?.id), procedimientos: relacionados[1].filter((p) => p.id !== procedimiento?.id) },
-      soy_responsable: o.responsable_id === u.id, soy_ejecutor: ejecutores.some((e) => e.id === u.id), inicio_loto_mio: !!activo && activo.iniciado_por === u.id };
+      soy_responsable: o.responsable_id === u.id, soy_ejecutor: ejecutores.some((e) => e.id === u.id), inicio_loto_mio: !!activo && activo.iniciado_por === u.id,
+      soy_tecnico_turno: esTecnicoTurno(u),
+      mi_candado_activo: !!activo && !!(await db.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', activo.id).where('usuario_id', '=', u.id)
+        .where('retirado_en', 'is', null).executeTakeFirst()) };
   });
 
   /** Orden programada manual (sin plan): trabajos planificados puntuales. */
@@ -444,11 +452,16 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       }
       const p = await permisoActivoOrden(trx, id);
       if (p) {
-        if (!d.retiro_candados) throw new ErrorSigi(400, 'VALIDACION', 'Confirme que retiró sus candados según el procedimiento', { campos: { retiro_candados: 'Confirme el retiro de sus candados' } });
-        await retirarCandadoPropio(trx, p, u.id, req.ip);
-        await exigirSinCandados(trx, p.id);
-        await trx.updateTable('permiso_loto').set({ retiro_declarado_por: u.id, retiro_declarado_en: sql`clock_timestamp()` as never }).where('id', '=', p.id).execute();
-        await registrarEvento(trx, { tipo: 'LOTO_RETIRO_DECLARADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id, datos: { orden: id }, ip: req.ip });
+        const mio = await trx.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', p.id).where('usuario_id', '=', u.id)
+          .where('retirado_en', 'is', null).executeTakeFirst();
+        if (mio) {
+          if (!d.retiro_candados) throw new ErrorSigi(400, 'VALIDACION', 'Confirme que retiró su candado personal', { campos: { retiro_candados: 'Confirme el retiro de su candado' } });
+          await retirarCandadoPropio(trx, p, u.id, req.ip);
+        }
+        // Quienes trabajan en ESTA orden deben haber retirado su candado; los de otras órdenes del bloqueo grupal siguen protegidos.
+        const deEsta = new Set<string>(o.responsable_id ? [o.responsable_id] : []);
+        for (const e of await trx.selectFrom('orden_ejecutor').select('usuario_id').where('orden_id', '=', id).execute()) deEsta.add(e.usuario_id);
+        await exigirSinCandados(trx, p.id, p.grupal ? [...deEsta] : undefined);
       }
       for (const r of d.repuestos) {
         let descripcion = r.descripcion ?? ''; let unidad = r.unidad ?? 'unidad';
@@ -464,6 +477,8 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
         observaciones: d.observaciones ?? null, contador_valor: d.contador_valor ?? null }).where('id', '=', id).execute();
       await registrarEvento(trx, { tipo: 'ORDEN_EJECUTADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id, observaciones: d.trabajo_realizado,
         datos: { metodo: d.credencial.pin ? 'pin' : 'password', repuestos: d.repuestos.length, contador: d.contador_valor ?? null }, ip: req.ip });
+      // El permiso se cierra cuando no queda candado en la caja (el del supervisor sale último) ni orden cubierta abierta.
+      const permisoCerrado = p ? await cerrarPermisoSiCorresponde(trx, p, u.id, req.ip) : true;
       await actualizarBaseContador(trx, o.plan_id, d.contador_valor ?? null);
       const siguiente = o.plan_id ? await generarOrdenes(trx, o.plan_id) : [];
       const m = await trx.selectFrom('maquina').select('nombre').where('id', '=', o.maquina_id).executeTakeFirstOrThrow();
@@ -473,7 +488,8 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
         destinatarios: [...sup.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })), ...(o.creada_por ? [{ usuarioId: o.creada_por, motivo: 'SOLICITANTE' as const }] : [])]
           .filter((x) => x.usuarioId !== u.id) });
       await publicarAviso(trx, { t: 'orden', id });
-      return { ok: true, siguiente: siguiente[0] ?? null };
+      return { ok: true, siguiente: siguiente[0] ?? null,
+        advertencia: permisoCerrado ? null : `El permiso ${p!.codigo} sigue vigente: quedan candados en la caja u otras órdenes del bloqueo en curso.` };
     });
   });
 
@@ -494,9 +510,14 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const m = await trx.selectFrom('maquina').select(['nombre', 'ubicacion']).where('id', '=', o.maquina_id).executeTakeFirstOrThrow();
       await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', requiereReconocimiento: true,
         titulo: `Permiso LOTO (preventivo) · ${m.nombre} · ${codigo}`,
-        cuerpo: `${nombre(u)} comenzó los bloqueos en ${m.nombre}${m.ubicacion ? ` (${m.ubicacion})` : ''} para la orden ${o.codigo} "${o.titulo}". Diríjase al lugar para revisar y firmar.`,
+        cuerpo: `${nombre(u)} pidió los bloqueos de ${m.nombre}${m.ubicacion ? ` (${m.ubicacion})` : ''} para la orden ${o.codigo} "${o.titulo}". Diríjase al lugar para revisar y firmar.`,
         destinatarios: prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
-      return { ...p, prevencionistas_notificados: prev.length };
+      const turno = (await tecnicosTurnoBloqueo(trx, o.maquina_id)).filter((x) => x !== u.id);
+      await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', requiereReconocimiento: true,
+        titulo: `Bloqueo pedido · ${m.nombre} · ${codigo}`,
+        cuerpo: `${nombre(u)} pidió los bloqueos de ${m.nombre} para la orden ${o.codigo} "${o.titulo}". Los realiza el técnico de turno según la energía de cada punto.`,
+        destinatarios: turno.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })) });
+      return { ...p, prevencionistas_notificados: prev.length, tecnicos_turno_notificados: turno.length };
     });
     return reply.status(201).send(r);
   });
@@ -517,24 +538,33 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     });
   });
 
-  app.post('/ordenes/:id/loto/terminar', { preHandler: ejecutar }, async (req) => {
+  /** Los bloqueos los declara terminados el técnico de turno (eléctrico o mecánico), no el ejecutor de día. */
+  app.post('/ordenes/:id/loto/terminar', { preHandler: exigirPermiso('loto.ejecutar') }, async (req) => {
     const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaTerminarBloqueos.parse(req.body);
     return enTransaccion(db, u.id, async (trx) => {
       const o = await ordenParaAccion(trx, u, id);
       const p = await permisoActivoOrden(trx, id);
       if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos en curso');
       if (p.terminado_en) throw new ErrorSigi(409, 'YA_TERMINADO', 'Los bloqueos ya se declararon terminados');
-      if (p.iniciado_por !== u.id && o.responsable_id !== u.id) throw new ErrorSigi(403, 'NO_PARTICIPA', 'Solo quien ejecuta la orden declara sus bloqueos');
+      if (!esTecnicoTurno(u)) throw new ErrorSigi(403, 'NO_TURNO', 'Los bloqueos los realiza y declara el técnico eléctrico o mecánico de turno');
       const advertencia = await revisarPuntos(trx, p);
-      await ponerCandado(trx, p, u.id, d.candado_personal, req.ip);
+      if (d.candado_personal) await ponerCandado(trx, p, u.id, d.candado_personal, req.ip);
       const act = await trx.updateTable('permiso_loto').set({ terminado_en: sql`clock_timestamp()` as never, candados: d.candados, llaves_en_caja: true,
         observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
-        observaciones: `Candados: ${d.candados}. Candado personal: ${d.candado_personal}. Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id }, ip: req.ip });
+        observaciones: `Candados: ${d.candados}.${d.candado_personal ? ` Candado personal: ${d.candado_personal}.` : ''} Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id, ordenes: await ordenesPermiso(trx, p) }, ip: req.ip });
       const dest = p.en_camino_por ? [p.en_camino_por] : await prevencionistasDestino(trx, o.maquina_id);
       await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', titulo: `Bloqueos terminados · ${o.codigo} · ${p.codigo}`,
         cuerpo: `Candados: ${d.candados}. Llaves en la caja departamental. Listo para su revisión y firma.${advertencia ? ` Atención: ${advertencia}` : ''}`,
         destinatarios: dest.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+      const ejec = new Map<string, { usuarioId: string; motivo: MotivoDestino }>();
+      for (const oid of await ordenesPermiso(trx, p)) {
+        const oc = await trx.selectFrom('orden_trabajo').selectAll().select(sql<string>`''`.as('hoy')).where('id', '=', oid).executeTakeFirstOrThrow();
+        for (const x of await ejecutoresOrden(trx, oc)) if (x.usuarioId !== u.id) ejec.set(x.usuarioId, x);
+      }
+      await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', ordenId: id, maquinaId: o.maquina_id, prioridad: 'ALTA', titulo: `Ponga su candado personal · ${p.codigo}`,
+        cuerpo: `${nombre(u)} terminó los bloqueos; las llaves están en la caja departamental. Ponga su candado personal en las argollas de la caja antes de la firma de prevención.`,
+        destinatarios: [...ejec.values()] });
       return { ...act, advertencia };
     });
   });
@@ -548,19 +578,25 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const p = await permisoActivoOrden(trx, id);
       if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos pendientes de firma');
       if (!p.terminado_en) throw new ErrorSigi(409, 'BLOQUEOS_EN_CURSO', 'El técnico aún no declara terminados los bloqueos');
-      const ejecuta = await trx.selectFrom('orden_ejecutor').select('usuario_id').where('orden_id', '=', id).where('usuario_id', '=', u.id).executeTakeFirst();
-      if (p.iniciado_por === u.id || o.responsable_id === u.id || ejecuta) throw new ErrorSigi(409, 'FIRMA_PROPIA', 'Quien ejecuta el trabajo no puede firmar su propio permiso LOTO');
+      if ((await trabajadoresPermiso(trx, p)).has(u.id)) throw new ErrorSigi(409, 'FIRMA_PROPIA', 'Quien ejecuta el trabajo no puede firmar su propio permiso LOTO');
       const act = await trx.updateTable('permiso_loto').set({ firmado_por: u.id, firmado_en: sql`clock_timestamp()` as never, observaciones_prevencion: d.observaciones ?? null,
         en_camino_por: p.en_camino_por ?? u.id, en_camino_en: p.en_camino_en ?? (sql`clock_timestamp()` as never) }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'LOTO_FIRMADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id, observaciones: d.observaciones ?? null,
         datos: { codigo: p.codigo, orden: id, metodo: d.credencial.pin ? 'pin' : 'password' }, ip: req.ip });
       await sql`UPDATE notificacion_destinatario nd SET reconocida_en = clock_timestamp() FROM notificacion n
                  WHERE n.id = nd.notificacion_id AND n.orden_id = ${id} AND n.tipo = 'SOLICITUD_BLOQUEO' AND nd.reconocida_en IS NULL`.execute(trx);
-      await trx.updateTable('orden_trabajo').set({ estado: 'EN_EJECUCION', iniciada_por: p.iniciado_por, iniciada_en: sql`clock_timestamp()` as never, ...versionesAplicadas(o) }).where('id', '=', id).execute();
-      await registrarEvento(trx, { tipo: 'ORDEN_INICIADA', usuarioId: p.iniciado_por, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id,
-        observaciones: `Permiso LOTO ${p.codigo} firmado por ${nombre(u)}`, ip: req.ip });
-      await crearNotificacion(trx, { tipo: 'TRABAJO_AUTORIZADO', ordenId: id, maquinaId: o.maquina_id, prioridad: 'MEDIA', titulo: `Inicio de trabajo autorizado · ${o.codigo} · ${p.codigo}`,
-        cuerpo: `${nombre(u)} revisó los bloqueos y firmó el permiso LOTO. Puede iniciar "${o.titulo}".`, destinatarios: await ejecutoresOrden(trx, o) });
+      // Todas las órdenes cubiertas (una, o varias en el bloqueo grupal de la carta Gantt) pasan a ejecución.
+      for (const oid of await ordenesPermiso(trx, p)) {
+        const oc = oid === id ? o : await trx.selectFrom('orden_trabajo').selectAll().select(sql<string>`''`.as('hoy')).where('id', '=', oid).forUpdate().executeTakeFirstOrThrow();
+        if (oc.estado !== 'ESPERA_BLOQUEO') continue;
+        const inicia = p.grupal ? (oc.responsable_id ?? p.iniciado_por) : p.iniciado_por;
+        await trx.updateTable('orden_trabajo').set({ estado: 'EN_EJECUCION', iniciada_por: inicia, iniciada_en: sql`clock_timestamp()` as never, ...versionesAplicadas(oc) }).where('id', '=', oid).execute();
+        await registrarEvento(trx, { tipo: 'ORDEN_INICIADA', usuarioId: inicia, entidad: 'orden_trabajo', entidadId: oid, maquinaId: oc.maquina_id,
+          observaciones: `Permiso LOTO ${p.codigo} firmado por ${nombre(u)}`, ip: req.ip });
+        await crearNotificacion(trx, { tipo: 'TRABAJO_AUTORIZADO', ordenId: oid, maquinaId: oc.maquina_id, prioridad: 'MEDIA', titulo: `Inicio de trabajo autorizado · ${oc.codigo} · ${p.codigo}`,
+          cuerpo: `${nombre(u)} revisó los bloqueos y firmó el permiso LOTO. Puede iniciar "${oc.titulo}".`, destinatarios: await ejecutoresOrden(trx, oc) });
+        if (oid !== id) await publicarAviso(trx, { t: 'orden', id: oid });
+      }
       return act;
     });
   });
@@ -696,7 +732,59 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     const ordenes = await columnasOrden(db).select(['o.equipo', 'o.ejecutores', sql<string | null>`to_char(o.hora_inicio, 'HH24:MI')`.as('hora_inicio'), sql<string | null>`to_char(o.hora_fin, 'HH24:MI')`.as('hora_fin')])
       .where('o.programa_id', '=', id).where('o.maquina_id', 'in', consultaMaquinas(db, u, true).clearSelect().select('m.id'))
       .orderBy('o.hora_inicio').orderBy('o.equipo').orderBy('o.creada_en').execute();
-    return { ...p, ordenes };
+    const bloqueos = await db.selectFrom('permiso_loto as l').innerJoin('usuario as t', 't.id', 'l.iniciado_por').innerJoin('maquina as m', 'm.id', 'l.maquina_id')
+      .select(['l.id', 'l.codigo', 'l.maquina_id', 'm.nombre as maquina', 'l.iniciado_en', 'l.terminado_en', 'l.firmado_en', 'l.retiro_declarado_en',
+        sql<string>`t.nombres || ' ' || t.apellidos`.as('pedido_por'),
+        sql<string[]>`ARRAY(SELECT oc.codigo FROM permiso_loto_orden po JOIN orden_trabajo oc ON oc.id = po.orden_id WHERE po.permiso_loto_id = l.id ORDER BY oc.codigo)`.as('ordenes')])
+      .where('l.programa_id', '=', id).where('l.maquina_id', 'in', consultaMaquinas(db, u, true).clearSelect().select('m.id')).orderBy('l.iniciado_en').execute();
+    return { ...p, ordenes, bloqueos };
+  });
+
+  /**
+   * Bloqueo grupal de la carta Gantt (decisión 1 de la etapa 5): un solo bloqueo de los técnicos de turno para varios trabajos
+   * de la misma máquina. Cada ejecutor pone su candado personal en la caja; prevención firma una vez y todas las órdenes pasan a ejecución.
+   */
+  app.post('/programas/:id/bloqueos', { preHandler: exigirPermiso('preventivo.gestionar', 'loto.ejecutar') }, async (req, reply) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaBloqueoGrupal.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      const prog = await trx.selectFrom('programa_mantencion').select(['id', 'codigo', 'titulo']).where('id', '=', id).executeTakeFirst();
+      if (!prog) throw noEncontrado('Programa');
+      const m = await maquinaVisible(trx, u, d.maquina_id);
+      const ids = [...new Set(d.ordenes_ids)];
+      const ordenes = await trx.selectFrom('orden_trabajo').selectAll().select(sql<string>`''`.as('hoy')).where('id', 'in', ids).forUpdate().execute();
+      if (ordenes.length !== ids.length) throw new ErrorSigi(400, 'VALIDACION', 'Alguna orden no existe', { campos: { ordenes_ids: 'Orden inválida' } });
+      for (const o of ordenes) {
+        if (o.programa_id !== id || o.maquina_id !== d.maquina_id) throw new ErrorSigi(400, 'VALIDACION', `La orden ${o.codigo} no es de este programa y máquina`, { campos: { ordenes_ids: 'Orden de otro programa o máquina' } });
+        if (!o.requiere_loto) throw new ErrorSigi(400, 'VALIDACION', `La orden ${o.codigo} no interviene el equipo (no requiere LOTO)`, { campos: { ordenes_ids: 'Orden sin LOTO' } });
+        if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', `La orden ${o.codigo} ya comenzó o está cerrada`);
+        if (await permisoActivoOrden(trx, o.id)) throw new ErrorSigi(409, 'LOTO_EXISTENTE', `La orden ${o.codigo} ya tiene un permiso LOTO vigente`);
+      }
+      const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('LOTO') AS c`.execute(trx)).rows[0]!.c;
+      const prev = await prevencionistasDestino(trx, d.maquina_id);
+      const p = await trx.insertInto('permiso_loto').values({ codigo, maquina_id: d.maquina_id, grupal: true, programa_id: id, iniciado_por: u.id,
+        observaciones_tecnico: d.observaciones ?? null, prevencionistas_avisados: prev.length }).returningAll().executeTakeFirstOrThrow();
+      for (const o of ordenes) await trx.insertInto('permiso_loto_orden').values({ permiso_loto_id: p.id, orden_id: o.id, agregado_por: u.id }).execute();
+      await trx.updateTable('orden_trabajo').set({ estado: 'ESPERA_BLOQUEO' }).where('id', 'in', ids).execute();
+      const codigos = ordenes.map((o) => o.codigo).sort();
+      await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_INICIADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: d.maquina_id,
+        observaciones: `Bloqueo grupal del programa ${prog.codigo} para ${codigos.join(', ')}${d.observaciones ? `. ${d.observaciones}` : ''}`, datos: { codigo, programa: id, ordenes: ids }, ip: req.ip });
+      const turno = (await tecnicosTurnoBloqueo(trx, d.maquina_id)).filter((x) => x !== u.id);
+      const ejec = new Map<string, { usuarioId: string; motivo: MotivoDestino }>();
+      for (const o of ordenes) for (const x of await ejecutoresOrden(trx, o)) if (x.usuarioId !== u.id) ejec.set(x.usuarioId, x);
+      const base = { tipo: 'SOLICITUD_BLOQUEO', ordenId: ordenes[0]!.id, maquinaId: d.maquina_id } as const;
+      await crearNotificacion(trx, { ...base, prioridad: 'ALTA', requiereReconocimiento: true, titulo: `Permiso LOTO grupal · ${m.nombre} · ${codigo}`,
+        cuerpo: `${nombre(u)} pidió un bloqueo grupal de ${m.nombre} para ${codigos.length} trabajos del programa ${prog.codigo} (${codigos.join(', ')}). Diríjase al lugar para revisar y firmar.`,
+        destinatarios: prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+      await crearNotificacion(trx, { ...base, prioridad: 'ALTA', requiereReconocimiento: true, titulo: `Bloqueo grupal pedido · ${m.nombre} · ${codigo}`,
+        cuerpo: `Bloquee ${m.nombre} para los trabajos ${codigos.join(', ')} del programa ${prog.codigo}, según la energía de cada punto.`,
+        destinatarios: turno.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })) });
+      await crearNotificacion(trx, { ...base, prioridad: 'MEDIA', titulo: `Bloqueo grupal en curso · ${m.nombre} · ${codigo}`,
+        cuerpo: `Se pidió el bloqueo de ${m.nombre} para ${codigos.join(', ')}. Cuando el técnico de turno termine, ponga su candado personal en la caja departamental.`,
+        destinatarios: [...ejec.values()] });
+      for (const o of ordenes) await publicarAviso(trx, { t: 'orden', id: o.id });
+      return { ...p, ordenes: codigos, prevencionistas_notificados: prev.length, tecnicos_turno_notificados: turno.length };
+    });
+    return reply.status(201).send(r);
   });
 
   void destinatariosOrden;

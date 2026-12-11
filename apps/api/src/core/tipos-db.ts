@@ -115,7 +115,7 @@ export interface DB {
   maquina_lectura: MaquinaLecturaT; plan_preventivo: PlanPreventivoT; orden_trabajo: OrdenTrabajoT; orden_repuesto: OrdenRepuestoT; programa_mantencion: ProgramaMantencionT;
   matriz_riesgo: MatrizRiesgoT; matriz_peligro: MatrizPeligroT; matriz_maquina: MatrizMaquinaT; procedimiento_trabajo: ProcedimientoTrabajoT;
   procedimiento_maquina: ProcedimientoMaquinaT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
-  loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT;
+  loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
 }
 
 export interface TramoT {
@@ -137,6 +137,7 @@ export interface RepuestoUsadoT {
 }
 export interface PermisoLotoT {
   id: Auto<string>; codigo: string; solicitud_id: string | null; orden_id: string | null; maquina_id: string; iniciado_por: string; iniciado_en: Auto<Date>; terminado_en: TsNull;
+  grupal: Generated<boolean>; programa_id: string | null; exige_supervisor: Generated<boolean>;
   candados: string | null; llaves_en_caja: Generated<boolean>; observaciones_tecnico: string | null; en_camino_por: string | null; en_camino_en: TsNull;
   firmado_por: string | null; firmado_en: TsNull; observaciones_prevencion: string | null; rechazado_en: TsNull; motivo_rechazo: string | null;
   retiro_declarado_por: string | null; retiro_declarado_en: TsNull; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
@@ -223,7 +224,7 @@ export interface LotoPuntoBloqueoT {
 }
 export interface LotoCandadoPersonalT {
   id: Auto<string>; permiso_loto_id: string; usuario_id: string; candado: string; colocado_en: Auto<Date>; retirado_en: TsNull;
-  retiro_modo: 'PROPIO' | 'EXCEPCIONAL' | null; retiro_excepcional_id: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  retiro_modo: 'PROPIO' | 'EXCEPCIONAL' | null; retiro_excepcional_id: string | null; tipo: Generated<'PERSONAL' | 'SUPERVISOR'>; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
 export interface LotoRetiroExcepcionalT {
   id: Auto<string>; codigo: string; candado_id: string; solicitado_por: string; solicitado_en: Auto<Date>; motivo: string; intento_ubicacion: string;
@@ -232,3 +233,4 @@ export interface LotoRetiroExcepcionalT {
   rechazado_por: string | null; rechazado_en: TsNull; motivo_rechazo: string | null; ejecutado_por: string | null; ejecutado_en: TsNull;
   observaciones_ejecucion: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
+export interface PermisoLotoOrdenT { permiso_loto_id: string; orden_id: string; agregado_por: string; agregado_en: Auto<Date> }

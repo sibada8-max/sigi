@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { exigirSinCandados, retirarCandadoPropio } from './candados';
+import { cerrarPermisoSiCorresponde, exigirSinCandados, retirarCandadoPropio } from './candados';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
@@ -301,6 +301,7 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
     return enTransaccion(db, u.id, async (trx) => {
       const s = await solicitudParaAccion(trx, u, id);
       const i = await miIntervencion(trx, id, u.id);
+      let lotoPorCerrar: Parameters<typeof cerrarPermisoSiCorresponde>[1] | null = null;
       if (!i) throw new ErrorSigi(403, 'NO_PARTICIPA', 'No participa en esta intervención');
       if (!i.llegada_en) throw new ErrorSigi(409, 'SIN_LLEGADA', 'Registre su llegada al lugar antes de finalizar');
       if (i.finalizada_en) throw new ErrorSigi(409, 'YA_FINALIZADA', 'Su intervención ya está finalizada');
@@ -324,8 +325,7 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
           if (!d.retiro_candados) throw new ErrorSigi(400, 'VALIDACION', 'Confirme que retiró sus candados según el procedimiento', { campos: { retiro_candados: 'Confirme el retiro de sus candados' } });
           await retirarCandadoPropio(trx, loto, u.id, req.ip);
           await exigirSinCandados(trx, loto.id);
-          await trx.updateTable('permiso_loto').set({ retiro_declarado_por: u.id, retiro_declarado_en: sql`clock_timestamp()` as never }).where('id', '=', loto.id).execute();
-          await registrarEvento(trx, { tipo: 'LOTO_RETIRO_DECLARADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: loto.id, solicitudId: id, maquinaId: s.maquina_id, ip: req.ip });
+          lotoPorCerrar = loto;
         } else if (loto) {
           throw new ErrorSigi(409, 'LOTO_PENDIENTE', 'Hay un permiso LOTO en curso sin firmar');
         }
@@ -350,12 +350,16 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
       }).where('id', '=', i.id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'INTERVENCION_FINALIZADA', usuarioId: u.id, entidad: 'intervencion', entidadId: i.id, solicitudId: id, maquinaId: s.maquina_id,
         observaciones: d.trabajo_realizado, datos: { estado_final: d.estado_final, repuestos: d.repuestos.length, rol: i.rol }, ip: req.ip });
+      // El permiso se cierra solo cuando no queda ningún candado en la caja (el del supervisor sale último).
+      const cerrado = lotoPorCerrar ? await cerrarPermisoSiCorresponde(trx, lotoPorCerrar, u.id, req.ip) : true;
       if (i.rol === 'PRINCIPAL') {
         // Resuelta al llegar (por ejemplo, un reinicio o ajuste sin intervenir el equipo): el diagnóstico queda como tramo propio.
         if (s.estado === 'TECNICO_EN_LUGAR') await cambiarEstado(trx, id, 'DIAGNOSTICO', u.id, { observaciones: d.diagnostico, ip: req.ip });
         await cambiarEstado(trx, id, 'REPARACION_TERMINADA', u.id, { observaciones: d.estado_final === 'PROVISORIA' ? 'Reparación provisoria' : 'Reparación terminada', ip: req.ip });
-        await avisarParticipantes(trx, id, 'REPARACION_FINALIZADA', 'Reparación terminada', `${nombre(u)} terminó la reparación (${d.estado_final === 'PROVISORIA' ? 'provisoria' : 'reparada'}).${d.entregar ? ' Entregada a producción.' : ' Falta la entrega a producción.'}`, { excluir: u.id, supervisores: true });
-        if (d.entregar) await entregarAProduccion(trx, s, u, null, req.ip);
+        const entrega = d.entregar && cerrado;
+        await avisarParticipantes(trx, id, 'REPARACION_FINALIZADA', 'Reparación terminada', `${nombre(u)} terminó la reparación (${d.estado_final === 'PROVISORIA' ? 'provisoria' : 'reparada'}).${entrega ? ' Entregada a producción.' : cerrado ? ' Falta la entrega a producción.' : ' Falta que el supervisor retire su candado de la caja para entregar a producción.'}`, { excluir: u.id, supervisores: true });
+        if (entrega) await entregarAProduccion(trx, s, u, null, req.ip);
+        if (!cerrado) return { ...act, advertencia: 'El candado del supervisor sigue en la caja: la entrega a producción queda pendiente hasta que lo retire.' };
       }
       return act;
     });
@@ -369,6 +373,8 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
       const s = await solicitudParaAccion(trx, u, id);
       await exigirPrincipal(trx, id, u.id);
       if (s.estado !== 'REPARACION_TERMINADA') throw new ErrorSigi(409, 'ESTADO', 'La reparación debe estar terminada para entregarla a producción');
+      const abierto = await trx.selectFrom('permiso_loto').select('codigo').where('solicitud_id', '=', id).where('retiro_declarado_en', 'is', null).executeTakeFirst();
+      if (abierto) throw new ErrorSigi(409, 'CANDADOS_EN_CAJA', `El permiso ${abierto.codigo} sigue abierto: el supervisor debe retirar su candado de la caja antes de entregar la máquina`);
       await entregarAProduccion(trx, s, u, d.observaciones, req.ip);
       return { ok: true };
     });

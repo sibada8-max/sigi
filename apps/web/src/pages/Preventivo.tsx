@@ -304,8 +304,9 @@ function DialogoPrograma({ alCerrar }: { alCerrar: () => void }) {
 export function DetallePrograma() {
   const { id } = useParams();
   const { puede } = useSesion();
-  const q = useQuery({ queryKey: ['programa', id], queryFn: () => api.get<Programa & { ordenes: FilaOrden[] }>(`/programas/${id}`) });
+  const q = useQuery({ queryKey: ['programa', id], queryFn: () => api.get<Programa & { ordenes: FilaOrden[]; bloqueos: BloqueoGrupal[] }>(`/programas/${id}`), refetchInterval: 20_000 });
   const [agregar, setAgregar] = useState(false);
+  const [grupal, setGrupal] = useState(false);
   if (q.isLoading) return <Cargando />;
   if (q.error) return <MensajeError error={q.error} />;
   const p = q.data!;
@@ -315,11 +316,75 @@ export function DetallePrograma() {
         {p.archivo_id && <a className="btn secundario" href={`/api/archivos/${p.archivo_id}`} target="_blank" rel="noreferrer">Ver carta Gantt</a>}</div>
       {p.descripcion && <p>{p.descripcion}</p>}
       {p.requisitos_produccion.length > 0 && <div className="alerta info"><b>Solicitar a producción:</b><ul style={{ margin: '4px 0 0' }}>{p.requisitos_produccion.map((r) => <li key={r}>{r}</li>)}</ul></div>}
-      {puede('preventivo.gestionar') && <div className="acciones" style={{ marginBottom: 12 }}><button className="btn" onClick={() => setAgregar(true)}>Agregar trabajo</button></div>}
+      {(puede('preventivo.gestionar') || puede('loto.ejecutar')) && (
+        <div className="acciones" style={{ marginBottom: 12 }}>
+          {puede('preventivo.gestionar') && <button className="btn" onClick={() => setAgregar(true)}>Agregar trabajo</button>}
+          {elegiblesGrupal(p.ordenes).length > 0 && <button className="btn peligro" onClick={() => setGrupal(true)}>Bloqueo grupal LOTO</button>}
+        </div>
+      )}
       <div className="tarjeta" style={{ padding: 0 }}>{p.ordenes.length ? <ListaOrdenes ordenes={p.ordenes} /> : <p className="vacio">Sin trabajos. Agregue las líneas de la carta Gantt.</p>}</div>
+      {p.bloqueos.length > 0 && (
+        <div className="tarjeta"><h2>Bloqueos grupales</h2>
+          <ul className="lista-limpia">{p.bloqueos.map((l) => (
+            <li key={l.id} data-bloqueo={l.codigo}><b>{l.codigo}</b> · {l.maquina} · pedido por {l.pedido_por} · {fechaHora(l.iniciado_en)} · cubre {l.ordenes.join(', ')}{' '}
+              <span className={`estado ${l.retiro_declarado_en ? 'gris' : l.firmado_en ? 'verde' : 'amarillo'}`}>{l.retiro_declarado_en ? 'Cerrado' : l.firmado_en ? 'Firmado: trabajos en ejecución' : l.terminado_en ? 'Esperando candados y firma' : 'Técnicos de turno bloqueando'}</span></li>
+          ))}</ul>
+          <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Cada trabajo muestra el permiso en su orden: allí cada ejecutor pone y retira su candado personal.</p>
+        </div>
+      )}
       <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Creado {fechaHora((p as unknown as { creado_en: string }).creado_en)}.</p>
       {agregar && <DialogoOrden programa={p} alCerrar={() => setAgregar(false)} />}
+      {grupal && <DialogoBloqueoGrupal programaId={p.id} ordenes={elegiblesGrupal(p.ordenes)} alCerrar={() => setGrupal(false)} />}
     </div>
+  );
+}
+
+interface BloqueoGrupal { id: string; codigo: string; maquina_id: string; maquina: string; iniciado_en: string; terminado_en: string | null; firmado_en: string | null;
+  retiro_declarado_en: string | null; pedido_por: string; ordenes: string[] }
+
+/** Trabajos que pueden ir en un bloqueo grupal: intervienen el equipo, no han comenzado y no tienen permiso LOTO vigente. */
+const elegiblesGrupal = (ordenes: FilaOrden[]) => ordenes.filter((o) => o.requiere_loto && o.estado === 'PROGRAMADA' && !o.loto);
+
+/**
+ * Bloqueo grupal (decisión 1 de la etapa 5): un solo bloqueo de los técnicos de turno para varios trabajos de la misma máquina.
+ * Cada ejecutor pone su candado personal; prevención firma una vez.
+ */
+function DialogoBloqueoGrupal({ programaId, ordenes, alCerrar }: { programaId: string; ordenes: FilaOrden[]; alCerrar: () => void }) {
+  const qc = useQueryClient();
+  const maquinas = [...new Map(ordenes.map((o) => [o.maquina_id, o.maquina])).entries()];
+  const [maq, setMaq] = useState(maquinas[0]?.[0] ?? '');
+  const [sel, setSel] = useState<string[]>([]);
+  const [obs, setObs] = useState('');
+  const [hecho, setHecho] = useState<string | null>(null);
+  const deMaq = ordenes.filter((o) => o.maquina_id === maq);
+  const m = useMutation({
+    mutationFn: () => api.post<{ codigo: string; ordenes: string[]; tecnicos_turno_notificados: number }>(`/programas/${programaId}/bloqueos`, { maquina_id: maq, ordenes_ids: sel, observaciones: obs || null }),
+    onSuccess: (r) => {
+      setHecho(`Permiso ${r.codigo} creado para ${r.ordenes.join(', ')}. Se avisó a ${r.tecnicos_turno_notificados} técnico(s) de turno, a prevención y a los ejecutores.`);
+      for (const k of ['programa', 'ordenes', 'loto-pendientes']) void qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo="Bloqueo grupal LOTO" alCerrar={alCerrar}>
+      {hecho ? <><div className="alerta ok">{hecho}</div><button className="btn" onClick={alCerrar}>Cerrar</button></> : (
+        <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+          <p style={{ fontSize: '0.9rem' }}>Un solo bloqueo de la máquina para varios trabajos. Lo realizan el eléctrico y el mecánico de turno según la energía de cada punto; cada ejecutor pone su candado personal en la caja, el supervisor pone el suyo y prevención firma una vez. El permiso se cierra cuando todos los trabajos terminan y no queda ningún candado.</p>
+          <MensajeError error={m.error} />
+          <div className="campo"><label htmlFor="bg-maq">Máquina *</label>
+            <select id="bg-maq" value={maq} onChange={(x) => { setMaq(x.target.value); setSel([]); }}>{maquinas.map(([mid, nom]) => <option key={mid} value={mid}>{nom}</option>)}</select></div>
+          <fieldset className="campo"><legend>Trabajos que cubre *</legend>
+            {deMaq.map((o) => (
+              <label key={o.id} className="casilla"><input type="checkbox" checked={sel.includes(o.id)} onChange={(x) => setSel(x.target.checked ? [...sel, o.id] : sel.filter((k) => k !== o.id))} />
+                {' '}{o.codigo} · {o.titulo}{o.responsable ? ` · ${o.responsable}` : ''}</label>
+            ))}
+            {e.ordenes_ids && <span className="error">{e.ordenes_ids}</span>}
+          </fieldset>
+          <div className="campo"><label htmlFor="bg-obs">Equipos a bloquear u observaciones</label><textarea id="bg-obs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+          <button className="btn peligro" type="submit" disabled={m.isPending || sel.length === 0}>Pedir bloqueo grupal</button>
+        </form>
+      )}
+    </Modal>
   );
 }
 

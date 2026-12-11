@@ -160,8 +160,8 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       {dialogo === 'tomar' && <DialogoMotivo titulo="Tomar la solicitud" ruta="tomar" extra={{ iniciar: true }} id={s.id}
         ayuda="El técnico que la aceptó queda registrado como reemplazado y recibe un aviso. Usted pasa a ser el responsable y su tiempo de reparación comienza ahora."
         alListo={() => hecho('Usted tomó la solicitud: su tiempo de reparación comenzó. Al terminar presione "Trabajo finalizado".')} alCerrar={() => setDialogo(null)} />}
-      {dialogo === 'finalizar' && mia && <DialogoFinalizar s={s} principal={principal} lotoFirmado={!!loto?.firmado_en} alListo={(ent) => hecho(!principal ? 'Su parte quedó finalizada.'
-        : ent ? 'Trabajo finalizado y entregado a producción: se pidió confirmar la puesta en marcha.' : 'Reparación terminada. Falta entregar a producción.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'finalizar' && mia && <DialogoFinalizar s={s} principal={principal} lotoFirmado={!!loto?.firmado_en} alListo={(ent, adv) => hecho(!principal ? 'Su parte quedó finalizada.'
+        : adv ? `Reparación terminada. ${adv}` : ent ? 'Trabajo finalizado y entregado a producción: se pidió confirmar la puesta en marcha.' : 'Reparación terminada. Falta entregar a producción.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'entregar' && <DialogoEntregar id={s.id} alListo={() => hecho('Entregada a producción: se pidió confirmar la puesta en marcha.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'puesta' && <DialogoPuesta id={s.id} alListo={(det) => hecho(`Puesta en marcha confirmada. Solicitud cerrada.${det ? ` Detención ${det} terminada.` : ''}`)} alCerrar={() => setDialogo(null)} />}
     </div>
@@ -368,7 +368,7 @@ function DialogoAutoverificar({ id, loto, nombre, alListo, alCerrar }: { id: str
 interface RepuestoCat { id: string; codigo: string; nombre: string; unidad: string }
 interface FilaRepuesto { repuesto_id: string; descripcion: string; cantidad: string; unidad: string }
 
-function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s: DatosAtencion; principal: boolean; lotoFirmado: boolean; alListo: (entregada: boolean) => void; alCerrar: () => void }) {
+function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s: DatosAtencion; principal: boolean; lotoFirmado: boolean; alListo: (entregada: boolean, advertencia?: string) => void; alCerrar: () => void }) {
   const cat = useQuery({ queryKey: ['repuestos'], queryFn: () => api.get<RepuestoCat[]>('/repuestos') });
   const [f, setF] = useState({ diagnostico: '', causa: '', trabajo_realizado: '', observaciones: '', estado_final: 'REPARADA' });
   const [reps, setReps] = useState<FilaRepuesto[]>([]);
@@ -386,14 +386,14 @@ function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s:
         if (!r.ok) throw new ErrorApi(r.status, j.error?.codigo ?? 'ERROR', j.error?.mensaje ?? 'No se pudo subir la fotografía');
         ids.push(j.id);
       }
-      return api.post(`/solicitudes/${s.id}/finalizar`, {
+      return api.post<{ advertencia?: string }>(`/solicitudes/${s.id}/finalizar`, {
         credencial: cred, ...f, observaciones: f.observaciones || null, fotos: ids,
         repuestos: reps.map((r) => ({ repuesto_id: r.repuesto_id || null, descripcion: r.descripcion || undefined, cantidad: r.cantidad, unidad: r.unidad || undefined })),
         retiro_candados: lotoFirmado ? retiro : undefined,
         entregar: principal && entregar,
       });
     },
-    onSuccess: () => alListo(principal && entregar),
+    onSuccess: (r) => alListo(principal && entregar && !r.advertencia, r.advertencia),
   });
   const e = erroresDeCampo(m.error);
   const campo = (k: 'diagnostico' | 'causa' | 'trabajo_realizado', etiqueta: string) => (
