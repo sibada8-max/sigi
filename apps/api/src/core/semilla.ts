@@ -1,0 +1,96 @@
+import { sql } from 'kysely';
+import { PERMISOS, ROLES_INICIALES } from '@sigi/shared';
+import { enTransaccion, type Db } from './db';
+import { registrarEvento } from './eventos';
+import { hashPassword } from './password';
+
+/**
+ * Datos base obligatorios: catálogo de permisos y perfiles iniciales (sección 4.1).
+ * Es idempotente: actualiza el catálogo de permisos y crea los perfiles que falten,
+ * sin sobrescribir los permisos que el administrador haya ajustado en perfiles existentes.
+ */
+export async function semillaBase(db: Db) {
+  await enTransaccion(db, null, async (trx) => {
+    for (const p of PERMISOS) {
+      await trx.insertInto('permiso').values({ codigo: p.codigo, modulo: p.modulo, descripcion: p.descripcion, etapa: p.etapa })
+        .onConflict((oc) => oc.column('codigo').doUpdateSet({ modulo: p.modulo, descripcion: p.descripcion, etapa: p.etapa })).execute();
+    }
+    for (const r of ROLES_INICIALES) {
+      const existe = await trx.selectFrom('rol').select('id').where('codigo', '=', r.codigo).executeTakeFirst();
+      if (existe) continue;
+      const rol = await trx.insertInto('rol').values({ codigo: r.codigo, nombre: r.nombre, descripcion: r.descripcion, es_sistema: true })
+        .returning('id').executeTakeFirstOrThrow();
+      if (r.permisos.length) {
+        await trx.insertInto('rol_permiso').values(r.permisos.map((p) => ({ rol_id: rol.id, permiso_codigo: p }))).execute();
+      }
+    }
+    for (const e of [{ codigo: 'ELEC', nombre: 'Eléctrica' }, { codigo: 'MEC', nombre: 'Mecánica' },
+      { codigo: 'INST', nombre: 'Instrumentación' }, { codigo: 'AUTO', nombre: 'Automatización' }]) {
+      await trx.insertInto('especialidad').values(e).onConflict((oc) => oc.column('codigo').doNothing()).execute();
+    }
+  });
+}
+
+/** Crea el administrador inicial si no existe ningún usuario. Debe cambiar la contraseña al ingresar. */
+export async function crearAdministradorInicial(db: Db, password: string, username = 'admin') {
+  const hay = await db.selectFrom('usuario').select('id').limit(1).executeTakeFirst();
+  if (hay) return null;
+  const rol = await db.selectFrom('rol').select('id').where('codigo', '=', 'ADMIN').executeTakeFirstOrThrow();
+  const hash = await hashPassword(password);
+  return enTransaccion(db, null, async (trx) => {
+    const u = await trx.insertInto('usuario').values({
+      username, nombres: 'Administrador', apellidos: 'General', password_hash: hash, debe_cambiar_password: true,
+    }).returning('id').executeTakeFirstOrThrow();
+    await trx.insertInto('usuario_rol').values({ usuario_id: u.id, rol_id: rol.id }).execute();
+    await registrarEvento(trx, { tipo: 'USUARIO_CREADO', usuarioId: null, entidad: 'usuario', entidadId: u.id, observaciones: 'Administrador inicial' });
+    return u.id;
+  });
+}
+
+/**
+ * Estructura inicial de la planta con las máquinas del documento maestro (5.1).
+ * Los nombres de planta, nave, área y los horarios de turno son supuestos editables desde administración.
+ */
+export async function semillaPlanta(db: Db) {
+  const hay = await db.selectFrom('planta').select('id').limit(1).executeTakeFirst();
+  if (hay) return false;
+  await enTransaccion(db, null, async (trx) => {
+    const planta = await trx.insertInto('planta').values({ codigo: 'P1', nombre: 'Planta Principal' }).returning('id').executeTakeFirstOrThrow();
+    const nave = await trx.insertInto('nave').values({ planta_id: planta.id, codigo: 'N1', nombre: 'Nave 1' }).returning('id').executeTakeFirstOrThrow();
+    const area = await trx.insertInto('area').values({ nave_id: nave.id, codigo: 'PROD', nombre: 'Producción' }).returning('id').executeTakeFirstOrThrow();
+    for (const t of [
+      { codigo: 'A', nombre: 'Turno A (mañana)', hora_inicio: '07:00', hora_fin: '15:00' },
+      { codigo: 'B', nombre: 'Turno B (tarde)', hora_inicio: '15:00', hora_fin: '23:00' },
+      { codigo: 'C', nombre: 'Turno C (noche)', hora_inicio: '23:00', hora_fin: '07:00' },
+    ]) await trx.insertInto('turno').values({ planta_id: planta.id, ...t }).execute();
+    for (const m of [
+      { codigo: 'HARTMANN-2', nombre: 'Hartmann 2' }, { codigo: 'HARTMANN-3', nombre: 'Hartmann 3' },
+      { codigo: 'TPM-1', nombre: 'TPM 1' }, { codigo: 'TPM-2', nombre: 'TPM 2' },
+    ]) {
+      const mq = await trx.insertInto('maquina').values({ area_id: area.id, ...m }).returning('id').executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'MAQUINA_CREADA', usuarioId: null, entidad: 'maquina', entidadId: mq.id, maquinaId: mq.id, observaciones: 'Carga inicial' });
+    }
+    const dep = await trx.insertInto('departamento').values([
+      { planta_id: planta.id, nombre: 'Producción' }, { planta_id: planta.id, nombre: 'Mantenimiento' },
+      { planta_id: planta.id, nombre: 'Prevención de Riesgos' }, { planta_id: planta.id, nombre: 'Gerencia' },
+    ]).returning(['id', 'nombre']).execute();
+    const id = (n: string) => dep.find((d) => d.nombre === n)!.id;
+    await trx.insertInto('puesto_trabajo').values([
+      { departamento_id: id('Producción'), nombre: 'Operador de producción' },
+      { departamento_id: id('Producción'), nombre: 'Supervisor de turno' },
+      { departamento_id: id('Mantenimiento'), nombre: 'Técnico eléctrico' },
+      { departamento_id: id('Mantenimiento'), nombre: 'Técnico mecánico' },
+      { departamento_id: id('Mantenimiento'), nombre: 'Supervisor eléctrico' },
+      { departamento_id: id('Mantenimiento'), nombre: 'Supervisor mecánico' },
+      { departamento_id: id('Prevención de Riesgos'), nombre: 'Prevencionista de riesgos' },
+      { departamento_id: id('Gerencia'), nombre: 'Gerente de planta' },
+    ]).execute();
+  });
+  return true;
+}
+
+/** Comprueba si la base ya tiene el esquema (para mensajes claros en la CLI). */
+export async function esquemaListo(db: Db) {
+  const r = await sql<{ ok: boolean }>`SELECT to_regclass('public.usuario') IS NOT NULL AS ok`.execute(db);
+  return r.rows[0]?.ok ?? false;
+}

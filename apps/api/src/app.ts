@@ -1,0 +1,61 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import { cargarConfig, type Config } from './core/config';
+import { crearDb, type Db } from './core/db';
+import { cargarSesion, COOKIE_SESION } from './core/acceso';
+import { ErrorSigi, manejarError } from './core/errores';
+import { rutasAuth } from './modules/auth/rutas';
+import { rutasAdmin } from './modules/admin/rutas';
+import { rutasActivos } from './modules/activos/rutas';
+import { rutasAuditoria } from './modules/auditoria/rutas';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    db: Db;
+    config: Config;
+  }
+}
+
+export async function construirApp(opciones: { config?: Partial<Config>; logger?: boolean } = {}): Promise<FastifyInstance> {
+  const config = cargarConfig(opciones.config);
+  const app = Fastify({ logger: opciones.logger ?? true, trustProxy: true, bodyLimit: 1_000_000 });
+  const db = crearDb(config.databaseUrl);
+
+  app.decorate('db', db);
+  app.decorate('config', config);
+  app.decorateRequest('usuario', null);
+  app.addHook('onClose', async () => { await db.destroy(); });
+
+  await app.register(helmet, { contentSecurityPolicy: false });
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+
+  app.setErrorHandler(manejarError);
+  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { codigo: 'NO_ENCONTRADO', mensaje: 'Ruta no encontrada' } }));
+
+  // Protección CSRF: toda petición que modifica datos debe incluir la cabecera X-SIGI.
+  // Un formulario de otro sitio no puede enviar cabeceras personalizadas sin pasar por CORS.
+  app.addHook('onRequest', async (req) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-sigi'] !== '1') {
+      throw new ErrorSigi(403, 'CSRF', 'Petición rechazada: falta la cabecera de seguridad');
+    }
+  });
+
+  app.addHook('preHandler', async (req) => {
+    req.usuario = await cargarSesion(db, req.cookies[COOKIE_SESION], config);
+  });
+
+  app.get('/api/salud', async () => {
+    await db.selectNoFrom((eb) => eb.val(1).as('ok')).execute();
+    return { estado: 'ok', hora_servidor: new Date().toISOString() };
+  });
+
+  await app.register(rutasAuth, { prefix: '/api/auth' });
+  await app.register(rutasAdmin, { prefix: '/api/admin' });
+  await app.register(rutasActivos, { prefix: '/api' });
+  await app.register(rutasAuditoria, { prefix: '/api' });
+
+  return app;
+}

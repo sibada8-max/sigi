@@ -1,0 +1,128 @@
+/**
+ * Catálogo de permisos de SIGI.
+ *
+ * Cada permiso es un código atómico. Los roles agrupan permisos y un usuario puede
+ * recibir permisos individuales (concedidos o denegados). La denegación individual prevalece.
+ *
+ * `etapa` indica en qué etapa del plan se implementa la función que el permiso protege.
+ * Los permisos de etapas futuras existen en el catálogo para que los roles se puedan
+ * configurar desde ya, pero la interfaz los muestra como "pendiente" hasta que su etapa exista.
+ */
+export interface DefinicionPermiso {
+  codigo: string;
+  modulo: string;
+  descripcion: string;
+  etapa: number;
+}
+
+export const PERMISOS = [
+  // Administración (etapa 1)
+  { codigo: 'admin.usuarios.ver', modulo: 'Administración', descripcion: 'Ver usuarios', etapa: 1 },
+  { codigo: 'admin.usuarios.gestionar', modulo: 'Administración', descripcion: 'Crear, modificar, desactivar usuarios y restablecer contraseñas', etapa: 1 },
+  { codigo: 'admin.roles.gestionar', modulo: 'Administración', descripcion: 'Crear perfiles y configurar permisos por rol y por usuario', etapa: 1 },
+  { codigo: 'admin.estructura.gestionar', modulo: 'Administración', descripcion: 'Gestionar plantas, naves, áreas, departamentos, puestos y especialidades', etapa: 1 },
+  { codigo: 'admin.turnos.gestionar', modulo: 'Administración', descripcion: 'Gestionar turnos', etapa: 1 },
+  { codigo: 'admin.maquinas.gestionar', modulo: 'Administración', descripcion: 'Crear y modificar máquinas', etapa: 1 },
+  { codigo: 'admin.responsabilidades.gestionar', modulo: 'Administración', descripcion: 'Asignar supervisores, técnicos y responsabilidades', etapa: 1 },
+  { codigo: 'admin.notificaciones.configurar', modulo: 'Administración', descripcion: 'Configurar reglas de notificación y escalamiento', etapa: 3 },
+  { codigo: 'admin.contratistas.gestionar', modulo: 'Administración', descripcion: 'Gestionar empresas contratistas', etapa: 6 },
+
+  // Activos y consulta general (etapa 1)
+  { codigo: 'maquinas.ver', modulo: 'Activos', descripcion: 'Ver máquinas dentro de su alcance', etapa: 1 },
+  { codigo: 'maquinas.ver_todas', modulo: 'Activos', descripcion: 'Ver todas las máquinas de la planta sin restricción de alcance', etapa: 1 },
+  { codigo: 'auditoria.ver', modulo: 'Auditoría', descripcion: 'Consultar eventos e historial de auditoría', etapa: 1 },
+
+  // Producción (etapa 2)
+  { codigo: 'produccion.registrar', modulo: 'Producción', descripcion: 'Registrar producción', etapa: 2 },
+  { codigo: 'produccion.ver', modulo: 'Producción', descripcion: 'Consultar registros de producción', etapa: 2 },
+  { codigo: 'falla.registrar', modulo: 'Producción', descripcion: 'Notificar fallas y detenciones', etapa: 2 },
+  { codigo: 'puesta_marcha.confirmar', modulo: 'Producción', descripcion: 'Confirmar la puesta en marcha de una máquina', etapa: 3 },
+
+  // Mantenimiento (etapa 3)
+  { codigo: 'solicitud.ver', modulo: 'Mantenimiento', descripcion: 'Consultar solicitudes de mantenimiento', etapa: 2 },
+  { codigo: 'solicitud.atender', modulo: 'Mantenimiento', descripcion: 'Aceptar, rechazar, derivar y ejecutar intervenciones', etapa: 3 },
+  { codigo: 'solicitud.asignar', modulo: 'Mantenimiento', descripcion: 'Asignar técnicos y priorizar intervenciones', etapa: 4 },
+  { codigo: 'preventivo.gestionar', modulo: 'Mantenimiento', descripcion: 'Programar mantenimiento preventivo', etapa: 4 },
+  { codigo: 'repuestos.gestionar', modulo: 'Mantenimiento', descripcion: 'Gestionar repuestos e inventario', etapa: 3 },
+
+  // Supervisión e indicadores
+  { codigo: 'supervision.panel', modulo: 'Supervisión', descripcion: 'Ver el panel general de planta', etapa: 4 },
+  { codigo: 'indicadores.ver', modulo: 'Indicadores', descripcion: 'Ver dashboards e indicadores', etapa: 7 },
+  { codigo: 'reportes.exportar', modulo: 'Indicadores', descripcion: 'Exportar reportes a Excel y PDF', etapa: 7 },
+
+  // Prevención de riesgos y LOTO (etapa 5)
+  { codigo: 'prevencion.matrices.gestionar', modulo: 'Prevención', descripcion: 'Crear y versionar matrices de riesgo', etapa: 5 },
+  { codigo: 'prevencion.procedimientos.gestionar', modulo: 'Prevención', descripcion: 'Crear y versionar procedimientos de trabajo', etapa: 5 },
+  { codigo: 'permiso_trabajo.solicitar', modulo: 'Prevención', descripcion: 'Solicitar permisos de trabajo', etapa: 5 },
+  { codigo: 'permiso_trabajo.aprobar', modulo: 'Prevención', descripcion: 'Autorizar o rechazar permisos de trabajo', etapa: 5 },
+  { codigo: 'inspeccion.registrar', modulo: 'Prevención', descripcion: 'Registrar inspecciones', etapa: 5 },
+  { codigo: 'loto.puntos.gestionar', modulo: 'LOTO', descripcion: 'Gestionar fichas de energía y puntos de aislamiento', etapa: 5 },
+  { codigo: 'loto.ejecutar', modulo: 'LOTO', descripcion: 'Ejecutar y verificar bloqueos físicos', etapa: 5 },
+  { codigo: 'loto.autorizar', modulo: 'LOTO', descripcion: 'Autorizar bloqueos y su retiro', etapa: 5 },
+
+  // Contratistas (etapa 6)
+  { codigo: 'contratistas.revisar', modulo: 'Contratistas', descripcion: 'Revisar y autorizar trabajos de contratistas', etapa: 6 },
+] as const satisfies readonly DefinicionPermiso[];
+
+export type CodigoPermiso = (typeof PERMISOS)[number]['codigo'];
+
+export const CODIGOS_PERMISO: readonly CodigoPermiso[] = PERMISOS.map((p) => p.codigo);
+
+/** Permisos que no se asignan nunca por defecto al administrador, para separar funciones de seguridad. */
+const SEGURIDAD: CodigoPermiso[] = ['permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar'];
+
+const SUPERVISOR_TURNO: CodigoPermiso[] = [
+  'maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver',
+  'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver',
+];
+
+const SUPERVISOR_ESPECIALIDAD: CodigoPermiso[] = [
+  ...SUPERVISOR_TURNO, 'solicitud.asignar', 'solicitud.atender', 'preventivo.gestionar',
+  'loto.ejecutar', 'loto.autorizar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar',
+];
+
+const TECNICO: CodigoPermiso[] = [
+  'maquinas.ver', 'solicitud.ver', 'solicitud.atender', 'loto.ejecutar', 'permiso_trabajo.solicitar', 'repuestos.gestionar',
+];
+
+export interface DefinicionRol {
+  codigo: string;
+  nombre: string;
+  descripcion: string;
+  permisos: readonly CodigoPermiso[];
+}
+
+/** Perfiles iniciales (sección 4.1 del documento maestro). Se cargan como datos y son editables. */
+export const ROLES_INICIALES: readonly DefinicionRol[] = [
+  {
+    codigo: 'ADMIN', nombre: 'Administrador general',
+    descripcion: 'Administra usuarios, perfiles, estructura de planta, turnos y máquinas.',
+    permisos: CODIGOS_PERMISO.filter((c) => !SEGURIDAD.includes(c)),
+  },
+  {
+    codigo: 'GERENTE', nombre: 'Gerente', descripcion: 'Consulta general, dashboards y reportes.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'solicitud.ver', 'supervision.panel', 'indicadores.ver', 'reportes.exportar', 'auditoria.ver'],
+  },
+  { codigo: 'SUPERVISOR_TURNO', nombre: 'Supervisor de turno', descripcion: 'Supervisa el estado de la planta durante su turno.', permisos: SUPERVISOR_TURNO },
+  { codigo: 'SUPERVISOR_ELECTRICO', nombre: 'Supervisor eléctrico', descripcion: 'Supervisión de turno más gestión del área eléctrica.', permisos: SUPERVISOR_ESPECIALIDAD },
+  { codigo: 'SUPERVISOR_MECANICO', nombre: 'Supervisor mecánico', descripcion: 'Supervisión de turno más gestión del área mecánica.', permisos: SUPERVISOR_ESPECIALIDAD },
+  {
+    codigo: 'OPERADOR', nombre: 'Operador de producción', descripcion: 'Registra producción y notifica fallas en sus máquinas.',
+    permisos: ['maquinas.ver', 'produccion.registrar', 'falla.registrar', 'puesta_marcha.confirmar'],
+  },
+  { codigo: 'TECNICO_ELECTRICO', nombre: 'Técnico eléctrico', descripcion: 'Atiende solicitudes eléctricas.', permisos: TECNICO },
+  { codigo: 'TECNICO_MECANICO', nombre: 'Técnico mecánico', descripcion: 'Atiende solicitudes mecánicas.', permisos: TECNICO },
+  {
+    codigo: 'PREVENCIONISTA', nombre: 'Prevencionista de riesgos', descripcion: 'Gestiona matrices, procedimientos, permisos de trabajo y LOTO.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'solicitud.ver', 'prevencion.matrices.gestionar', 'prevencion.procedimientos.gestionar',
+      'permiso_trabajo.aprobar', 'inspeccion.registrar', 'loto.puntos.gestionar', 'loto.autorizar', 'contratistas.revisar', 'indicadores.ver'],
+  },
+  {
+    codigo: 'CONTRATISTA', nombre: 'Personal contratista',
+    descripcion: 'Acceso solo por el portal externo (etapa 6). No tiene permisos internos.', permisos: [],
+  },
+  {
+    codigo: 'AUDITOR', nombre: 'Auditor o consulta', descripcion: 'Lectura de todo el sistema, incluida la auditoría. Sin escritura.',
+    permisos: ['admin.usuarios.ver', 'maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'solicitud.ver', 'supervision.panel', 'indicadores.ver', 'auditoria.ver'],
+  },
+];

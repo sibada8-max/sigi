@@ -1,0 +1,17 @@
+{
+  "name": "sigi",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SIGI – Sistema Integral de Gestión Industrial",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "db:migrate": "npm run migrate -w @sigi/api",
+    "db:seed": "npm run seed -w @sigi/api --",
+    "dev:api": "npm run dev -w @sigi/api",
+    "dev:web": "npm run dev -w @sigi/web",
+    "build": "npm run build -w @sigi/api && npm run build -w @sigi/web",
+    "test": "npm run test -w @sigi/api",
+    "typecheck": "npm run typecheck -w @sigi/shared && npm run typecheck -w @sigi/api && npm run typecheck -w @sigi/web"
+  },
+  "engines": { "node": ">=22" }
+}
