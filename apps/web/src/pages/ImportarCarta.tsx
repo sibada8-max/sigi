@@ -11,14 +11,16 @@ interface LineaPropuesta {
   n: number; equipo: string | null; descripcion: string; seccion: string | null; ejecutores: string | null; n_ejecutores: number | null; horas: number | null;
   hora_inicio: string | null; hora_fin: string | null; es_bloqueo: boolean; incluir: boolean; maquina_id: string | null; responsable_id: string | null;
   especialidad_id: string | null; duracion_estimada_min: number; duracion_supuesta: boolean; requiere_loto: boolean; descripcion_orden: string | null;
-  personas: { texto: string; usuario: string | null }[];
+  personas: { texto: string; usuario: string | null }[]; ejecutores_ids: string[]; sin_usuario: string[];
 }
 interface Propuesta {
   archivo: { id: string; nombre: string }; titulo: string | null; fecha: string | null; encabezados: string[];
   requisitos_produccion: string[]; advertencias: string[]; lineas: LineaPropuesta[];
 }
 interface Fila { incluir: boolean; maquina_id: string; titulo: string; responsable_id: string; especialidad_id: string; duracion: string;
-  hora_inicio: string; hora_fin: string; requiere_loto: boolean; equipo: string; ejecutores: string; descripcion: string }
+  hora_inicio: string; hora_fin: string; requiere_loto: boolean; equipo: string; ejecutores: string; descripcion: string;
+  ejecutores_ids: string[]; matriz_familia_id: string; procedimiento_familia_id: string }
+interface DocVigente { id: string; familia_id: string; codigo: string; estado: string; maquinas: string | null; titulo?: string; nombre_actividad?: string }
 
 /**
  * Importar la carta Gantt (PDF) de una detención programada. SIGI lee el PDF y propone los trabajos;
@@ -29,6 +31,8 @@ export function ImportarCarta() {
   const navegar = useNavigate();
   const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
   const maquinas = useQuery({ queryKey: ['maquinas'], queryFn: () => api.get<Maquina[]>('/maquinas') });
+  const mats = useQuery({ queryKey: ['matrices', 'vigentes'], queryFn: () => api.get<DocVigente[]>('/matrices') });
+  const procs = useQuery({ queryKey: ['procedimientos', 'vigentes'], queryFn: () => api.get<DocVigente[]>('/procedimientos') });
   const [archivo, setArchivo] = useState<File | null>(null);
   const [prop, setProp] = useState<Propuesta | null>(null);
   const [cab, setCab] = useState({ titulo: '', fecha: '', requisitos: '', descripcion: '' });
@@ -44,6 +48,7 @@ export function ImportarCarta() {
         incluir: l.incluir, maquina_id: l.maquina_id ?? '', titulo: l.descripcion.slice(0, 200), responsable_id: l.responsable_id ?? '', especialidad_id: l.especialidad_id ?? '',
         duracion: String(l.duracion_estimada_min), hora_inicio: l.hora_inicio ?? '', hora_fin: l.hora_fin ?? '', requiere_loto: l.requiere_loto,
         equipo: l.equipo ?? '', ejecutores: l.ejecutores ?? '', descripcion: l.descripcion_orden ?? '',
+        ejecutores_ids: l.ejecutores_ids, matriz_familia_id: '', procedimiento_familia_id: '',
       })));
     },
   });
@@ -56,13 +61,16 @@ export function ImportarCarta() {
       ordenes: incluidas.map((f) => ({
         maquina_id: f.maquina_id, titulo: f.titulo, descripcion: f.descripcion || null, especialidad_id: f.especialidad_id || null, responsable_id: f.responsable_id || null,
         fecha_programada: cab.fecha, duracion_estimada_min: Number(f.duracion), requiere_loto: f.requiere_loto, equipo: f.equipo || null, ejecutores: f.ejecutores || null,
-        hora_inicio: f.hora_inicio || null, hora_fin: f.hora_fin || null,
+        hora_inicio: f.hora_inicio || null, hora_fin: f.hora_fin || null, ejecutores_ids: f.ejecutores_ids.filter((x) => x !== f.responsable_id),
+        matriz_familia_id: f.matriz_familia_id || null, procedimiento_familia_id: f.procedimiento_familia_id || null,
       })),
     }),
     onSuccess: (r) => { for (const k of ['programas', 'ordenes', 'panel-tecnico']) void qc.invalidateQueries({ queryKey: [k] }); navegar(`/app/programas/${r.id}`); },
   });
   const cambiar = (i: number, c: Partial<Fila>) => setFilas(filas.map((f, j) => (j === i ? { ...f, ...c } : f)));
   const equipos = [...new Set(filas.map((f) => f.equipo))];
+  const docEquipo = (eq: string, c: Partial<Fila>) => setFilas(filas.map((f) => (f.equipo === eq && !prop?.lineas[filas.indexOf(f)]?.es_bloqueo ? { ...f, ...c } : f)));
+  const sinUsuario = [...new Set(prop?.lineas.flatMap((l) => l.sin_usuario) ?? [])];
   const maquinaEquipo = (eq: string, maquina_id: string) => setFilas(filas.map((f) => (f.equipo === eq ? { ...f, maquina_id, responsable_id: f.maquina_id === maquina_id ? f.responsable_id : '' } : f)));
 
   return (
@@ -91,6 +99,9 @@ export function ImportarCarta() {
           </div>
 
           <h2>Trabajos leídos ({filas.length}) · se crearán {incluidas.length}</h2>
+          {sinUsuario.length > 0 && <div className="alerta error">
+            <b>Ejecutores de la carta sin usuario en SIGI:</b> {sinUsuario.join(', ')}. No recibirán el aviso. Pida al administrador que los cree
+            (perfil de técnico de turno o de horario administrativo) y luego agréguelos en cada orden con "Ejecutores".</div>}
           <div className="alerta info">
             Las líneas de <b>bloqueo</b> del eléctrico de turno no se crean como órdenes: cada trabajo que interviene el equipo tiene su propio procedimiento LOTO
             con firma de prevención, y el bloqueo de la carta queda anotado en su descripción. Puede incluirlas si lo necesita.
@@ -99,11 +110,18 @@ export function ImportarCarta() {
             <div key={eq} className="tarjeta" style={{ padding: 0 }}>
               <div className="cabecera" style={{ padding: '10px 12px' }}>
                 <b>{eq || 'Sin equipo'}</b>
-                <label style={{ fontSize: '0.85rem' }}>Máquina para todo el equipo{' '}
+                <span className="acciones" style={{ fontSize: '0.85rem' }}>
+                <select aria-label={`Matriz de ${eq}`} value={filas.find((f) => f.equipo === eq && f.incluir)?.matriz_familia_id ?? ''} onChange={(e) => docEquipo(eq, { matriz_familia_id: e.target.value })}>
+                  <option value="">Sin matriz de riesgo</option>{mats.data?.filter((x) => x.estado === 'VIGENTE').map((x) => <option key={x.id} value={x.familia_id}>{x.codigo} · {x.titulo}</option>)}
+                </select>
+                <select aria-label={`Procedimiento de ${eq}`} value={filas.find((f) => f.equipo === eq && f.incluir)?.procedimiento_familia_id ?? ''} onChange={(e) => docEquipo(eq, { procedimiento_familia_id: e.target.value })}>
+                  <option value="">Sin procedimiento</option>{procs.data?.filter((x) => x.estado === 'VIGENTE').map((x) => <option key={x.id} value={x.familia_id}>{x.codigo} · {x.nombre_actividad}</option>)}
+                </select>
+                <label>Máquina para todo el equipo{' '}
                   <select aria-label={`Máquina de ${eq}`} value="" onChange={(e) => e.target.value && maquinaEquipo(eq, e.target.value)}>
                     <option value="">Elegir…</option>{maquinas.data?.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
                   </select>
-                </label>
+                </label></span>
               </div>
               <div className="tabla-caja"><table>
                 <thead><tr><th>Crear</th><th>Trabajo</th><th>Máquina *</th><th>Responsable</th><th>Especialidad</th><th>Min</th><th>Horario</th><th>LOTO</th><th>Ejecutores (carta)</th></tr></thead>

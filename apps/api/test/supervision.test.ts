@@ -198,6 +198,28 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     expect(ind.preventivo.ejecutadas).toBeGreaterThanOrEqual(1);
   });
 
+  it('indicadores del día: la falla de hoy aparece en el día, en su hora y dentro del total del mes', async () => {
+    const x = await escenario();
+    const f = await hoy();
+    await notificar(x);
+    const r = await x.sup.c.get(`/api/supervision/indicadores/dia?fecha=${sumarDias(f, 5)}`);
+    expect(r.statusCode).toBe(200);
+    const d = r.json();
+    expect(d.fecha).toBe(f); // una fecha futura se limita a hoy
+    expect(d.serie).toHaveLength(Number(f.slice(8)));
+    expect(d.serie.at(-1).fecha).toBe(f);
+    expect(d.dia.fallas).toBeGreaterThanOrEqual(1);
+    expect(d.mes.fallas).toBeGreaterThanOrEqual(d.dia.fallas);
+    expect(d.por_hora).toHaveLength(24);
+    expect(d.por_hora.reduce((a: number, h: { fallas: number }) => a + h.fallas, 0)).toBe(d.dia.fallas);
+    const m = d.por_maquina.find((y: { maquina_id: string }) => y.maquina_id === x.maquina.id);
+    expect(m.fallas_dia).toBe(1);
+    expect(m.fallas_mes).toBe(1);
+    expect(m.segundos_mes).toBeGreaterThanOrEqual(m.segundos_dia);
+    // Un técnico no ve indicadores.
+    expect((await x.tec.c.get('/api/supervision/indicadores/dia')).statusCode).toBe(403);
+  });
+
   it('un plan por horas genera la orden cuando la lectura del horómetro alcanza el intervalo', async () => {
     const x = await escenario();
     expect((await x.tec.c.post('/api/preventivo/lecturas', { maquina_id: x.maquina.id, tipo: 'HORAS', valor: 1000 })).statusCode).toBe(201);

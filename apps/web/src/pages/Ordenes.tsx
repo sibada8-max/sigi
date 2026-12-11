@@ -17,10 +17,30 @@ export interface FilaOrden {
   especialidad: string | null; plan_codigo: string | null; frecuencia: string | null; responsable: string | null; dias: number; loto: string | null;
   iniciada_en: string | null; ejecutada_en: string | null; motivo_cierre: string | null; reprogramada_desde: string | null;
   equipo?: string | null; ejecutores?: string | null; hora_inicio?: string | null; hora_fin?: string | null;
+  ejecutores_nombres?: string | null; matriz_familia_id?: string | null; procedimiento_familia_id?: string | null;
+}
+export interface PeligroMatriz { id: string; orden: number; peligro: string; riesgo: string; probabilidad: number; consecuencia: number; nivel: number; controles: string; medidas_preventivas: string | null; responsable: string | null }
+/** Nivel de riesgo (probabilidad × consecuencia, 1 a 25): bajo, medio, alto o crítico. */
+export function NivelRiesgo({ nivel }: { nivel: number }) {
+  const [clase, texto] = nivel >= 15 ? ['rojo', 'Crítico'] : nivel >= 10 ? ['rojo', 'Alto'] : nivel >= 5 ? ['amarillo', 'Medio'] : ['verde', 'Bajo'];
+  return <span className={`estado ${clase}`}>{nivel} · {texto}</span>;
+}
+export function TablaPeligros({ peligros }: { peligros: PeligroMatriz[] }) {
+  return (
+    <div className="tabla-caja"><table>
+      <thead><tr><th>Peligro</th><th>Riesgo</th><th>Nivel</th><th>Controles</th><th>Medidas preventivas</th></tr></thead>
+      <tbody>{peligros.map((p) => <tr key={p.id}><td>{p.peligro}</td><td>{p.riesgo}</td><td><NivelRiesgo nivel={p.nivel} /></td><td>{p.controles}</td><td>{p.medidas_preventivas ?? '—'}{p.responsable ? ` · ${p.responsable}` : ''}</td></tr>)}</tbody>
+    </table></div>
+  );
 }
 interface DetalleOrden extends Omit<FilaOrden, 'loto'> {
   trabajo_realizado: string | null; observaciones: string | null; contador_valor: string | null; iniciada_por: string | null; ejecutada_por: string | null;
-  creada_en: string; loto: PermisoOrden[]; soy_responsable: boolean; inicio_loto_mio: boolean;
+  creada_en: string; loto: PermisoOrden[]; soy_responsable: boolean; soy_ejecutor: boolean; inicio_loto_mio: boolean;
+  ejecutores_lista: { id: string; nombre: string }[];
+  matriz: { id: string; codigo: string; version: number; titulo: string; actividad: string | null; estado: string; peligros: PeligroMatriz[] } | null;
+  procedimiento: { id: string; codigo: string; version: number; nombre_actividad: string; estado: string; epp: string | null; secuencia: string[];
+    condiciones_seguridad: string | null; archivo_id: string | null; archivo_nombre: string | null } | null;
+  documentos_maquina: { matrices: { id: string; codigo: string; titulo: string }[]; procedimientos: { id: string; codigo: string; titulo: string }[] };
   plan: { id: string; codigo: string; frecuencia: string; intervalo: number; procedimiento_id: string | null; procedimiento_nombre: string | null } | null;
   repuestos: { id: string; descripcion: string; cantidad: string; unidad: string }[];
   eventos: { id: string; tipo: string; ocurrido_en: string; observaciones: string | null; usuario: string | null }[];
@@ -70,7 +90,7 @@ export function SelectorTecnico({ maquinaId, valor, alCambiar, id = 'tec', vacio
   );
 }
 
-type Dialogo = null | 'terminar' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar' | 'loto-rechazar' | 'reprogramar' | 'incumplir' | 'anular' | 'asignar';
+type Dialogo = null | 'terminar' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar' | 'loto-rechazar' | 'reprogramar' | 'incumplir' | 'anular' | 'asignar' | 'ejecutores' | 'documentos';
 
 /** Detalle de una orden de trabajo: ejecución con LOTO completo, cierre con clave y gestión (reprogramar, incumplir, anular, asignar). */
 export function DetalleOrden() {
@@ -109,6 +129,8 @@ export function DetalleOrden() {
   }
   if (gestor && o.estado === 'PROGRAMADA') {
     b('asig', o.responsable ? 'Cambiar responsable' : 'Asignar responsable', () => setDialogo('asignar'), 'btn secundario');
+    b('ejec', 'Ejecutores', () => setDialogo('ejecutores'), 'btn secundario');
+    b('docs', 'Matriz y procedimiento', () => setDialogo('documentos'), 'btn secundario');
     b('rep', 'Reprogramar', () => setDialogo('reprogramar'), 'btn secundario');
     b('inc', 'Registrar incumplimiento', () => setDialogo('incumplir'), 'btn secundario');
     b('anu', 'Anular', () => setDialogo('anular'), 'btn secundario');
@@ -135,6 +157,7 @@ export function DetalleOrden() {
           <p><b>Máquina:</b> <Link to={`/app/maquinas/${o.maquina_id}`}>{o.maquina}</Link> ({o.nave} · {o.area}){o.equipo ? ` · ${o.equipo}` : ''}</p>
           <p><b>Fecha programada:</b> {o.fecha_programada}{o.hora_inicio ? ` · ${o.hora_inicio}–${o.hora_fin ?? ''}` : ''} · {o.duracion_estimada_min} min estimados</p>
           <p><b>Responsable:</b> {o.responsable ?? 'Sin asignar'}{o.especialidad ? ` · ${o.especialidad}` : ''}{o.ejecutores ? ` · Programa: ${o.ejecutores}` : ''}</p>
+          {o.ejecutores_lista.length > 0 && <p><b>Ejecutores:</b> {o.ejecutores_lista.map((e) => e.nombre).join(', ')}</p>}
           <p><b>LOTO:</b> {o.requiere_loto ? 'Obligatorio (procedimiento completo con firma de prevención)' : 'No requerido por el plan'}</p>
           {o.plan && <p><b>Plan:</b> {o.plan.codigo} · {textoFrecuencia(o.plan.frecuencia, o.plan.intervalo)}
             {o.plan.procedimiento_id && <> · <a href={`/api/archivos/${o.plan.procedimiento_id}`} target="_blank" rel="noreferrer">Procedimiento: {o.plan.procedimiento_nombre}</a></>}</p>}
@@ -151,6 +174,7 @@ export function DetalleOrden() {
           {o.repuestos.length > 0 && <><b>Repuestos</b><ul>{o.repuestos.map((r) => <li key={r.id}>{r.descripcion}: {Number(r.cantidad)} {r.unidad}</li>)}</ul></>}
         </div>
       </div>
+      <SeguridadOrden o={o} />
       {o.loto.length > 0 && (
         <div className="tarjeta"><h2>Permiso LOTO</h2>
           {o.loto.map((p) => <PasosLoto key={p.id} p={{ ...p, tecnico: p.tecnico, firmado_por: p.firmado_por_nombre, en_camino_por: p.en_camino_por_nombre, autoverificacion_disponible: false } as PermisoLoto} />)}
@@ -171,6 +195,8 @@ export function DetalleOrden() {
       {dialogo === 'incumplir' && <DialogoMotivo titulo="Registrar incumplimiento" ayuda="La orden queda incumplida y el plan continúa con el periodo siguiente." ruta={`/ordenes/${id}/incumplir`} alListo={() => hecho('Incumplimiento registrado.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'anular' && <DialogoMotivo titulo="Anular orden" ruta={`/ordenes/${id}/anular`} alListo={() => hecho('Orden anulada.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'reprogramar' && <DialogoReprogramar id={o.id} atrasada={o.dias < 0} alListo={() => hecho('Orden reprogramada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'ejecutores' && <DialogoEjecutores o={o} alListo={() => hecho('Ejecutores actualizados; los nuevos fueron notificados.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'documentos' && <DialogoDocumentos o={o} alListo={() => hecho('Matriz y procedimiento actualizados.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'asignar' && <DialogoAsignar o={o} alListo={() => hecho('Responsable asignado y notificado.')} alCerrar={() => setDialogo(null)} />}
     </div>
   );
@@ -294,6 +320,87 @@ function DialogoTerminar({ o, lotoFirmado, alListo, alCerrar }: { o: DetalleOrde
         {lotoFirmado && <label className="casilla"><input type="checkbox" checked={retiro} onChange={(x) => setRetiro(x.target.checked)} required /> Retiré mis candados según el procedimiento LOTO (cada persona retira solo su propio candado)</label>}
         <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
         <button className="btn exito" type="submit" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Confirmar trabajo finalizado'}</button>
+      </form>
+    </Modal>
+  );
+}
+
+/** Seguridad del trabajo: matriz de riesgo y procedimiento que publicó prevención (pedido de planta). */
+function SeguridadOrden({ o }: { o: DetalleOrden }) {
+  const aplicada = !!o.iniciada_en;
+  const otros = o.documentos_maquina.matrices.length + o.documentos_maquina.procedimientos.length;
+  return (
+    <div className="tarjeta">
+      <h2>Seguridad del trabajo</h2>
+      {!o.matriz && !o.procedimiento && <p className="vacio">Esta orden no tiene matriz de riesgo ni procedimiento asociados.</p>}
+      {o.matriz && (
+        <>
+          <h3 style={{ marginBottom: 4 }}>Matriz de riesgo: <Link to={`/app/prevencion/matrices/${o.matriz.id}`}>{o.matriz.codigo} v{o.matriz.version}</Link> · {o.matriz.titulo}</h3>
+          <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)', margin: '0 0 6px' }}>{aplicada ? 'Versión vigente al iniciar el trabajo' : 'Versión vigente'}{o.matriz.estado !== 'VIGENTE' ? ` (hoy ${o.matriz.estado.toLowerCase()})` : ''}</p>
+          <TablaPeligros peligros={o.matriz.peligros} />
+        </>
+      )}
+      {o.procedimiento && (
+        <>
+          <h3 style={{ marginBottom: 4 }}>Procedimiento: <Link to={`/app/prevencion/procedimientos/${o.procedimiento.id}`}>{o.procedimiento.codigo} v{o.procedimiento.version}</Link> · {o.procedimiento.nombre_actividad}</h3>
+          {o.procedimiento.epp && <p><b>Elementos de protección personal:</b> {o.procedimiento.epp}</p>}
+          {o.procedimiento.condiciones_seguridad && <p><b>Condiciones de seguridad:</b> {o.procedimiento.condiciones_seguridad}</p>}
+          {o.procedimiento.secuencia.length > 0 && <><b>Secuencia de trabajo</b><ol>{o.procedimiento.secuencia.map((p, i) => <li key={i}>{p}</li>)}</ol></>}
+          {o.procedimiento.archivo_id && <p><a className="btn secundario" href={`/api/archivos/${o.procedimiento.archivo_id}`} target="_blank" rel="noreferrer">Ver procedimiento en PDF ({o.procedimiento.archivo_nombre})</a></p>}
+        </>
+      )}
+      {otros > 0 && (
+        <p style={{ fontSize: '0.9rem' }}><b>Otros documentos vigentes de la máquina:</b>{' '}
+          {[...o.documentos_maquina.matrices.map((m) => <Link key={m.id} to={`/app/prevencion/matrices/${m.id}`}>{m.codigo} {m.titulo}</Link>),
+            ...o.documentos_maquina.procedimientos.map((p) => <Link key={p.id} to={`/app/prevencion/procedimientos/${p.id}`}>{p.codigo} {p.titulo}</Link>)]
+            .flatMap((x, i) => (i ? [<span key={`s${i}`}> · </span>, x] : [x]))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DialogoEjecutores({ o, alListo, alCerrar }: { o: DetalleOrden; alListo: () => void; alCerrar: () => void }) {
+  const q = useQuery({ queryKey: ['tecnicos-maquina', o.maquina_id], queryFn: () => api.get<{ id: string; nombres: string; apellidos: string; especialidad: string | null }[]>(`/maquinas/${o.maquina_id}/tecnicos`) });
+  const [sel, setSel] = useState<string[]>(o.ejecutores_lista.map((e) => e.id));
+  const m = useMutation({ mutationFn: () => api.put(`/ordenes/${o.id}/ejecutores`, { ejecutores_ids: sel }), onSuccess: alListo });
+  return (
+    <Modal titulo="Ejecutores del trabajo" alCerrar={alCerrar}>
+      <form onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+        <p>Los ejecutores ven esta orden como propia, reciben el aviso y ven la matriz de riesgo y el procedimiento.</p>
+        <MensajeError error={m.error} />
+        {q.data?.filter((t) => t.id !== o.responsable_id).map((t) => (
+          <label key={t.id} className="casilla"><input type="checkbox" checked={sel.includes(t.id)} onChange={(e) => setSel(e.target.checked ? [...sel, t.id] : sel.filter((x) => x !== t.id))} />
+            {t.nombres} {t.apellidos}{t.especialidad ? ` · ${t.especialidad}` : ''}</label>
+        ))}
+        <button className="btn" type="submit" disabled={m.isPending}>Guardar y notificar</button>
+      </form>
+    </Modal>
+  );
+}
+
+interface DocVigente { id: string; familia_id: string; codigo: string; estado: string; maquinas: string | null }
+function DialogoDocumentos({ o, alListo, alCerrar }: { o: DetalleOrden; alListo: () => void; alCerrar: () => void }) {
+  const mats = useQuery({ queryKey: ['matrices', 'vigentes'], queryFn: () => api.get<(DocVigente & { titulo: string })[]>('/matrices') });
+  const procs = useQuery({ queryKey: ['procedimientos', 'vigentes'], queryFn: () => api.get<(DocVigente & { nombre_actividad: string })[]>('/procedimientos') });
+  const [d, setD] = useState({ matriz_familia_id: o.matriz_familia_id ?? '', procedimiento_familia_id: o.procedimiento_familia_id ?? '' });
+  const m = useMutation({ mutationFn: () => api.put(`/ordenes/${o.id}/seguridad`, { matriz_familia_id: d.matriz_familia_id || null, procedimiento_familia_id: d.procedimiento_familia_id || null }), onSuccess: alListo });
+  const orden = <T extends DocVigente>(xs: T[] = []) => xs.filter((x) => x.estado === 'VIGENTE')
+    .sort((a, b) => Number(!(a.maquinas ?? '').includes(o.maquina)) - Number(!(b.maquinas ?? '').includes(o.maquina)));
+  return (
+    <Modal titulo="Matriz de riesgo y procedimiento" alCerrar={alCerrar}>
+      <form onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+        <p>Solo se pueden asociar documentos publicados por prevención. Al iniciar el trabajo queda registrada la versión vigente.</p>
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="doc-mat">Matriz de riesgo</label>
+          <select id="doc-mat" value={d.matriz_familia_id} onChange={(e) => setD({ ...d, matriz_familia_id: e.target.value })}>
+            <option value="">Sin matriz</option>{orden(mats.data).map((x) => <option key={x.id} value={x.familia_id}>{x.codigo} · {x.titulo}{x.maquinas ? ` (${x.maquinas})` : ''}</option>)}
+          </select></div>
+        <div className="campo"><label htmlFor="doc-proc">Procedimiento de trabajo</label>
+          <select id="doc-proc" value={d.procedimiento_familia_id} onChange={(e) => setD({ ...d, procedimiento_familia_id: e.target.value })}>
+            <option value="">Sin procedimiento</option>{orden(procs.data).map((x) => <option key={x.id} value={x.familia_id}>{x.codigo} · {x.nombre_actividad}{x.maquinas ? ` (${x.maquinas})` : ''}</option>)}
+          </select></div>
+        <button className="btn" type="submit" disabled={m.isPending}>Guardar</button>
       </form>
     </Modal>
   );

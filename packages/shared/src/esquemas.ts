@@ -340,6 +340,8 @@ export const esquemaPlanPreventivo = z.object({
   contador_base: z.coerce.number().min(0).nullable().optional(),
   aviso_dias: z.coerce.number().int().min(0).max(60).default(3),
   procedimiento_id: uuidOpcional,
+  matriz_familia_id: uuidOpcional,
+  procedimiento_familia_id: uuidOpcional,
   activo: z.boolean().optional(),
 }).refine((d) => esPorContador(d.frecuencia) || !!d.proxima_fecha, { message: 'Indique la fecha de la primera ejecución', path: ['proxima_fecha'] });
 
@@ -355,6 +357,10 @@ export const esquemaOrdenManual = z.object({
   programa_id: uuidOpcional,
   equipo: textoOpcional(120),
   ejecutores: textoOpcional(300),
+  /** Personas que ejecutan el trabajo (además del responsable): reciben el aviso y ven la orden como propia. */
+  ejecutores_ids: z.array(uuid).max(20).default([]),
+  matriz_familia_id: uuidOpcional,
+  procedimiento_familia_id: uuidOpcional,
   hora_inicio: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
   hora_fin: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
 }).refine((d) => !d.hora_inicio || !d.hora_fin || d.hora_fin > d.hora_inicio, { message: 'La hora de término debe ser posterior al inicio', path: ['hora_fin'] });
@@ -379,6 +385,8 @@ export const esquemaLectura = z.object({
   maquina_id: uuid, tipo: z.enum(['HORAS', 'CICLOS']), valor: z.coerce.number().min(0, 'La lectura no puede ser negativa'), observaciones: textoOpcional(500),
 });
 export const esquemaAsignarOrden = z.object({ responsable_id: uuid });
+export const esquemaEjecutoresOrden = z.object({ ejecutores_ids: z.array(uuid).max(20) });
+export const esquemaSeguridadOrden = z.object({ matriz_familia_id: uuidOpcional, procedimiento_familia_id: uuidOpcional });
 export const esquemaReprogramar = z.object({ fecha_programada: fecha, motivo });
 export const esquemaCerrarOrden = z.object({ motivo });
 export const esquemaTerminarOrden = z.object({
@@ -388,4 +396,49 @@ export const esquemaTerminarOrden = z.object({
   contador_valor: z.coerce.number().min(0).nullable().optional(),
   repuestos: z.array(esquemaRepuestoUsado).max(50).default([]),
   retiro_candados: z.boolean().optional(),
+});
+
+// ---------------------------------------------------------------------
+// Etapa 5: prevención de riesgos (9.1, 9.2) y ficha LOTO por máquina (10)
+// ---------------------------------------------------------------------
+export const TIPOS_ENERGIA = ['ELECTRICA', 'NEUMATICA', 'HIDRAULICA', 'MECANICA', 'TERMICA', 'ALMACENADA', 'QUIMICA', 'GRAVITACIONAL', 'OTRA'] as const;
+export const NOMBRES_ENERGIA: Record<(typeof TIPOS_ENERGIA)[number], string> = {
+  ELECTRICA: 'Eléctrica', NEUMATICA: 'Neumática', HIDRAULICA: 'Hidráulica', MECANICA: 'Mecánica', TERMICA: 'Térmica',
+  ALMACENADA: 'Almacenada (resortes, condensadores, acumuladores)', QUIMICA: 'Química', GRAVITACIONAL: 'Gravitacional', OTRA: 'Otra',
+};
+export const NOMBRES_ESTADO_DOCUMENTO = { BORRADOR: 'Borrador', VIGENTE: 'Vigente', OBSOLETA: 'Obsoleta' } as const;
+
+const textoReq = (min: number, max: number, msg = `Mínimo ${min} caracteres`) => z.string().trim().min(min, msg).max(max);
+
+export const esquemaPeligro = z.object({
+  peligro: textoReq(2, 500), riesgo: textoReq(2, 500),
+  probabilidad: z.coerce.number().int().min(1).max(5), consecuencia: z.coerce.number().int().min(1).max(5),
+  controles: textoReq(2, 2000, 'Defina los controles'), medidas_preventivas: textoOpcional(2000), responsable: textoOpcional(200),
+});
+export const esquemaMatriz = z.object({
+  titulo: textoReq(3, 200), actividad: textoOpcional(300), descripcion: textoOpcional(4000),
+  maquinas: z.array(uuid).max(200).default([]),
+  peligros: z.array(esquemaPeligro).max(200).default([]),
+});
+export const esquemaPublicar = z.object({ motivo_cambio: textoOpcional(1000) });
+
+export const esquemaProcedimiento = z.object({
+  nombre_actividad: textoReq(3, 200), descripcion: textoOpcional(4000), equipos: textoOpcional(2000), herramientas: textoOpcional(2000),
+  riesgos: textoOpcional(4000), epp: textoOpcional(2000),
+  secuencia: z.array(z.string().trim().min(2, 'Paso vacío').max(1000)).max(100).default([]),
+  medidas_preventivas: textoOpcional(4000), condiciones_seguridad: textoOpcional(4000), responsables: textoOpcional(1000),
+  archivo_id: uuidOpcional, matriz_familia_id: uuidOpcional,
+  maquinas: z.array(uuid).max(200).default([]),
+});
+
+export const esquemaFichaLoto = z.object({
+  energias: z.array(z.enum(TIPOS_ENERGIA)).max(TIPOS_ENERGIA.length),
+  otras_energias: textoOpcional(500), observaciones: textoOpcional(4000), obligatoria: z.boolean().default(false),
+});
+export const esquemaPuntoAislamiento = z.object({
+  codigo: z.string().trim().regex(/^[A-Za-z0-9._/-]{1,40}$/, 'Use letras, números, punto, guion o barra (máx. 40)'),
+  orden: z.coerce.number().int().min(1).max(999).default(1),
+  ubicacion: textoReq(2, 300), descripcion: textoReq(2, 1000), tipo_energia: z.enum(TIPOS_ENERGIA), dispositivo: textoReq(2, 300),
+  foto_id: uuidOpcional, instrucciones: textoReq(3, 4000, 'Indique cómo aislar'), metodo_verificacion: textoReq(3, 2000, 'Indique cómo verificar energía cero'),
+  activo: z.boolean().default(true),
 });

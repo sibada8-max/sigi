@@ -2,6 +2,32 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.5.0] Indicadores del día y del mes; etapa 5 parte 1 (prevención) · 2026-12-11
+
+Pedidos de Luis Sibada: (1) ver en los indicadores gráficos del día y lo que ese día representa en el mes; (2) que los ejecutores nombrados en la carta Gantt vean sus trabajos en su usuario, con aviso, matriz de riesgo y procedimiento, documentos que preparan y suben los prevencionistas.
+
+### Agregado: indicadores del día y del mes
+- Supervisión → Indicadores tiene ahora dos vistas: **"Día y mes (gráficos)"** (por defecto) y "Periodo (tablas)" (la anterior).
+- Se elige un día (hoy por defecto; nave y especialidad opcionales). Tarjetas con el valor del día y su porcentaje del mes: fallas reportadas, tiempo de máquinas detenidas, trabajos de falla terminados y órdenes preventivas ejecutadas.
+- Gráficos: fallas por día del mes y tiempo detenido por día (el día elegido en naranjo; clic en una columna cambia el día), tiempo detenido y fallas por máquina y fallas por especialidad (barra del mes con la parte del día), y fallas por hora del día. Tabla con todos los datos del mes. El mes en curso se cuenta hasta hoy y se actualiza cada minuto.
+- Gráficos SVG propios, sin librerías nuevas; colores probados para daltonismo y cada valor también en texto.
+- API: `GET /supervision/indicadores/dia?fecha=&nave_id=&especialidad_id=` (días en hora local de la planta).
+
+### Agregado: prevención de riesgos (etapa 5, parte 1)
+- Menú **"Prevención de riesgos"**: matrices de riesgo y procedimientos de trabajo con **versiones** (borrador → vigente → obsoleta). Solo prevención (permisos `prevencion.matrices.gestionar` / `prevencion.procedimientos.gestionar`) crea, edita y publica; los demás ven las versiones vigentes. Una versión publicada no se puede modificar (también lo impide la base de datos); para cambiarla se crea una nueva versión con motivo.
+- Matriz: peligros con riesgo, probabilidad × consecuencia (nivel 1 a 25: bajo, medio, alto, crítico), controles, medidas y responsable; máquinas asociadas.
+- Procedimiento: actividad, equipos, herramientas, riesgos, EPP, secuencia de pasos, medidas, condiciones, responsables, PDF adjunto opcional y matriz asociada.
+- **Órdenes de trabajo con ejecutores**: además del responsable, una orden puede tener ejecutores. Cada ejecutor recibe la notificación, ve la orden en "Solo mis órdenes" y en su panel, y ve en la orden la matriz de riesgo y el procedimiento. Al iniciar el trabajo queda registrada la versión vigente aplicada. Un ejecutor no puede firmar el LOTO de su propio trabajo.
+- Importador de la carta Gantt: los nombres de ejecutores se vinculan con usuarios de SIGI; los que no tienen usuario se listan para que el administrador los cree. Matriz y procedimiento se pueden elegir por equipo antes de confirmar.
+- Ficha de energías y puntos de aislamiento por máquina (API, con revisión de prevención). La pantalla llega con la parte 2 junto con el LOTO por punto.
+- Migración `009_prevencion.sql`.
+
+### Decisiones aprobadas por Luis para la parte 2
+Candado personal por trabajador en la caja departamental (también en el bloqueo grupal de la carta), LOTO por punto de aislamiento con verificación de energía cero cuando la máquina tiene ficha, retiro excepcional de candado con dos aprobaciones y permisos de trabajo por tipo aprobados solo por prevención. Detalle en `docs/etapas/etapa-5.md`.
+
+### Pruebas
+- 96 pruebas de API (5 nuevas). Recorridos nuevos `e2e/recorrido-prevencion.mjs` y pasos de indicadores en `recorrido-etapa4.mjs`; todos los recorridos pasan sin errores de consola. Migración 009 probada sobre una base 0.4.2 con datos.
+
 ## [0.4.2] Importar la carta Gantt desde PDF · 2026-12-11
 
 Pedido de Luis Sibada: que SIGI reconozca los preventivos desde la carta Gantt que suben los supervisores eléctrico y mecánico (hoy solo existe en PDF).

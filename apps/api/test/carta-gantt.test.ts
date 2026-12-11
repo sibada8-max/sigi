@@ -101,7 +101,8 @@ describe('Importar la carta Gantt como programa de mantención', () => {
     expect(p.lineas[0]).toMatchObject({ es_bloqueo: true, incluir: false, maquina_id: maquina.id });
     expect(p.lineas[1]).toMatchObject({ incluir: true, maquina_id: maquina.id, responsable_id: tec.id, duracion_estimada_min: 120, requiere_loto: true, hora_inicio: '10:00' });
     expect(p.lineas[1].descripcion_orden).toMatch(/Bloqueo previo en la carta: BLOQUEO STACKER/);
-    expect(p.lineas[2]).toMatchObject({ responsable_id: null, duracion_supuesta: true });
+    expect(p.lineas[1].sin_usuario).toEqual(['L. BOSCAN']);
+    expect(p.lineas[2]).toMatchObject({ responsable_id: null, duracion_supuesta: true, sin_usuario: ['R. DESCONOCIDO'] });
     // Analizar no crea nada.
     expect(Number((await sql<{ n: string }>`SELECT count(*) AS n FROM orden_trabajo`.execute(app.db)).rows[0]!.n)).toBe(antes);
 

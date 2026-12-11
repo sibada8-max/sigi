@@ -73,6 +73,7 @@ export const rutasArchivos: FastifyPluginAsync = async (app) => {
           SELECT f.maquina_id FROM falla f WHERE f.foto_id = ${id}
           UNION SELECT s.maquina_id FROM intervencion_archivo ia JOIN intervencion i ON i.id = ia.intervencion_id JOIN solicitud_mantenimiento s ON s.id = i.solicitud_id WHERE ia.archivo_id = ${id}
           UNION SELECT p.maquina_id FROM plan_preventivo p WHERE p.procedimiento_id = ${id}
+          UNION SELECT pa.maquina_id FROM punto_aislamiento pa WHERE pa.foto_id = ${id}
         )
         SELECT EXISTS (
           SELECT 1 FROM maquinas x
@@ -83,7 +84,11 @@ export const rutasArchivos: FastifyPluginAsync = async (app) => {
                   SELECT 1 FROM usuario_alcance ua WHERE ua.usuario_id = ${u.id} AND ua.planta_id = nv.planta_id
                      AND (ua.nave_id IS NULL OR ua.nave_id = nv.id) AND (ua.area_id IS NULL OR ua.area_id = ar.id))
         ) OR (EXISTS (SELECT 1 FROM programa_mantencion pm WHERE pm.archivo_id = ${id})
-              AND ${['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel'].some((c) => u.permisos.has(c))}) AS ok`.execute(db);
+              AND ${['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel'].some((c) => u.permisos.has(c))})
+          -- Procedimientos de trabajo publicados: los ve todo el personal de planta; los borradores, solo quien los gestiona.
+          OR EXISTS (SELECT 1 FROM procedimiento_trabajo pt WHERE pt.archivo_id = ${id}
+              AND (pt.estado <> 'BORRADOR' OR ${u.permisos.has('prevencion.procedimientos.gestionar')})
+              AND ${['maquinas.ver', 'maquinas.ver_todas'].some((c) => u.permisos.has(c))}) AS ok`.execute(db);
       if (!visible.rows[0]?.ok) throw noEncontrado('Archivo');
     }
     const contenido = await readFile(join(raiz, a.ruta));

@@ -7,6 +7,7 @@ import { useSesion } from '../lib/sesion';
 import type { Catalogo, Maquina } from '../lib/tipos';
 import { Cargando, MensajeError } from '../components/ui';
 import { duracion } from './Produccion';
+import { BarrasDiaMes, GraficoColumnas, Leyenda, ParteDelMes, COLOR_DIA, COLOR_SERIE } from '../components/Graficos';
 import { useEspera } from './Solicitudes';
 import { DialogoAsignarTecnico, DialogoPrioridad } from './Atencion';
 import { ListaOrdenes } from './Preventivo';
@@ -156,7 +157,123 @@ interface Ind {
 const d = (s: number | null) => (s == null ? '—' : duracion(s));
 const restarDias = (f: string, n: number) => { const x = new Date(`${f}T12:00:00`); x.setDate(x.getDate() - n); return x.toISOString().slice(0, 10); };
 
+/** Indicadores: vista del día con su peso en el mes (gráficos) y vista por periodo (tablas). */
 function Indicadores() {
+  const [vista, setVista] = useState<'dia' | 'periodo'>('dia');
+  return (
+    <div>
+      <div className="acciones" style={{ marginBottom: 12 }}>
+        <button className={`btn chico ${vista === 'dia' ? '' : 'secundario'}`} onClick={() => setVista('dia')}>Día y mes (gráficos)</button>
+        <button className={`btn chico ${vista === 'periodo' ? '' : 'secundario'}`} onClick={() => setVista('periodo')}>Periodo (tablas)</button>
+      </div>
+      {vista === 'dia' ? <IndicadoresDia /> : <IndicadoresPeriodo />}
+    </div>
+  );
+}
+
+interface IndDia {
+  sin_maquinas?: boolean; fecha: string; hoy: string; mes_desde: string; mes_hasta: string; mes_en_curso: boolean;
+  dia: SerieDia; mes: Omit<SerieDia, 'fecha'>; serie: SerieDia[]; por_hora: { hora: number; fallas: number }[];
+  por_maquina: { maquina_id: string; maquina: string; fallas_dia: number; fallas_mes: number; segundos_dia: number; segundos_mes: number }[];
+  por_especialidad: { especialidad: string; fallas_dia: number; fallas_mes: number }[];
+}
+interface SerieDia { fecha: string; fallas: number; terminadas: number; segundos_detenida: number; ot_programadas: number; ot_ejecutadas: number }
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const fechaLarga = (f: string) => { const x = new Date(`${f}T12:00:00`); return `${DIAS[x.getDay()]} ${x.getDate()} de ${MESES[x.getMonth()]}`; };
+/** Tiempo legible: "3 h 20 min", "45 min", "0 min". */
+const horas = (seg: number) => { if (seg > 0 && seg < 60) return `${Math.round(seg)} s`; const m = Math.round(seg / 60); const h = Math.floor(m / 60); return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`; };
+const ejeHoras = (seg: number) => (seg >= 3600 ? `${(seg / 3600).toLocaleString('es-CL', { maximumFractionDigits: 1 })} h` : seg >= 60 ? `${Math.round(seg / 60)} min` : `${Math.round(seg)} s`);
+const entero = (v: number) => (Number.isInteger(v) ? String(v) : v.toLocaleString('es-CL', { maximumFractionDigits: 1 }));
+
+function IndicadoresDia() {
+  const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
+  const [f, setF] = useState({ fecha: hoyLocal(), nave_id: '', especialidad_id: '' });
+  const params = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
+  const q = useQuery({ queryKey: ['indicadores-dia', params.toString()], queryFn: () => api.get<IndDia>(`/supervision/indicadores/dia?${params}`), refetchInterval: 60_000 });
+  const i = q.data;
+  const elegir = (fecha: string) => setF({ ...f, fecha });
+  const mesTexto = i ? `${MESES[Number(i.fecha.slice(5, 7)) - 1]} ${i.fecha.slice(0, 4)}` : '';
+  return (
+    <div>
+      <div className="barra-filtros">
+        <div className="campo"><label htmlFor="id-f">Día</label><input id="id-f" type="date" max={hoyLocal()} value={f.fecha} onChange={(x) => x.target.value && setF({ ...f, fecha: x.target.value })} /></div>
+        <div className="campo"><label htmlFor="id-n">Nave</label><select id="id-n" value={f.nave_id} onChange={(x) => setF({ ...f, nave_id: x.target.value })}><option value="">Todas</option>{cat.data?.naves.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select></div>
+        <div className="campo"><label htmlFor="id-e">Especialidad</label><select id="id-e" value={f.especialidad_id} onChange={(x) => setF({ ...f, especialidad_id: x.target.value })}><option value="">Todas</option>{cat.data?.especialidades.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select></div>
+      </div>
+      <MensajeError error={q.error} />
+      {q.isLoading ? <Cargando /> : !i || i.sin_maquinas ? <p className="vacio">Sin máquinas visibles con estos filtros.</p> : (
+        <>
+          <h2 style={{ marginBottom: 4 }}>{fechaLarga(i.fecha)}{i.fecha === i.hoy ? ' (hoy)' : ''}</h2>
+          <p style={{ marginTop: 0, color: 'var(--gris-3)', fontSize: '0.85rem' }}>
+            Comparado con {mesTexto}{i.mes_en_curso ? ` hasta hoy (${Number(i.mes_hasta.slice(8))} días)` : ' completo'}. Los datos del día en curso se actualizan cada minuto.
+          </p>
+          <div className="indicadores">
+            <ParteDelMes titulo="Fallas reportadas" dia={i.dia.fallas} mes={i.mes.fallas} formato={entero} />
+            <ParteDelMes titulo="Tiempo de máquinas detenidas" dia={i.dia.segundos_detenida} mes={i.mes.segundos_detenida} formato={horas} nota="suma de todas las máquinas, todas las causas" />
+            <ParteDelMes titulo="Trabajos de falla terminados" dia={i.dia.terminadas} mes={i.mes.terminadas} formato={entero} />
+            <ParteDelMes titulo="Órdenes preventivas ejecutadas" dia={i.dia.ot_ejecutadas} mes={i.mes.ot_ejecutadas} formato={entero}
+              nota={`programadas para el día: ${i.dia.ot_programadas} · en el mes: ${i.mes.ot_programadas}`} />
+          </div>
+          <div className="tarjeta">
+            <h2>Fallas por día en {mesTexto}</h2>
+            <Leyenda elementos={[{ color: COLOR_DIA, texto: 'Día seleccionado' }, { color: COLOR_SERIE, texto: 'Otros días del mes' }]} />
+            <GraficoColumnas titulo={`Fallas por día en ${mesTexto}`} formato={entero} alElegir={elegir}
+              datos={i.serie.map((x) => ({ clave: x.fecha, etiqueta: String(Number(x.fecha.slice(8))), valor: x.fallas, destacada: x.fecha === i.fecha,
+                detalle: `${fechaLarga(x.fecha)}: ${x.fallas} falla${x.fallas === 1 ? '' : 's'} · ${x.terminadas} terminada${x.terminadas === 1 ? '' : 's'}` }))} />
+          </div>
+          <div className="tarjeta">
+            <h2>Tiempo de máquinas detenidas por día en {mesTexto}</h2>
+            <Leyenda elementos={[{ color: COLOR_DIA, texto: 'Día seleccionado' }, { color: COLOR_SERIE, texto: 'Otros días del mes' }]} />
+            <GraficoColumnas titulo={`Tiempo detenido por día en ${mesTexto}`} formato={ejeHoras} alElegir={elegir}
+              datos={i.serie.map((x) => ({ clave: x.fecha, etiqueta: String(Number(x.fecha.slice(8))), valor: x.segundos_detenida, destacada: x.fecha === i.fecha,
+                detalle: `${fechaLarga(x.fecha)}: ${horas(x.segundos_detenida)} detenidas (suma de máquinas)` }))} />
+          </div>
+          <div className="rejilla-2">
+            <div className="tarjeta">
+              <h2>Tiempo detenido por máquina</h2>
+              <p style={{ marginTop: 0, fontSize: '0.85rem', color: 'var(--gris-3)' }}>Barra completa: el mes. Parte naranja: el día seleccionado.</p>
+              <BarrasDiaMes formato={horas} vacio="Sin detenciones en el mes."
+                filas={i.por_maquina.filter((m) => m.segundos_mes > 0).map((m) => ({ clave: m.maquina_id, nombre: m.maquina, dia: m.segundos_dia, mes: m.segundos_mes }))} />
+            </div>
+            <div className="tarjeta">
+              <h2>Fallas por máquina</h2>
+              <p style={{ marginTop: 0, fontSize: '0.85rem', color: 'var(--gris-3)' }}>Barra completa: el mes. Parte naranja: el día seleccionado.</p>
+              <BarrasDiaMes formato={entero} vacio="Sin fallas en el mes."
+                filas={[...i.por_maquina].filter((m) => m.fallas_mes > 0).sort((a, b) => b.fallas_mes - a.fallas_mes)
+                  .map((m) => ({ clave: m.maquina_id, nombre: m.maquina, dia: m.fallas_dia, mes: m.fallas_mes }))} />
+            </div>
+            <div className="tarjeta">
+              <h2>Fallas por especialidad</h2>
+              <BarrasDiaMes formato={entero} vacio="Sin fallas en el mes."
+                filas={i.por_especialidad.map((e) => ({ clave: e.especialidad, nombre: e.especialidad, dia: e.fallas_dia, mes: e.fallas_mes }))} />
+            </div>
+            <div className="tarjeta">
+              <h2>Fallas por hora del día seleccionado</h2>
+              <GraficoColumnas titulo="Fallas por hora del día" formato={entero} alto={200} ancho={440}
+                datos={i.por_hora.map((h) => ({ clave: String(h.hora), etiqueta: String(h.hora), valor: h.fallas,
+                  detalle: `${String(h.hora).padStart(2, '0')}:00 a ${String(h.hora).padStart(2, '0')}:59: ${h.fallas} falla${h.fallas === 1 ? '' : 's'}` }))} />
+            </div>
+          </div>
+          <details className="tarjeta">
+            <summary>Ver los datos del mes en tabla</summary>
+            <div className="tabla-caja"><table>
+              <thead><tr><th>Día</th><th>Fallas</th><th>Terminadas</th><th>Tiempo detenido</th><th>OT programadas</th><th>OT ejecutadas</th></tr></thead>
+              <tbody>{i.serie.map((x) => (
+                <tr key={x.fecha} style={x.fecha === i.fecha ? { fontWeight: 700 } : undefined}>
+                  <td><button className="enlace" onClick={() => elegir(x.fecha)}>{fechaLarga(x.fecha)}</button></td><td>{x.fallas}</td><td>{x.terminadas}</td>
+                  <td>{horas(x.segundos_detenida)}</td><td>{x.ot_programadas}</td><td>{x.ot_ejecutadas}</td></tr>))}
+                <tr style={{ fontWeight: 700 }}><td>Total del mes</td><td>{i.mes.fallas}</td><td>{i.mes.terminadas}</td><td>{horas(i.mes.segundos_detenida)}</td><td>{i.mes.ot_programadas}</td><td>{i.mes.ot_ejecutadas}</td></tr>
+              </tbody>
+            </table></div>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
+function IndicadoresPeriodo() {
   const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
   const [f, setF] = useState({ desde: restarDias(hoyLocal(), 29), hasta: hoyLocal(), nave_id: '', especialidad_id: '' });
   const params = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);

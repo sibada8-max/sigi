@@ -113,6 +113,8 @@ export interface DB {
   notificacion: NotificacionT; notificacion_destinatario: NotificacionDestinatarioT; suscripcion_push: SuscripcionPushT;
   horario_turno: HorarioTurnoT; rotacion_turno: RotacionTurnoT; rotacion_dia: RotacionDiaT; calendario_cambio: CalendarioCambioT;
   maquina_lectura: MaquinaLecturaT; plan_preventivo: PlanPreventivoT; orden_trabajo: OrdenTrabajoT; orden_repuesto: OrdenRepuestoT; programa_mantencion: ProgramaMantencionT;
+  matriz_riesgo: MatrizRiesgoT; matriz_peligro: MatrizPeligroT; matriz_maquina: MatrizMaquinaT; procedimiento_trabajo: ProcedimientoTrabajoT;
+  procedimiento_maquina: ProcedimientoMaquinaT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
 }
 
 export interface TramoT {
@@ -167,6 +169,7 @@ export interface PlanPreventivoT {
   frecuencia: Frecuencia; intervalo: number; duracion_estimada_min: number; requiere_loto: boolean; proxima_fecha: ColumnType<string | null, string | null | undefined, string | null>;
   contador_base: NumeroNull; aviso_dias: Generated<number>; procedimiento_id: string | null; activo: Generated<boolean>; creado_por: string;
   creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  matriz_familia_id: string | null; procedimiento_familia_id: string | null;
 }
 export type EstadoOrden = 'PROGRAMADA' | 'ESPERA_BLOQUEO' | 'EN_EJECUCION' | 'EJECUTADA' | 'INCUMPLIDA' | 'ANULADA';
 export interface OrdenTrabajoT {
@@ -176,6 +179,7 @@ export interface OrdenTrabajoT {
   trabajo_realizado: string | null; observaciones: string | null; contador_valor: NumeroNull; motivo_cierre: string | null; cerrada_por: string | null;
   reprogramada_desde: string | null; aviso_proximo_en: TsNull; aviso_atraso_en: TsNull; creada_por: string | null; creada_en: Auto<Date>; actualizado_en: Auto<Date>;
   programa_id: string | null; equipo: string | null; ejecutores: string | null; hora_inicio: string | null; hora_fin: string | null;
+  matriz_familia_id: string | null; procedimiento_familia_id: string | null; matriz_aplicada_id: string | null; procedimiento_aplicado_id: string | null;
 }
 export interface OrdenRepuestoT {
   id: Auto<string>; orden_id: string; repuesto_id: string | null; descripcion: string; cantidad: Numero; unidad: string; registrado_en: Auto<Date>;
@@ -184,3 +188,30 @@ export interface ProgramaMantencionT {
   id: Auto<string>; codigo: string; titulo: string; fecha: string; descripcion: string | null; requisitos_produccion: Generated<string[]>; archivo_id: string | null;
   creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
+
+export type EstadoDocumento = 'BORRADOR' | 'VIGENTE' | 'OBSOLETA';
+interface DocumentoVersionado {
+  id: Auto<string>; familia_id: string; version: number; codigo: string; estado: Generated<EstadoDocumento>; motivo_cambio: string | null;
+  creada_por: string; creada_en: Auto<Date>; aprobada_por: string | null; aprobada_en: Date | null; obsoleta_en: Date | null; actualizado_en: Auto<Date>;
+}
+export interface MatrizRiesgoT extends DocumentoVersionado { titulo: string; actividad: string | null; descripcion: string | null }
+export interface MatrizPeligroT {
+  id: Auto<string>; matriz_id: string; orden: number; peligro: string; riesgo: string; probabilidad: number; consecuencia: number;
+  nivel: ColumnType<number, never, never>; controles: string; medidas_preventivas: string | null; responsable: string | null;
+}
+export interface MatrizMaquinaT { matriz_id: string; maquina_id: string }
+export interface ProcedimientoTrabajoT extends DocumentoVersionado {
+  nombre_actividad: string; descripcion: string | null; equipos: string | null; herramientas: string | null; riesgos: string | null; epp: string | null;
+  secuencia: Generated<string[]>; medidas_preventivas: string | null; condiciones_seguridad: string | null; responsables: string | null;
+  archivo_id: string | null; matriz_familia_id: string | null;
+}
+export interface ProcedimientoMaquinaT { procedimiento_id: string; maquina_id: string }
+export interface MaquinaFichaLotoT {
+  maquina_id: string; energias: Generated<string[]>; otras_energias: string | null; observaciones: string | null; obligatoria: Generated<boolean>;
+  actualizada_por: string; revisada_por: string | null; revisada_en: Date | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface PuntoAislamientoT {
+  id: Auto<string>; maquina_id: string; codigo: string; orden: Generated<number>; ubicacion: string; descripcion: string; tipo_energia: string; dispositivo: string;
+  foto_id: string | null; instrucciones: string; metodo_verificacion: string; activo: Generated<boolean>; creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface OrdenEjecutorT { orden_id: string; usuario_id: string; asignado_por: string; asignado_en: Auto<Date> }

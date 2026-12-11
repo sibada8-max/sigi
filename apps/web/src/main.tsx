@@ -15,6 +15,7 @@ import { DetalleSolicitud, Solicitudes } from './pages/Solicitudes';
 import { Mantenimiento } from './pages/Mantenimiento';
 import { Loto } from './pages/Loto';
 import { Supervision } from './pages/Supervision';
+import { DetalleMatriz, DetalleProcedimiento, Prevencion } from './pages/Prevencion';
 import { ImportarCarta } from './pages/ImportarCarta';
 import { DetallePrograma, Preventivo } from './pages/Preventivo';
 import { DetalleOrden } from './pages/Ordenes';
@@ -55,6 +56,9 @@ createRoot(document.getElementById('root')!).render(
               <Route path="ordenes/:id" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel', 'loto.autorizar']}><DetalleOrden /></Requiere>} />
               <Route path="programas/importar" element={<Requiere permisos={['preventivo.gestionar']}><ImportarCarta /></Requiere>} />
               <Route path="programas/:id" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel']}><DetallePrograma /></Requiere>} />
+              <Route path="prevencion" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><Prevencion /></Requiere>} />
+              <Route path="prevencion/matrices/:id" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><DetalleMatriz /></Requiere>} />
+              <Route path="prevencion/procedimientos/:id" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><DetalleProcedimiento /></Requiere>} />
               <Route path="loto" element={<Requiere permisos={['loto.autorizar', 'loto.ver']}><Loto /></Requiere>} />
               <Route path="notificaciones" element={<Notificaciones />} />
               <Route path="turnos" element={<CalendarioTurnos />} />

@@ -48,7 +48,7 @@ export async function generarOrdenes(trx: Trx, planId?: string): Promise<string[
     const o = await trx.insertInto('orden_trabajo').values({
       codigo: await codigoOrden(trx), plan_id: p.id, maquina_id: p.maquina_id, tipo: 'PREVENTIVA', titulo: p.titulo, descripcion: p.descripcion,
       especialidad_id: p.especialidad_id, responsable_id: p.responsable_id, fecha_programada: fecha, duracion_estimada_min: p.duracion_estimada_min,
-      requiere_loto: p.requiere_loto, creada_por: null,
+      requiere_loto: p.requiere_loto, creada_por: null, matriz_familia_id: p.matriz_familia_id, procedimiento_familia_id: p.procedimiento_familia_id,
     }).returning(['id', 'codigo']).executeTakeFirstOrThrow();
     await registrarEvento(trx, { tipo: 'ORDEN_GENERADA', usuarioId: null, entidad: 'orden_trabajo', entidadId: o.id, maquinaId: p.maquina_id,
       observaciones: `${o.codigo} desde el plan ${p.codigo} para el ${fecha}`, datos: { plan: p.id, fecha } });
@@ -67,10 +67,12 @@ export async function actualizarBaseContador(trx: Trx, planId: string | null, va
 }
 
 /** Destinatarios de avisos de una orden: su responsable (o técnicos de la especialidad con alcance) y la supervisión de la máquina. */
-export async function destinatariosOrden(trx: Trx | Db, o: { maquina_id: string; responsable_id: string | null; especialidad_id: string | null }) {
+export async function destinatariosOrden(trx: Trx | Db, o: { id?: string; maquina_id: string; responsable_id: string | null; especialidad_id: string | null }) {
   const dest: { usuarioId: string; motivo: MotivoDestino }[] = [];
+  const ejecutores = o.id ? await trx.selectFrom('orden_ejecutor').select('usuario_id').where('orden_id', '=', o.id).execute() : [];
+  for (const e of ejecutores) dest.push({ usuarioId: e.usuario_id, motivo: 'PARTICIPANTE' });
   if (o.responsable_id) dest.push({ usuarioId: o.responsable_id, motivo: 'RESPONSABLE' });
-  else {
+  else if (!ejecutores.length) {
     const r = await sql<{ id: string }>`SELECT u.id FROM usuario u WHERE u.activo AND sigi_tiene_permiso(u.id, 'orden.ejecutar') AND u.especialidad_id IS NOT NULL
         AND (${o.especialidad_id}::uuid IS NULL OR u.especialidad_id = ${o.especialidad_id}::uuid) AND sigi_alcance_vigente(u.id, ${o.maquina_id}::uuid)`.execute(trx);
     for (const x of r.rows) dest.push({ usuarioId: x.id, motivo: 'ESPECIALIDAD' });

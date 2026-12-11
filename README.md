@@ -4,7 +4,7 @@ Plataforma web (PWA) en español para centralizar producción, mantenimiento, se
 
 - Especificación oficial: *SIGI_DOCUMENTO_MAESTRO* (referencia permanente).
 - Arquitectura, modelo de datos y plan por etapas: [documento de arquitectura](https://claude.ai/artifact/XoLvjjpq6WC3EwFmav6w3W).
-- Estado: **Etapa 4 (Supervisión, asignación, mantenimiento preventivo e indicadores) completada, versión 0.4.2.** Ver [docs/etapas/etapa-4.md](docs/etapas/etapa-4.md), [etapa 3](docs/etapas/etapa-3.md), [etapa 2](docs/etapas/etapa-2.md) y [etapa 1](docs/etapas/etapa-1.md).
+- Estado: **versión 0.5.0: etapa 4 completada (con indicadores del día y del mes) y etapa 5 parte 1 (prevención de riesgos).** Ver [docs/etapas/etapa-5.md](docs/etapas/etapa-5.md), [etapa 4](docs/etapas/etapa-4.md), [etapa 3](docs/etapas/etapa-3.md), [etapa 2](docs/etapas/etapa-2.md) y [etapa 1](docs/etapas/etapa-1.md).
 
 ## Stack
 

@@ -99,8 +99,13 @@ await tec.context().close();
 
 // Indicadores.
 await sp.click('nav >> text=Supervisión'); await sp.getByRole('button', { name: 'Indicadores' }).click();
+await sp.getByText('Fallas por día en').waitFor();
+await sp.locator('.indicador.parte-mes').first().getByText(/en el mes/).waitFor();
+if ((await sp.locator('.grafico svg').count()) < 3) throw new Error('faltan gráficos del día y del mes');
+await shot(sp, '67-indicadores-dia'); paso('indicadores del día con gráficos y su peso en el mes');
+await sp.getByRole('button', { name: 'Periodo (tablas)' }).click();
 await sp.getByText(/Cumplimiento/).first().waitFor();
-await shot(sp, '67-indicadores'); paso('indicadores de solicitudes, técnicos y cumplimiento preventivo');
+await shot(sp, '67-indicadores'); paso('indicadores por periodo: solicitudes, técnicos y cumplimiento preventivo');
 await sp.context().close();
 // Técnica de horario administrativo: ve fallas, llamados y bloqueos activos; no atiende llamados por fallas.
 const ta = await sesion('tecnicoadm1', 'Tecnico-2026', 'Tecnico-2027');

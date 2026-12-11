@@ -149,7 +149,9 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
       .where('o.maquina_id', 'in', visibles).where('o.estado', 'in', ['PROGRAMADA', 'ESPERA_BLOQUEO', 'EN_EJECUCION'])
       .where(sql<boolean>`o.fecha_programada <= sigi_hoy_maquina(o.maquina_id) + 7`)
       .where((eb) => eb.or([eb('o.responsable_id', '=', u.id), eb('o.iniciada_por', '=', u.id),
-        eb.and([eb('o.responsable_id', 'is', null), eb.or([eb('o.especialidad_id', 'is', null), eb('o.especialidad_id', '=', yo.especialidad_id)])])]))
+        eb.exists(eb.selectFrom('orden_ejecutor as oe').select('oe.orden_id').whereRef('oe.orden_id', '=', 'o.id').where('oe.usuario_id', '=', u.id)),
+        eb.and([eb('o.responsable_id', 'is', null), eb.not(eb.exists(eb.selectFrom('orden_ejecutor as oe2').select('oe2.orden_id').whereRef('oe2.orden_id', '=', 'o.id'))),
+          eb.or([eb('o.especialidad_id', 'is', null), eb('o.especialidad_id', '=', yo.especialidad_id)])])]))
       .orderBy('o.fecha_programada').limit(50).execute();
     return { hora_servidor: new Date().toISOString(), pendientes, mias, apoyo, historial, loto, programadas };
   });

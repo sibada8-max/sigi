@@ -177,6 +177,64 @@ export const rutasSupervision: FastifyPluginAsync = async (app) => {
       preventivo: { ...prev, cumplimiento_pct: vencidas ? Math.round((prev.ejecutadas / vencidas) * 1000) / 10 : null }, preventivo_por_tecnico: prevTec };
   });
 
+  /**
+   * Indicadores de un día y su peso dentro del mes (pedido de Luis): serie diaria del mes, fallas por hora del día,
+   * y por máquina / especialidad lo del día frente al acumulado del mes. El mes llega hasta la hora actual si es el mes en curso.
+   */
+  app.get('/supervision/indicadores/dia', { preHandler: exigirPermiso('supervision.panel', 'indicadores.ver') }, async (req) => {
+    const u = req.usuario!;
+    const f = z.object({
+      fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      nave_id: z.string().uuid().optional(), especialidad_id: z.string().uuid().optional(),
+    }).parse(req.query);
+    const ids = (await consultaMaquinas(db, u, true).clearSelect().select('m.id').$if(!!f.nave_id, (q) => q.where('nv.id', '=', f.nave_id!)).execute()).map((x) => x.id);
+    if (!ids.length) return { fecha: f.fecha ?? null, sin_maquinas: true };
+    const zona = (await sql<{ z: string }>`SELECT sigi_zona_maquina(${ids[0]}::uuid) AS z`.execute(db)).rows[0]!.z;
+    const hoy = (await sql<{ d: string }>`SELECT (now() AT TIME ZONE ${zona})::date::text AS d`.execute(db)).rows[0]!.d;
+    const fecha = f.fecha && f.fecha <= hoy ? f.fecha : hoy;
+    const esp = f.especialidad_id ?? null;
+    const filtroSol = sql`s.maquina_id = ANY(${ids}::uuid[])
+      AND (${esp}::uuid IS NULL OR EXISTS (SELECT 1 FROM solicitud_especialidad se WHERE se.solicitud_id = s.id AND se.especialidad_id = ${esp}::uuid))`;
+    const filtroOt = sql`o.maquina_id = ANY(${ids}::uuid[]) AND o.estado <> 'ANULADA' AND (${esp}::uuid IS NULL OR o.especialidad_id = ${esp}::uuid)`;
+    const mesIni = sql`date_trunc('month', ${fecha}::date)::date`;
+    // Último día del mes considerado: fin de mes, o hoy si el mes está en curso.
+    const mesFin = sql`least((date_trunc('month', ${fecha}::date) + interval '1 month - 1 day')::date, ${hoy}::date)`;
+    const local = (col: string) => sql`(${sql.ref(col)} AT TIME ZONE ${zona})`;
+    const serie = (await sql<{ fecha: string; fallas: number; terminadas: number; segundos_detenida: number; ot_programadas: number; ot_ejecutadas: number }>`
+      WITH dias AS (SELECT g::date AS dia FROM generate_series(${mesIni}, ${mesFin}, interval '1 day') g)
+      SELECT d.dia::text AS fecha,
+        (SELECT count(*)::int FROM solicitud_mantenimiento s WHERE ${local('s.creada_en')}::date = d.dia AND ${filtroSol}) AS fallas,
+        (SELECT count(*)::int FROM solicitud_mantenimiento s WHERE ${local('s.cerrada_en')}::date = d.dia AND ${filtroSol}) AS terminadas,
+        (SELECT coalesce(round(sum(sigi_segundos_detenido(m, (d.dia::timestamp AT TIME ZONE ${zona}), least(((d.dia + 1)::timestamp AT TIME ZONE ${zona}), now())))), 0)::int
+           FROM unnest(${ids}::uuid[]) m) AS segundos_detenida,
+        (SELECT count(*)::int FROM orden_trabajo o WHERE o.fecha_programada = d.dia AND ${filtroOt}) AS ot_programadas,
+        (SELECT count(*)::int FROM orden_trabajo o WHERE o.estado = 'EJECUTADA' AND ${local('o.ejecutada_en')}::date = d.dia AND ${filtroOt}) AS ot_ejecutadas
+      FROM dias d ORDER BY d.dia`.execute(db)).rows;
+    const porHora = (await sql<{ hora: number; fallas: number }>`
+      SELECT h AS hora, (SELECT count(*)::int FROM solicitud_mantenimiento s
+                          WHERE ${local('s.creada_en')}::date = ${fecha}::date AND extract(hour FROM ${local('s.creada_en')}) = h AND ${filtroSol}) AS fallas
+        FROM generate_series(0, 23) h ORDER BY h`.execute(db)).rows;
+    const porMaquina = (await sql<{ maquina_id: string; maquina: string; fallas_dia: number; fallas_mes: number; segundos_dia: number; segundos_mes: number }>`
+      SELECT m.id AS maquina_id, m.nombre AS maquina,
+        (SELECT count(*)::int FROM solicitud_mantenimiento s WHERE s.maquina_id = m.id AND ${local('s.creada_en')}::date = ${fecha}::date AND ${filtroSol}) AS fallas_dia,
+        (SELECT count(*)::int FROM solicitud_mantenimiento s WHERE s.maquina_id = m.id AND ${local('s.creada_en')}::date BETWEEN ${mesIni} AND ${mesFin} AND ${filtroSol}) AS fallas_mes,
+        round(sigi_segundos_detenido(m.id, (${fecha}::date::timestamp AT TIME ZONE ${zona}), least(((${fecha}::date + 1)::timestamp AT TIME ZONE ${zona}), now())))::int AS segundos_dia,
+        round(sigi_segundos_detenido(m.id, (${mesIni}::timestamp AT TIME ZONE ${zona}), least(((${mesFin} + 1)::timestamp AT TIME ZONE ${zona}), now())))::int AS segundos_mes
+        FROM maquina m WHERE m.id = ANY(${ids}::uuid[])`.execute(db)).rows
+      .filter((m) => m.fallas_mes > 0 || m.segundos_mes > 0)
+      .sort((a, b) => b.segundos_mes - a.segundos_mes || b.fallas_mes - a.fallas_mes || a.maquina.localeCompare(b.maquina));
+    const porEspecialidad = (await sql<{ especialidad: string; fallas_dia: number; fallas_mes: number }>`
+      SELECT coalesce(es.nombre, 'Sin especialidad') AS especialidad,
+             count(DISTINCT s.id) FILTER (WHERE ${local('s.creada_en')}::date = ${fecha}::date)::int AS fallas_dia, count(DISTINCT s.id)::int AS fallas_mes
+        FROM solicitud_mantenimiento s LEFT JOIN solicitud_especialidad se ON se.solicitud_id = s.id LEFT JOIN especialidad es ON es.id = se.especialidad_id
+       WHERE ${local('s.creada_en')}::date BETWEEN ${mesIni} AND ${mesFin} AND ${filtroSol} GROUP BY 1 ORDER BY fallas_mes DESC, 1`.execute(db)).rows;
+    const dia = serie.find((x) => x.fecha === fecha)!;
+    const suma = (k: 'fallas' | 'terminadas' | 'segundos_detenida' | 'ot_programadas' | 'ot_ejecutadas') => serie.reduce((a, x) => a + x[k], 0);
+    const mes = { fallas: suma('fallas'), terminadas: suma('terminadas'), segundos_detenida: suma('segundos_detenida'), ot_programadas: suma('ot_programadas'), ot_ejecutadas: suma('ot_ejecutadas') };
+    return { fecha, hoy, mes_desde: serie[0]?.fecha ?? fecha, mes_hasta: serie.at(-1)?.fecha ?? fecha, mes_en_curso: fecha.slice(0, 7) === hoy.slice(0, 7),
+      dia, mes, serie, por_hora: porHora, por_maquina: porMaquina, por_especialidad: porEspecialidad };
+  });
+
   /** Técnicos que se pueden asignar a una solicitud (alcance sobre la máquina), indicando especialidad, turno y ocupación. */
   app.get('/solicitudes/:id/candidatos', { preHandler: asignar }, async (req) => {
     const u = req.usuario!; const { id } = idParam.parse(req.params);

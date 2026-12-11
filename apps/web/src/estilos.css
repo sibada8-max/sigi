@@ -199,3 +199,23 @@ fieldset { border: 1px solid var(--gris-1); border-radius: 6px; padding: 4px 12p
 .agenda-orden { display: block; text-decoration: none; color: inherit; border-left: 3px solid var(--azul-3); background: #f4f8fc; padding: 6px; border-radius: 4px; margin-bottom: 6px; font-size: 0.85rem; }
 .agenda-orden:hover { background: #e8f0fa; }
 @media (max-width: 900px) { .agenda { grid-template-columns: 1fr; } }
+
+/* Gráficos de indicadores (día y mes) */
+.grafico { width: 100%; }
+.grafico-tip { min-height: 1.4em; font-size: 0.85rem; color: var(--texto); margin-top: 4px; }
+.leyenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.8rem; color: var(--gris-3); margin-bottom: 6px; }
+.leyenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.barras-dm { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.barras-dm li { display: grid; grid-template-columns: minmax(90px, 30%) 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; }
+.barras-dm-nombre { font-size: 0.85rem; grid-row: span 2; }
+.barras-dm-pista { display: block; height: 14px; }
+.barras-dm-mes { display: flex; height: 14px; background: #257de0; border-radius: 0 4px 4px 0; min-width: 2px; overflow: hidden; }
+.barras-dm-dia { display: block; height: 100%; background: #f47230; border-right: 2px solid var(--blanco); }
+.barras-dm-valor { font-size: 0.78rem; color: var(--gris-3); }
+.parte-mes-barra { display: block; height: 6px; background: var(--gris-1); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+.parte-mes-barra span { display: block; height: 100%; background: #f47230; }
+details.tarjeta summary { cursor: pointer; font-weight: 600; color: var(--azul-3); }
+.rejilla-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.rejilla-2 > .tarjeta { margin-bottom: 0; }
+@media (max-width: 480px) { .rejilla-2 { grid-template-columns: 1fr; } }
+.grafico-desliza { overflow-x: auto; }
