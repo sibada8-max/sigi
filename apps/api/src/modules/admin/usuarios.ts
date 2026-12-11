@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { esquemaPermisosUsuario, esquemaUsuarioEdicion, esquemaUsuarioNuevo } from '@sigi/shared';
+import { esquemaPassword, esquemaPermisosUsuario, esquemaUsuarioEdicion, esquemaUsuarioNuevo } from '@sigi/shared';
 import { exigirPermiso } from '../../core/acceso';
 import { enTransaccion, type Trx } from '../../core/db';
 import { ErrorSigi, noEncontrado } from '../../core/errores';
@@ -144,7 +144,9 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
   app.post('/usuarios/:id/restablecer-password', { preHandler: escritura }, async (req) => {
     const { id } = idParam.parse(req.params);
     const yo = req.usuario!;
-    const temporal = generarPasswordTemporal();
+    // El administrador puede escribir la contraseña inicial o dejar que el sistema la genere; en ambos casos es temporal.
+    const { password } = z.object({ password: esquemaPassword.optional() }).parse(req.body ?? {});
+    const temporal = password ?? generarPasswordTemporal();
     const hash = await hashPassword(temporal);
     await enTransaccion(db, yo.id, async (trx) => {
       const r = await trx.updateTable('usuario').set({ password_hash: hash, debe_cambiar_password: true, intentos_fallidos: 0, bloqueado_hasta: null })
@@ -152,9 +154,9 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
       if (!r) throw noEncontrado('Usuario');
       await trx.updateTable('sesion').set({ revocada_en: sql`now()` as never, motivo_revocacion: 'password_restablecida' })
         .where('usuario_id', '=', id).where('revocada_en', 'is', null).execute();
-      await registrarEvento(trx, { tipo: 'PASSWORD_RESTABLECIDA', usuarioId: yo.id, entidad: 'usuario', entidadId: id, ip: req.ip });
+      await registrarEvento(trx, { tipo: 'PASSWORD_RESTABLECIDA', usuarioId: yo.id, entidad: 'usuario', entidadId: id, datos: { definida_por_admin: !!password }, ip: req.ip });
     });
-    return { password_temporal: temporal };
+    return { password_temporal: password ? null : temporal };
   });
 
   app.post('/usuarios/:id/desbloquear', { preHandler: escritura }, async (req) => {

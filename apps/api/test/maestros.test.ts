@@ -116,6 +116,13 @@ describe('Administración de estructura y máquinas', () => {
     const c = new Cliente(app);
     const login = await c.login('juan.perez', temporal);
     expect(login.json().debe_cambiar_password).toBe(true);
+    // El administrador también puede escribir la contraseña inicial (sigue siendo temporal) y se valida su fortaleza.
+    expect((await admin.post(`/api/admin/usuarios/${creado.json().id}/restablecer-password`, { password: 'corta' })).statusCode).toBe(400);
+    const manual = await admin.post(`/api/admin/usuarios/${creado.json().id}/restablecer-password`, { password: 'ClaveInicial-2026' });
+    expect(manual.statusCode).toBe(200);
+    expect(manual.json().password_temporal).toBeNull();
+    const login2 = await new Cliente(app).login('juan.perez', 'ClaveInicial-2026');
+    expect(login2.json().debe_cambiar_password).toBe(true);
 
     const dup = await admin.post('/api/admin/usuarios', { username: 'juan.perez', nombres: 'J', apellidos: 'P', password: PASS, roles: [operador] });
     expect(dup.statusCode).toBe(409);

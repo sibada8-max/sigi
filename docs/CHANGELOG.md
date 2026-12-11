@@ -2,6 +2,11 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.3.1] Contraseña inicial escrita por el administrador · 2026-12-11
+
+### Agregado
+- En **Usuarios → Restablecer clave**, el administrador puede escribir él mismo la contraseña inicial (por ejemplo, para los técnicos de turno, que se crean sin contraseña) o dejar que SIGI la genere. En ambos casos la persona debe cambiarla en su primer ingreso, se cierran sus sesiones y queda registrado el evento.
+
 ## [0.3.0] Etapa 3 · Mantenimiento, LOTO por trabajo, avisos y turnos · 2026-12-11
 
 ### Agregado

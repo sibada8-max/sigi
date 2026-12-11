@@ -31,6 +31,8 @@ export function Usuarios() {
   const [permisosDe, setPermisosDe] = useState<FilaUsuario | null>(null);
   const [temporal, setTemporal] = useState<{ usuario: string; password: string } | null>(null);
   const [confirmar, setConfirmar] = useState<{ u: FilaUsuario; accion: 'desactivar' | 'restablecer' } | null>(null);
+  const [claveManual, setClaveManual] = useState({ escribir: false, nueva: '', repetir: '' });
+  const [claveDefinida, setClaveDefinida] = useState<string | null>(null);
 
   const lista = useQuery({
     queryKey: ['/admin/usuarios', inactivos, buscar],
@@ -41,8 +43,12 @@ export function Usuarios() {
   const accion = useMutation({
     mutationFn: async (p: { u: FilaUsuario; tipo: 'activar' | 'desactivar' | 'restablecer' | 'desbloquear' }) => {
       if (p.tipo === 'restablecer') {
-        const r = await api.post<{ password_temporal: string }>(`/admin/usuarios/${p.u.id}/restablecer-password`);
-        setTemporal({ usuario: p.u.username, password: r.password_temporal });
+        if (claveManual.escribir && claveManual.nueva !== claveManual.repetir) throw new Error('Las contraseñas no coinciden');
+        const r = await api.post<{ password_temporal: string | null }>(`/admin/usuarios/${p.u.id}/restablecer-password`,
+          claveManual.escribir ? { password: claveManual.nueva } : {});
+        if (r.password_temporal) setTemporal({ usuario: p.u.username, password: r.password_temporal });
+        else setClaveDefinida(p.u.username);
+        setClaveManual({ escribir: false, nueva: '', repetir: '' });
       } else if (p.tipo === 'desbloquear') {
         await api.post(`/admin/usuarios/${p.u.id}/desbloquear`);
       } else {
@@ -112,13 +118,37 @@ export function Usuarios() {
         <Modal titulo={confirmar.accion === 'desactivar' ? `Desactivar a ${confirmar.u.username}` : `Restablecer contraseña de ${confirmar.u.username}`} alCerrar={() => setConfirmar(null)}>
           <p>{confirmar.accion === 'desactivar'
             ? 'El usuario no podrá ingresar, se cerrarán sus sesiones y se desactivarán sus responsabilidades. Su historial se conserva.'
-            : 'Se generará una contraseña temporal, se cerrarán sus sesiones abiertas y deberá cambiarla al ingresar.'}</p>
+            : 'Se cerrarán sus sesiones abiertas y deberá cambiar la contraseña en su primer ingreso.'}</p>
+          {confirmar.accion === 'restablecer' && (
+            <div>
+              <label className="casilla"><input type="radio" name="modo-clave" checked={!claveManual.escribir} onChange={() => setClaveManual({ ...claveManual, escribir: false })} />
+                Generar una contraseña temporal automáticamente</label>
+              <label className="casilla"><input type="radio" name="modo-clave" checked={claveManual.escribir} onChange={() => setClaveManual({ ...claveManual, escribir: true })} />
+                Escribir yo la contraseña inicial</label>
+              {claveManual.escribir && (
+                <>
+                  <div className="campo"><label htmlFor="rc-nueva">Contraseña inicial</label>
+                    <input id="rc-nueva" type="password" autoComplete="new-password" value={claveManual.nueva} onChange={(e) => setClaveManual({ ...claveManual, nueva: e.target.value })} />
+                    <small style={{ color: 'var(--gris-3)' }}>Mínimo 10 caracteres, con letras y números.</small></div>
+                  <div className="campo"><label htmlFor="rc-rep">Repetir contraseña</label>
+                    <input id="rc-rep" type="password" autoComplete="new-password" value={claveManual.repetir} onChange={(e) => setClaveManual({ ...claveManual, repetir: e.target.value })} /></div>
+                </>
+              )}
+            </div>
+          )}
           <MensajeError error={accion.error} />
+          {erroresDeCampo(accion.error).password && <span className="error">{erroresDeCampo(accion.error).password}</span>}
           <div className="acciones">
             <button className={`btn ${confirmar.accion === 'desactivar' ? 'peligro' : ''}`} disabled={accion.isPending}
               onClick={() => accion.mutate({ u: confirmar.u, tipo: confirmar.accion })}>Confirmar</button>
             <button className="btn secundario" onClick={() => setConfirmar(null)}>Cancelar</button>
           </div>
+        </Modal>
+      )}
+      {claveDefinida && (
+        <Modal titulo="Contraseña definida" alCerrar={() => setClaveDefinida(null)}>
+          <div className="alerta ok">Se guardó la contraseña inicial de <b>{claveDefinida}</b>. Entréguesela en persona; deberá cambiarla en su primer ingreso.</div>
+          <button className="btn" onClick={() => setClaveDefinida(null)}>Entendido</button>
         </Modal>
       )}
       {editando && <FormularioUsuario id={editando === 'nuevo' ? null : editando} alCerrar={() => setEditando(null)} alGuardar={() => { setEditando(null); void refrescar(); }} />}

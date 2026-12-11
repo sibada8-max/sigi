@@ -176,3 +176,4 @@ tr.inactivo td { color: var(--gris-3); }
 .casilla input[type='checkbox'] { width: 18px; height: 18px; flex: none; margin: 0; }
 fieldset { border: 1px solid var(--gris-1); border-radius: 6px; padding: 4px 12px 8px; }
 .campo .casilla input[type='checkbox'], .casilla input[type='checkbox'] { min-height: 0; padding: 0; }
+.casilla input[type='radio'] { width: 18px; height: 18px; flex: none; margin: 0; min-height: 0; padding: 0; }
