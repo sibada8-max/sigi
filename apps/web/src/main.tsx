@@ -15,6 +15,7 @@ import { DetalleSolicitud, Solicitudes } from './pages/Solicitudes';
 import { Mantenimiento } from './pages/Mantenimiento';
 import { Loto } from './pages/Loto';
 import { Supervision } from './pages/Supervision';
+import { ImportarCarta } from './pages/ImportarCarta';
 import { DetallePrograma, Preventivo } from './pages/Preventivo';
 import { DetalleOrden } from './pages/Ordenes';
 import { Notificaciones } from './pages/Notificaciones';
@@ -52,6 +53,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="supervision" element={<Requiere permisos={['supervision.panel']}><Supervision /></Requiere>} />
               <Route path="preventivo" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel']}><Preventivo /></Requiere>} />
               <Route path="ordenes/:id" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel', 'loto.autorizar']}><DetalleOrden /></Requiere>} />
+              <Route path="programas/importar" element={<Requiere permisos={['preventivo.gestionar']}><ImportarCarta /></Requiere>} />
               <Route path="programas/:id" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel']}><DetallePrograma /></Requiere>} />
               <Route path="loto" element={<Requiere permisos={['loto.autorizar', 'loto.ver']}><Loto /></Requiere>} />
               <Route path="notificaciones" element={<Notificaciones />} />

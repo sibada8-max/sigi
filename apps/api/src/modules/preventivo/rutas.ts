@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import {
-  esquemaAsignarOrden, esquemaCerrarOrden, esquemaFirmarLoto, esquemaIniciarBloqueos, esquemaLectura, esquemaMotivo, esquemaOrdenManual,
+  esquemaAnalizarCarta, esquemaAsignarOrden, esquemaCerrarOrden, esquemaConfirmarCarta, esquemaFirmarLoto, esquemaIniciarBloqueos, esquemaLectura, esquemaMotivo, esquemaOrdenManual,
   esquemaPlanPreventivo, esquemaPrograma, esquemaReprogramar, esquemaTerminarBloqueos, esquemaTerminarOrden,
 } from '@sigi/shared';
 import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
@@ -13,6 +16,7 @@ import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
 import { crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino, type MotivoDestino } from '../notificaciones/servicio';
 import { tecnicosPlanta } from '../supervision/rutas';
+import { interpretarCartaGantt, personasEjecutores, siglasMaquina, sinTildes, textosPdf } from './carta-gantt';
 import { actualizarBaseContador, codigoOrden, codigoPlan, destinatariosOrden, esContador, generarOrdenes, ultimaLectura } from './servicio';
 
 const idParam = z.object({ id: z.string().uuid() });
@@ -224,24 +228,27 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
   });
 
   /** Orden programada manual (sin plan): trabajos planificados puntuales. */
+  /** Crea una orden de trabajo manual o de un programa; valida máquina visible, técnico con alcance y fecha del programa. */
+  async function crearOrden(trx: Trx, u: UsuarioSesion, d: z.infer<typeof esquemaOrdenManual>, ip: string, programaFecha?: string) {
+    await maquinaVisible(trx, u, d.maquina_id);
+    if (d.responsable_id) await exigirTecnico(trx, d.responsable_id, d.maquina_id);
+    if (d.programa_id) {
+      const fechaPrograma = programaFecha ?? (await trx.selectFrom('programa_mantencion').select('fecha').where('id', '=', d.programa_id).executeTakeFirst())?.fecha;
+      if (!fechaPrograma) throw new ErrorSigi(400, 'VALIDACION', 'Programa inválido', { campos: { programa_id: 'Programa inválido' } });
+      if (fechaPrograma !== d.fecha_programada) throw new ErrorSigi(400, 'VALIDACION', 'La orden debe tener la fecha del programa', { campos: { fecha_programada: `El programa es del ${fechaPrograma}` } });
+    }
+    const o = await trx.insertInto('orden_trabajo').values({ codigo: await codigoOrden(trx), maquina_id: d.maquina_id, tipo: 'PROGRAMADA', titulo: d.titulo,
+      descripcion: d.descripcion ?? null, especialidad_id: d.especialidad_id ?? null, responsable_id: d.responsable_id ?? null, fecha_programada: d.fecha_programada,
+      duracion_estimada_min: d.duracion_estimada_min, requiere_loto: d.requiere_loto, creada_por: u.id, programa_id: d.programa_id ?? null,
+      equipo: d.equipo ?? null, ejecutores: d.ejecutores ?? null, hora_inicio: d.hora_inicio ?? null, hora_fin: d.hora_fin ?? null }).returningAll().executeTakeFirstOrThrow();
+    await registrarEvento(trx, { tipo: 'ORDEN_CREADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: o.id, maquinaId: o.maquina_id, observaciones: `${o.codigo} · ${o.titulo}`, ip });
+    if (o.responsable_id && o.responsable_id !== u.id) await avisarAsignacion(trx, o, u);
+    return o;
+  }
+
   app.post('/ordenes', { preHandler: gestionar }, async (req, reply) => {
     const u = req.usuario!; const d = esquemaOrdenManual.parse(req.body);
-    const r = await enTransaccion(db, u.id, async (trx) => {
-      await maquinaVisible(trx, u, d.maquina_id);
-      if (d.responsable_id) await exigirTecnico(trx, d.responsable_id, d.maquina_id);
-      if (d.programa_id) {
-        const pr = await trx.selectFrom('programa_mantencion').select(['id', 'fecha']).where('id', '=', d.programa_id).executeTakeFirst();
-        if (!pr) throw new ErrorSigi(400, 'VALIDACION', 'Programa inválido', { campos: { programa_id: 'Programa inválido' } });
-        if (pr.fecha !== d.fecha_programada) throw new ErrorSigi(400, 'VALIDACION', 'La orden debe tener la fecha del programa', { campos: { fecha_programada: `El programa es del ${pr.fecha}` } });
-      }
-      const o = await trx.insertInto('orden_trabajo').values({ codigo: await codigoOrden(trx), maquina_id: d.maquina_id, tipo: 'PROGRAMADA', titulo: d.titulo,
-        descripcion: d.descripcion ?? null, especialidad_id: d.especialidad_id ?? null, responsable_id: d.responsable_id ?? null, fecha_programada: d.fecha_programada,
-        duracion_estimada_min: d.duracion_estimada_min, requiere_loto: d.requiere_loto, creada_por: u.id, programa_id: d.programa_id ?? null,
-        equipo: d.equipo ?? null, ejecutores: d.ejecutores ?? null, hora_inicio: d.hora_inicio ?? null, hora_fin: d.hora_fin ?? null }).returningAll().executeTakeFirstOrThrow();
-      await registrarEvento(trx, { tipo: 'ORDEN_CREADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: o.id, maquinaId: o.maquina_id, observaciones: `${o.codigo} · ${o.titulo}`, ip: req.ip });
-      if (o.responsable_id && o.responsable_id !== u.id) await avisarAsignacion(trx, o, u);
-      return o;
-    });
+    const r = await enTransaccion(db, u.id, (trx) => crearOrden(trx, u, d, req.ip));
     return reply.status(201).send(r);
   });
 
@@ -491,17 +498,98 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       .orderBy('p.fecha', 'desc').limit(200).execute();
   });
 
+  async function crearPrograma(trx: Trx, u: UsuarioSesion, d: z.infer<typeof esquemaPrograma>, ip: string, tipoEvento = 'PROGRAMA_CREADO', datos?: Record<string, unknown>) {
+    if (d.archivo_id && !(await trx.selectFrom('archivo').select('id').where('id', '=', d.archivo_id).executeTakeFirst())) {
+      throw new ErrorSigi(400, 'VALIDACION', 'Archivo inválido', { campos: { archivo_id: 'Archivo inválido' } });
+    }
+    const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('PRG') AS c`.execute(trx)).rows[0]!.c;
+    const p = await trx.insertInto('programa_mantencion').values({ codigo, titulo: d.titulo, fecha: d.fecha, descripcion: d.descripcion ?? null,
+      requisitos_produccion: d.requisitos_produccion, archivo_id: d.archivo_id ?? null, creado_por: u.id }).returningAll().executeTakeFirstOrThrow();
+    await registrarEvento(trx, { tipo: tipoEvento, usuarioId: u.id, entidad: 'programa_mantencion', entidadId: p.id, observaciones: `${codigo} · ${d.titulo}`, datos, ip });
+    return p;
+  }
+
   app.post('/programas', { preHandler: gestionar }, async (req, reply) => {
     const u = req.usuario!; const d = esquemaPrograma.parse(req.body);
+    const r = await enTransaccion(db, u.id, (trx) => crearPrograma(trx, u, d, req.ip));
+    return reply.status(201).send(r);
+  });
+
+  /**
+   * Carta Gantt: lee el PDF subido y PROPONE el programa y sus trabajos, con máquina, responsable y especialidad sugeridos.
+   * No crea nada: el supervisor revisa y confirma en /programas/importar/confirmar.
+   */
+  app.post('/programas/importar/analizar', { preHandler: gestionar }, async (req) => {
+    const u = req.usuario!; const { archivo_id } = esquemaAnalizarCarta.parse(req.body);
+    const a = await db.selectFrom('archivo').select(['id', 'ruta', 'tipo_mime', 'sha256', 'nombre_original', 'subido_por']).where('id', '=', archivo_id).executeTakeFirst();
+    if (!a || a.subido_por !== u.id) throw noEncontrado('Archivo');
+    if (a.tipo_mime !== 'application/pdf') throw new ErrorSigi(400, 'VALIDACION', 'Solo se puede leer una carta Gantt en PDF', { campos: { archivo_id: 'El archivo no es PDF' } });
+    const datos = await readFile(join(resolve(config.dirArchivos), a.ruta));
+    if (createHash('sha256').update(datos).digest('hex') !== a.sha256) throw new ErrorSigi(500, 'INTEGRIDAD', 'El archivo no coincide con su huella registrada');
+    let carta;
+    try {
+      carta = interpretarCartaGantt(await textosPdf(new Uint8Array(datos)));
+    } catch {
+      throw new ErrorSigi(400, 'PDF_ILEGIBLE', 'No se pudo leer el PDF. Verifique que no esté dañado ni protegido con contraseña.');
+    }
+    const maquinas = await consultaMaquinas(db, u).clearSelect().select(['m.id', 'm.nombre', 'm.codigo', 'nv.planta_id']).execute();
+    const plantas = [...new Set(maquinas.map((m) => m.planta_id))];
+    const tecnicos = plantas.length ? (await sql<{ id: string; nombres: string; apellidos: string; especialidad_id: string | null }>`
+      SELECT DISTINCT u.id, u.nombres, u.apellidos, u.especialidad_id FROM usuario u JOIN usuario_alcance ua ON ua.usuario_id = u.id
+       WHERE u.activo AND sigi_tiene_permiso(u.id, 'orden.ejecutar') AND ua.planta_id = ANY(${plantas}::uuid[])`.execute(db)).rows : [];
+    const esp = await db.selectFrom('especialidad').select(['id', 'codigo']).execute();
+    const espCodigo = (c: string) => esp.find((e) => e.codigo === c)?.id ?? null;
+    const siglas = maquinas.map((m) => ({ id: m.id, siglas: siglasMaquina(m.nombre, m.codigo) }));
+    const maquinasEn = (texto: string | null) => {
+      const plano = (texto ?? '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const tokens = new Set(plano.match(/(?<![A-Z0-9])[A-Z]+\d+(?![0-9])/g) ?? []);
+      return [...new Set(siglas.filter((m) => m.siglas.some((x) => tokens.has(x))).map((m) => m.id))];
+    };
+    const delTitulo = maquinasEn(carta.titulo);
+    const lineas = carta.lineas.map((l, i) => {
+      const enLinea = maquinasEn(l.descripcion); const enEquipo = maquinasEn(l.equipo);
+      const maquina_id = enLinea.length === 1 ? enLinea[0]! : enEquipo.length === 1 ? enEquipo[0]! : delTitulo.length === 1 ? delTitulo[0]! : null;
+      const personas = personasEjecutores(l.ejecutores).map((p) => {
+        const cand = tecnicos.filter((t) => sinTildes(t.apellidos).split(' ')[0] === sinTildes(p.apellido).split(' ')[0]
+          && (!p.inicial || sinTildes(t.nombres).startsWith(p.inicial)));
+        return { texto: `${p.inicial ? `${p.inicial}. ` : ''}${p.apellido}`, usuario: cand.length === 1 ? cand[0]! : null };
+      });
+      const responsable = personas.find((p) => p.usuario)?.usuario ?? null;
+      const especialidad_id = responsable?.especialidad_id
+        ?? (/ELECTRIC/i.test(l.ejecutores ?? '') ? espCodigo('ELEC') : /MECANIC/i.test(l.ejecutores ?? '') ? espCodigo('MEC') : null);
+      const bloqueoPrevio = carta.lineas.find((b) => b.es_bloqueo && b.equipo === l.equipo && b !== l);
+      const detalle = [l.seccion ? `Sección: ${l.seccion}` : null, l.n_ejecutores ? `Ejecutores: ${l.n_ejecutores}` : null,
+        l.orden_servicio ? `Nº OS: ${l.orden_servicio}` : null,
+        bloqueoPrevio && !l.es_bloqueo ? `Bloqueo previo en la carta: ${bloqueoPrevio.descripcion} (${bloqueoPrevio.ejecutores ?? 'sin ejecutor'})` : null].filter(Boolean).join(' · ');
+      return {
+        n: i + 1, ...l, incluir: !l.es_bloqueo, maquina_id, responsable_id: responsable?.id ?? null, especialidad_id,
+        duracion_estimada_min: l.horas ? Math.round(l.horas * 60) : 60, duracion_supuesta: !l.horas, requiere_loto: true,
+        descripcion_orden: detalle || null,
+        personas: personas.map((p) => ({ texto: p.texto, usuario: p.usuario ? `${p.usuario.nombres} ${p.usuario.apellidos}` : null })),
+      };
+    });
+    return { archivo: { id: a.id, nombre: a.nombre_original }, titulo: carta.titulo, fecha: carta.fecha, encabezados: carta.encabezados,
+      requisitos_produccion: carta.requisitos_produccion, advertencias: carta.advertencias, lineas };
+  });
+
+  /** Crea el programa y las órdenes que el supervisor revisó y confirmó, todo o nada. */
+  app.post('/programas/importar/confirmar', { preHandler: gestionar }, async (req, reply) => {
+    const u = req.usuario!; const d = esquemaConfirmarCarta.parse(req.body);
     const r = await enTransaccion(db, u.id, async (trx) => {
-      if (d.archivo_id && !(await trx.selectFrom('archivo').select('id').where('id', '=', d.archivo_id).executeTakeFirst())) {
-        throw new ErrorSigi(400, 'VALIDACION', 'Archivo inválido', { campos: { archivo_id: 'Archivo inválido' } });
+      const p = await crearPrograma(trx, u, d.programa, req.ip, 'PROGRAMA_IMPORTADO', { ordenes: d.ordenes.length, archivo_id: d.programa.archivo_id ?? null });
+      const ordenes = [];
+      for (const [i, o] of d.ordenes.entries()) {
+        try {
+          ordenes.push(await crearOrden(trx, u, { ...o, programa_id: p.id, fecha_programada: p.fecha }, req.ip, p.fecha));
+        } catch (e) {
+          if (e instanceof ErrorSigi && e.detalles && typeof e.detalles === 'object' && 'campos' in e.detalles) {
+            const campos = Object.fromEntries(Object.entries((e.detalles as { campos: Record<string, string> }).campos).map(([k, v]) => [`ordenes.${i}.${k}`, v]));
+            throw new ErrorSigi(e.status, e.codigo, `Trabajo ${i + 1} (${o.titulo}): ${e.message}`, { campos });
+          }
+          throw e;
+        }
       }
-      const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('PRG') AS c`.execute(trx)).rows[0]!.c;
-      const p = await trx.insertInto('programa_mantencion').values({ codigo, titulo: d.titulo, fecha: d.fecha, descripcion: d.descripcion ?? null,
-        requisitos_produccion: d.requisitos_produccion, archivo_id: d.archivo_id ?? null, creado_por: u.id }).returningAll().executeTakeFirstOrThrow();
-      await registrarEvento(trx, { tipo: 'PROGRAMA_CREADO', usuarioId: u.id, entidad: 'programa_mantencion', entidadId: p.id, observaciones: `${codigo} · ${d.titulo}`, ip: req.ip });
-      return p;
+      return { ...p, ordenes: ordenes.length };
     });
     return reply.status(201).send(r);
   });

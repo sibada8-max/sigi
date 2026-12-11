@@ -2,6 +2,24 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.4.2] Importar la carta Gantt desde PDF · 2026-12-11
+
+Pedido de Luis Sibada: que SIGI reconozca los preventivos desde la carta Gantt que suben los supervisores eléctrico y mecánico (hoy solo existe en PDF).
+
+### Agregado
+- **"Importar carta Gantt (PDF)"** en Preventivo y órdenes → Programas de mantención. SIGI lee el PDF (texto y posición de cada columna) y propone:
+  - título y fecha del programa (desde "PROGRAMA DE MANTENCION ..._dd-mm-aaaa") y la lista "Solicitar a producción";
+  - un trabajo por línea, agrupado por equipo (Moldeadora, Secador, Stacker H2…), con sección, ejecutores, nº de ejecutores, horas y, si la franja horaria tiene marcas, hora de inicio y término;
+  - máquina sugerida por las siglas del texto (H2 → Hartmann 2) o del título; responsable sugerido cuando el ejecutor de la carta ("B. Escobar") coincide con un único técnico de SIGI; especialidad del técnico.
+- **Revisión obligatoria**: el supervisor ve cada línea, cambia máquina (una a una o para todo el equipo), responsable, especialidad, duración, horario y LOTO, quita o agrega líneas y confirma. **Nada se crea antes de confirmar**, y la confirmación es todo o nada: si un trabajo es inválido no queda un programa a medias.
+- Las líneas "BLOQUEO ..." del eléctrico de turno no se crean como órdenes por defecto: cada trabajo que interviene el equipo exige su propio LOTO con firma de prevención (`requiere_loto` marcado), y el bloqueo de la carta queda anotado en la descripción de cada orden del equipo. El supervisor puede incluirlas.
+- Un PDF escaneado (sin texto) o sin encabezado reconocible se informa con una advertencia, sin inventar trabajos.
+- API: `POST /programas/importar/analizar` (no escribe nada) y `POST /programas/importar/confirmar` (evento `PROGRAMA_IMPORTADO`). Solo se analiza un PDF subido por el mismo usuario.
+- Dependencia nueva `pdfjs-dist` (JavaScript puro: funciona igual en Windows y Linux).
+
+### Pruebas
+- 5 pruebas de API nuevas con un PDF sintético (91 en total). Recorrido `e2e/recorrido-carta-gantt.mjs` probado con la carta real "DETENCION H2-H3" (28 líneas, 6 bloqueos, 22 trabajos propuestos); el PDF real no se guarda en el repositorio.
+
 ## [0.4.1] Técnicos de horario administrativo · 2026-12-11
 
 Pedido de Luis Sibada: la planta tiene técnicos eléctricos y mecánicos que solo trabajan en horario administrativo, para mantenimiento preventivo y apoyo. Tienen usuario, pero no responden llamados por fallas; sí ven las fallas, los llamados y los bloqueos activos.

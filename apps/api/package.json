@@ -1,6 +1,6 @@
 {
   "name": "@sigi/api",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -24,6 +24,7 @@
     "@sigi/shared": "*",
     "fastify": "^5.2.0",
     "kysely": "^0.27.5",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.13.0",
     "web-push": "^4.0.0",
     "zod": "^3.24.0"

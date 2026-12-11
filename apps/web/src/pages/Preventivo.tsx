@@ -257,7 +257,9 @@ function Programas() {
     <div>
       <p>Un programa de mantención reúne los trabajos de una detención programada (la carta Gantt de los supervisores): cada línea es una orden con su equipo, ejecutores, horario y LOTO.</p>
       <MensajeError error={q.error} />
-      {puede('preventivo.gestionar') && <div className="acciones" style={{ marginBottom: 12 }}><button className="btn" onClick={() => setNuevo(true)}>Nuevo programa</button></div>}
+      {puede('preventivo.gestionar') && <div className="acciones" style={{ marginBottom: 12 }}>
+        <Link className="btn" to="/app/programas/importar">Importar carta Gantt (PDF)</Link>
+        <button className="btn secundario" onClick={() => setNuevo(true)}>Nuevo programa manual</button></div>}
       <div className="tarjeta tabla-caja" style={{ padding: 0 }}><table>
         <thead><tr><th>Programa</th><th>Fecha</th><th>Título</th><th>Trabajos</th><th>Carta Gantt</th><th>Creado por</th></tr></thead>
         <tbody>

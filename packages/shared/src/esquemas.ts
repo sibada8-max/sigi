@@ -368,6 +368,13 @@ export const esquemaPrograma = z.object({
   archivo_id: uuidOpcional,
 });
 
+/** Importación de la carta Gantt: el supervisor confirma el programa y las órdenes que revisó (nada se crea sin confirmación). */
+export const esquemaAnalizarCarta = z.object({ archivo_id: uuid });
+export const esquemaConfirmarCarta = z.object({
+  programa: esquemaPrograma,
+  ordenes: z.array(esquemaOrdenManual).min(1, 'Incluya al menos un trabajo').max(300),
+});
+
 export const esquemaLectura = z.object({
   maquina_id: uuid, tipo: z.enum(['HORAS', 'CICLOS']), valor: z.coerce.number().min(0, 'La lectura no puede ser negativa'), observaciones: textoOpcional(500),
 });

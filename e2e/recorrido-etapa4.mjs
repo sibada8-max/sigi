@@ -52,7 +52,7 @@ await shot(sp, '62-agenda'); paso('SIGI genera la orden de hoy y la muestra en l
 
 // Programa de mantención (carta Gantt) con su PDF y un trabajo.
 await sp.getByRole('button', { name: 'Programas de mantención' }).click();
-await sp.getByRole('button', { name: 'Nuevo programa' }).click();
+await sp.getByRole('button', { name: 'Nuevo programa manual' }).click();
 await sp.fill('#pr-tit', 'Detención H2-H3'); await sp.fill('#pr-fec', hoy); await sp.fill('#pr-req', 'Moldeadora limpia\nLínea de agua fresca sin presión');
 await sp.setInputFiles('#pr-arch', pdf); await enviar(sp);
 await sp.locator('tr', { hasText: 'Detención H2-H3' }).getByRole('link').first().click();

@@ -28,6 +28,10 @@ Formato según la sección 23 del documento maestro. Alcance del documento maest
 
 Pedido de Luis Sibada: los técnicos eléctricos y mecánicos que solo trabajan en horario administrativo (preventivo y apoyo) tienen usuario con los perfiles "Técnico eléctrico (horario administrativo)" y "Técnico mecánico (horario administrativo)". Ejecutan órdenes de trabajo con LOTO completo y ven fallas, llamados y bloqueos activos, pero no reciben alertas de falla ni pueden aceptar o tomar solicitudes. Para esto se separó el permiso `orden.ejecutar` de `solicitud.atender` y se agregó `loto.ver` (consulta de bloqueos). Migración `008_tecnico_administrativo.sql`.
 
+## Importar la carta Gantt (0.4.2)
+
+"Programas de mantención → Importar carta Gantt (PDF)": SIGI lee el PDF de la carta y propone el programa (título, fecha, lo que se pide a producción) y un trabajo por línea con equipo, ejecutores, horas, máquina y responsable sugeridos. El supervisor revisa y confirma; nada se crea antes. Las líneas de bloqueo del eléctrico de turno quedan anotadas en cada orden del equipo, que exige su propio LOTO. Probado con la carta real "DETENCION H2-H3": 28 líneas leídas, 22 trabajos propuestos, técnicos de turno reconocidos por apellido.
+
 ## Archivos creados o modificados
 
 - `db/migrations/007_supervision.sql`.
@@ -42,7 +46,7 @@ Tablas nuevas: `maquina_lectura` (lecturas que nunca disminuyen), `plan_preventi
 
 ## Pruebas realizadas
 
-**Automáticas (Vitest contra PostgreSQL 16): 86 de 86 pasan** (incluye la prueba del técnico de horario administrativo). `supervision.test.ts` (8): panel y permisos; asignar, reasignar con motivo e iniciar; cambio de prioridad; el administrador no puede aceptar (403); preventivo con LOTO (sin firma no inicia ni por API ni por SQL, firma de prevención, el técnico ejecutor no puede firmar, ejecución con clave, siguiente orden generada); orden sin LOTO, reprogramación de orden atrasada con incumplimiento, avisos próximos y atrasados e indicadores; plan por horas; programa de mantención con PDF adjunto visible para el técnico y no para el operador.
+**Automáticas (Vitest contra PostgreSQL 16): 91 de 91 pasan** (incluye la prueba del técnico de horario administrativo). `supervision.test.ts` (8): panel y permisos; asignar, reasignar con motivo e iniciar; cambio de prioridad; el administrador no puede aceptar (403); preventivo con LOTO (sin firma no inicia ni por API ni por SQL, firma de prevención, el técnico ejecutor no puede firmar, ejecución con clave, siguiente orden generada); orden sin LOTO, reprogramación de orden atrasada con incumplimiento, avisos próximos y atrasados e indicadores; plan por horas; programa de mantención con PDF adjunto visible para el técnico y no para el operador.
 
 **Navegador real (Chrome), sin errores de consola:** etapas 1, 2 y 3, LOTO autoverificado, toma de solicitud (el supervisor asigna a un técnico que no llega y otro técnico la toma con motivo) y etapa 4 (9 de 9, incluida la técnica de horario administrativo): panel de planta → plan preventivo mensual con PDF y LOTO → orden generada en la agenda → programa "Detención H2-H3" con carta Gantt y un trabajo → la técnica comienza y declara bloqueos (no puede iniciar sin firma) → la prevencionista firma desde su bandeja → la técnica finaliza con PIN y se genera la orden del mes siguiente → indicadores.
 
@@ -56,7 +60,8 @@ Tablas nuevas: `maquina_lectura` (lecturas que nunca disminuyen), `plan_preventi
 
 ## Limitaciones conocidas
 
-- Importador de la carta Gantt desde PDF (o Excel cuando exista): pendiente, con revisión y confirmación del supervisor.
+- Importador de la carta Gantt: listo para PDF con texto (0.4.2). Excel queda para cuando exista el archivo original; un PDF escaneado no se puede leer.
+- Bloqueo grupal (un bloqueo del eléctrico de turno que cubre varios trabajos, con candado personal de cada ejecutor): se definirá en la etapa 5 (LOTO).
 - MTTR, MTBF y disponibilidad por máquina: etapa 7 (indicadores avanzados); en esta etapa se entregan tiempos promedio y cumplimiento.
 - Lecturas de horómetro desde PLC o SCADA: la tabla ya distingue el origen, pero la integración real queda para su etapa (sin integraciones ficticias).
 - Push a teléfonos sigue requiriendo HTTPS.
