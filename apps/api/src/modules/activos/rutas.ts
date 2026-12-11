@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { sql } from 'kysely';
 import { z } from 'zod';
 import { exigirPermiso, exigirSesionActiva } from '../../core/acceso';
 import { noEncontrado } from '../../core/errores';
@@ -47,7 +48,26 @@ export const rutasActivos: FastifyPluginAsync = async (app) => {
         .select(['a.id', 'a.ocurrido_en', 'a.operacion', 'a.cambios', 'u.nombres', 'u.apellidos'])
         .where('a.tabla', '=', 'maquina').where('a.registro_id', '=', id).orderBy('a.ocurrido_en', 'desc').limit(50).execute(),
     ]);
-    return { maquina, responsables, eventos, cambios };
+    const [fallas, detenciones, registros, resumen] = await Promise.all([
+      db.selectFrom('falla as f').innerJoin('tipo_detencion as t', 't.id', 'f.tipo_detencion_id').innerJoin('usuario as u', 'u.id', 'f.reportado_por')
+        .leftJoin('solicitud_mantenimiento as s', 's.falla_id', 'f.id').leftJoin('estado_solicitud as e', 'e.codigo', 's.estado')
+        .select(['f.id', 'f.codigo', 'f.reportado_en', 'f.categoria', 'f.prioridad', 'f.estado_maquina', 'f.descripcion', 't.nombre as tipo',
+          'u.nombres', 'u.apellidos', 's.codigo as solicitud_codigo', 'e.nombre as solicitud_estado'])
+        .where('f.maquina_id', '=', id).orderBy('f.reportado_en', 'desc').limit(100).execute(),
+      db.selectFrom('detencion').select(['id', 'codigo', 'categoria', 'inicio', 'fin',
+        sql<number>`round(extract(epoch FROM coalesce(fin, now()) - inicio))::integer`.as('segundos')])
+        .where('maquina_id', '=', id).orderBy('inicio', 'desc').limit(50).execute(),
+      db.selectFrom('registro_produccion as r').innerJoin('usuario as o', 'o.id', 'r.operador_id')
+        .select(['r.id', 'r.fecha_turno', 'r.hora_inicio', 'r.hora_fin', 'r.volumen_producido', 'r.unidad', 'o.nombres', 'o.apellidos'])
+        .where('r.maquina_id', '=', id).orderBy('r.hora_inicio', 'desc').limit(30).execute(),
+      sql<{ detenido_24h: number; detenido_7d: number; detenido_30d: number; fallas_30d: number }>`
+        SELECT round(sigi_segundos_detenido(${id}::uuid, now() - interval '24 hours', now()))::integer AS detenido_24h,
+               round(sigi_segundos_detenido(${id}::uuid, now() - interval '7 days', now()))::integer AS detenido_7d,
+               round(sigi_segundos_detenido(${id}::uuid, now() - interval '30 days', now()))::integer AS detenido_30d,
+               (SELECT count(*)::int FROM falla WHERE maquina_id = ${id}::uuid AND categoria = 'TECNICA' AND reportado_en > now() - interval '30 days') AS fallas_30d`
+        .execute(db).then((r) => r.rows[0]!),
+    ]);
+    return { maquina, responsables, eventos, cambios, fallas, detenciones, registros, resumen };
   });
 
   /** Catálogos de estructura para formularios y filtros. */
@@ -61,6 +81,8 @@ export const rutasActivos: FastifyPluginAsync = async (app) => {
       db.selectFrom('especialidad').select(['id', 'codigo', 'nombre']).where('activo', '=', true).orderBy('nombre').execute(),
       db.selectFrom('turno').select(['id', 'codigo', 'nombre', 'planta_id', 'hora_inicio', 'hora_fin']).where('activo', '=', true).orderBy('hora_inicio').execute(),
     ]);
-    return { plantas, naves, areas, departamentos, puestos, especialidades, turnos };
+    const tipos_detencion = await db.selectFrom('tipo_detencion').select(['id', 'codigo', 'nombre', 'categoria', 'solicitud_modo', 'especialidad_id'])
+      .where('activo', '=', true).orderBy('orden').execute();
+    return { plantas, naves, areas, departamentos, puestos, especialidades, turnos, tipos_detencion };
   });
 };

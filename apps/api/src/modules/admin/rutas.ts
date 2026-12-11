@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
   esquemaArea, esquemaDepartamento, esquemaEspecialidad, esquemaMaquina, esquemaNave, esquemaPlanta,
-  esquemaPuesto, esquemaResponsabilidad, esquemaTurno,
+  esquemaPuesto, esquemaResponsabilidad, esquemaTipoDetencion, esquemaTurno,
 } from '@sigi/shared';
 import { registrarCrud } from './crud';
 import { exigirActivo, validarJerarquia } from './validaciones';
@@ -63,6 +63,11 @@ export const rutasAdmin: FastifyPluginAsync = async (app) => {
       await exigirActivo(trx, 'usuario', d.usuario_id, 'El usuario');
       await validarJerarquia(trx, d);
     },
+  });
+
+  registrarCrud(app, {
+    ruta: 'tipos-detencion', tabla: 'tipo_detencion', entidad: 'Tipo de detención', permiso: 'admin.tipos_detencion.gestionar',
+    esquema: esquemaTipoDetencion, orden: ['orden', 'nombre'], prefijoEvento: 'TIPO_DETENCION', genero: 'O',
   });
 
   await app.register(rutasUsuarios);

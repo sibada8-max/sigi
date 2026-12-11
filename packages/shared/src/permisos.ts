@@ -25,6 +25,7 @@ export const PERMISOS = [
   { codigo: 'admin.maquinas.gestionar', modulo: 'Administración', descripcion: 'Crear y modificar máquinas', etapa: 1 },
   { codigo: 'admin.responsabilidades.gestionar', modulo: 'Administración', descripcion: 'Asignar supervisores, técnicos y responsabilidades', etapa: 1 },
   { codigo: 'admin.notificaciones.configurar', modulo: 'Administración', descripcion: 'Configurar reglas de notificación y escalamiento', etapa: 3 },
+  { codigo: 'admin.tipos_detencion.gestionar', modulo: 'Administración', descripcion: 'Configurar los tipos de detención y falla', etapa: 2 },
   { codigo: 'admin.contratistas.gestionar', modulo: 'Administración', descripcion: 'Gestionar empresas contratistas', etapa: 6 },
 
   // Activos y consulta general (etapa 1)
@@ -36,7 +37,7 @@ export const PERMISOS = [
   { codigo: 'produccion.registrar', modulo: 'Producción', descripcion: 'Registrar producción', etapa: 2 },
   { codigo: 'produccion.ver', modulo: 'Producción', descripcion: 'Consultar registros de producción', etapa: 2 },
   { codigo: 'falla.registrar', modulo: 'Producción', descripcion: 'Notificar fallas y detenciones', etapa: 2 },
-  { codigo: 'puesta_marcha.confirmar', modulo: 'Producción', descripcion: 'Confirmar la puesta en marcha de una máquina', etapa: 3 },
+  { codigo: 'puesta_marcha.confirmar', modulo: 'Producción', descripcion: 'Confirmar la puesta en marcha de una máquina', etapa: 2 },
 
   // Mantenimiento (etapa 3)
   { codigo: 'solicitud.ver', modulo: 'Mantenimiento', descripcion: 'Consultar solicitudes de mantenimiento', etapa: 2 },

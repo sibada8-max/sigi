@@ -13,6 +13,9 @@ import { rutasAuth } from './modules/auth/rutas';
 import { rutasAdmin } from './modules/admin/rutas';
 import { rutasActivos } from './modules/activos/rutas';
 import { rutasAuditoria } from './modules/auditoria/rutas';
+import { rutasArchivos } from './modules/archivos/rutas';
+import { rutasProduccion } from './modules/produccion/rutas';
+import { rutasMantenimiento } from './modules/mantenimiento/rutas';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -67,6 +70,9 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasAdmin, { prefix: '/api/admin' });
   await app.register(rutasActivos, { prefix: '/api' });
   await app.register(rutasAuditoria, { prefix: '/api' });
+  await app.register(rutasArchivos, { prefix: '/api' });
+  await app.register(rutasProduccion, { prefix: '/api' });
+  await app.register(rutasMantenimiento, { prefix: '/api' });
 
   return app;
 }

@@ -131,3 +131,55 @@ export const esquemaPermisosUsuario = z.object({
 export const esquemaActivo = z.object({ activo: z.boolean() });
 
 export type Login = z.infer<typeof esquemaLogin>;
+
+// ---------------------------------------------------------------------
+// Etapa 2: producción, fallas y detenciones
+// ---------------------------------------------------------------------
+export const PRIORIDADES = ['BAJA', 'MEDIA', 'ALTA', 'CRITICA'] as const;
+export const NOMBRES_PRIORIDAD: Record<(typeof PRIORIDADES)[number], string> = { BAJA: 'Baja', MEDIA: 'Media', ALTA: 'Alta', CRITICA: 'Crítica' };
+export const ESTADOS_MAQUINA_REPORTE = ['DETENIDA', 'OPERANDO_RESTRINGIDA', 'OPERANDO'] as const;
+export const NOMBRES_ESTADO_REPORTE: Record<(typeof ESTADOS_MAQUINA_REPORTE)[number], string> = {
+  DETENIDA: 'Detenida', OPERANDO_RESTRINGIDA: 'Operando con restricción', OPERANDO: 'Operando normalmente',
+};
+
+const numeroContador = z.coerce.number().min(0, 'No puede ser negativo').max(999_999_999_999, 'Valor demasiado grande');
+
+export const esquemaTipoDetencion = z.object({
+  codigo: codigo(),
+  nombre: texto(80),
+  categoria: z.enum(['TECNICA', 'OPERACIONAL']),
+  especialidad_id: uuidOpcional,
+  solicitud_modo: z.enum(['SIEMPRE', 'NUNCA', 'OPCIONAL']),
+  orden: z.coerce.number().int().min(0).max(9999).default(100),
+}).refine((t) => t.categoria === 'OPERACIONAL' || t.solicitud_modo !== 'NUNCA', {
+  message: 'Una falla técnica debe poder generar solicitud de mantenimiento', path: ['solicitud_modo'],
+});
+
+export const esquemaInicioProduccion = z.object({
+  maquina_id: uuid,
+  hora_inicio: z.string().datetime({ offset: true, message: 'Fecha y hora inválida' }).optional(),
+  contador_inicial: numeroContador.nullable().optional(),
+  unidad: z.string().trim().min(1).max(30).default('unidades'),
+  observaciones: textoOpcional(1000),
+});
+
+export const esquemaCierreProduccion = z.object({
+  contador_final: numeroContador.nullable().optional(),
+  volumen_producido: numeroContador.nullable().optional(),
+  observaciones: textoOpcional(1000),
+});
+
+export const esquemaFalla = z.object({
+  maquina_id: uuid,
+  tipo_detencion_id: uuid,
+  descripcion: z.string().trim().min(3, 'Describa la falla (mínimo 3 caracteres)').max(2000),
+  prioridad: z.enum(PRIORIDADES),
+  estado_maquina: z.enum(ESTADOS_MAQUINA_REPORTE),
+  observaciones: textoOpcional(1000),
+  requiere_mantenimiento: z.boolean().optional(),
+  foto_id: uuidOpcional,
+});
+
+export const esquemaReanudar = z.object({
+  observaciones: textoOpcional(500),
+});

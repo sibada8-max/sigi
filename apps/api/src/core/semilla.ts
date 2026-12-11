@@ -11,13 +11,24 @@ import { hashPassword } from './password';
  */
 export async function semillaBase(db: Db) {
   await enTransaccion(db, null, async (trx) => {
+    const previos = new Set((await trx.selectFrom('permiso').select('codigo').execute()).map((p) => p.codigo));
     for (const p of PERMISOS) {
       await trx.insertInto('permiso').values({ codigo: p.codigo, modulo: p.modulo, descripcion: p.descripcion, etapa: p.etapa })
         .onConflict((oc) => oc.column('codigo').doUpdateSet({ modulo: p.modulo, descripcion: p.descripcion, etapa: p.etapa })).execute();
     }
+    const nuevos = PERMISOS.map((p) => p.codigo).filter((c) => !previos.has(c));
     for (const r of ROLES_INICIALES) {
-      const existe = await trx.selectFrom('rol').select('id').where('codigo', '=', r.codigo).executeTakeFirst();
-      if (existe) continue;
+      const existe = await trx.selectFrom('rol').select(['id', 'es_sistema']).where('codigo', '=', r.codigo).executeTakeFirst();
+      if (existe) {
+        // Un permiso que aparece en una etapa nueva se agrega a los perfiles iniciales que lo incluyen.
+        // Los permisos ya existentes no se tocan, para respetar los ajustes del administrador.
+        const agregar = previos.size ? r.permisos.filter((c) => nuevos.includes(c)) : [];
+        if (existe.es_sistema && agregar.length) {
+          await trx.insertInto('rol_permiso').values(agregar.map((c) => ({ rol_id: existe.id, permiso_codigo: c })))
+            .onConflict((oc) => oc.doNothing()).execute();
+        }
+        continue;
+      }
       const rol = await trx.insertInto('rol').values({ codigo: r.codigo, nombre: r.nombre, descripcion: r.descripcion, es_sistema: true })
         .returning('id').executeTakeFirstOrThrow();
       if (r.permisos.length) {
@@ -27,6 +38,22 @@ export async function semillaBase(db: Db) {
     for (const e of [{ codigo: 'ELEC', nombre: 'Eléctrica' }, { codigo: 'MEC', nombre: 'Mecánica' },
       { codigo: 'INST', nombre: 'Instrumentación' }, { codigo: 'AUTO', nombre: 'Automatización' }]) {
       await trx.insertInto('especialidad').values(e).onConflict((oc) => oc.column('codigo').doNothing()).execute();
+    }
+    // Tipos de detención de la sección 5.3 (editables desde administración).
+    const esp = async (codigo: string) => (await trx.selectFrom('especialidad').select('id').where('codigo', '=', codigo).executeTakeFirst())?.id ?? null;
+    const tipos = [
+      { codigo: 'F-ELEC', nombre: 'Falla eléctrica', categoria: 'TECNICA', especialidad_id: await esp('ELEC'), solicitud_modo: 'SIEMPRE', orden: 10 },
+      { codigo: 'F-MEC', nombre: 'Falla mecánica', categoria: 'TECNICA', especialidad_id: await esp('MEC'), solicitud_modo: 'SIEMPRE', orden: 20 },
+      { codigo: 'F-INST', nombre: 'Falla de instrumentación', categoria: 'TECNICA', especialidad_id: await esp('INST'), solicitud_modo: 'SIEMPRE', orden: 30 },
+      { codigo: 'F-AUTO', nombre: 'Falla de automatización', categoria: 'TECNICA', especialidad_id: await esp('AUTO'), solicitud_modo: 'SIEMPRE', orden: 40 },
+      { codigo: 'D-LIMP', nombre: 'Limpieza', categoria: 'OPERACIONAL', especialidad_id: null, solicitud_modo: 'NUNCA', orden: 50 },
+      { codigo: 'D-PERS', nombre: 'Falta de personal', categoria: 'OPERACIONAL', especialidad_id: null, solicitud_modo: 'NUNCA', orden: 60 },
+      { codigo: 'D-MP', nombre: 'Falta de materia prima', categoria: 'OPERACIONAL', especialidad_id: null, solicitud_modo: 'NUNCA', orden: 70 },
+      { codigo: 'D-AJUS', nombre: 'Ajustes operacionales', categoria: 'OPERACIONAL', especialidad_id: null, solicitud_modo: 'NUNCA', orden: 80 },
+      { codigo: 'OTROS', nombre: 'Otros', categoria: 'OPERACIONAL', especialidad_id: null, solicitud_modo: 'OPCIONAL', orden: 90 },
+    ] as const;
+    for (const t of tipos) {
+      await trx.insertInto('tipo_detencion').values(t).onConflict((oc) => oc.column('codigo').doNothing()).execute();
     }
   });
 }

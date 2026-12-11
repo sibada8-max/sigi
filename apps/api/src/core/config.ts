@@ -18,6 +18,8 @@ export interface Config {
   loginBloqueoMin: number;
   origenWeb: string | null;
   loginLimitePorMinuto: number;
+  dirArchivos: string;
+  maxArchivoMb: number;
 }
 
 export function cargarConfig(sobre: Partial<Config> = {}): Config {
@@ -34,5 +36,7 @@ export function cargarConfig(sobre: Partial<Config> = {}): Config {
     loginBloqueoMin: sobre.loginBloqueoMin ?? entero('LOGIN_BLOQUEO_MIN', 15),
     origenWeb: sobre.origenWeb ?? process.env.ORIGEN_WEB ?? null,
     loginLimitePorMinuto: sobre.loginLimitePorMinuto ?? entero('LOGIN_LIMITE_POR_MINUTO', 20),
+    dirArchivos: sobre.dirArchivos ?? process.env.DIR_ARCHIVOS ?? './storage',
+    maxArchivoMb: sobre.maxArchivoMb ?? entero('MAX_ARCHIVO_MB', 8),
   };
 }

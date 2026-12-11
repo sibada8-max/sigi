@@ -7,7 +7,7 @@ import { hashPassword } from '../src/core/password';
 export const PASS = 'Clave-Segura-123';
 
 export async function nuevaApp() {
-  return construirApp({ logger: false, config: { cookieSecure: false, loginMaxIntentos: 5, loginBloqueoMin: 15, loginLimitePorMinuto: 10_000 } });
+  return construirApp({ logger: false, config: { dirArchivos: '/tmp/sigi-test-archivos', cookieSecure: false, loginMaxIntentos: 5, loginBloqueoMin: 15, loginLimitePorMinuto: 10_000 } });
 }
 
 let n = 0;
