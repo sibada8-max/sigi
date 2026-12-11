@@ -418,7 +418,7 @@ export const esquemaPlanPreventivo = z.object({
   activo: z.boolean().optional(),
 }).refine((d) => esPorContador(d.frecuencia) || !!d.proxima_fecha, { message: 'Indique la fecha de la primera ejecución', path: ['proxima_fecha'] });
 
-export const esquemaOrdenManual = z.object({
+const camposOrdenManual = z.object({
   maquina_id: uuid,
   titulo: z.string().trim().min(3, 'Mínimo 3 caracteres').max(200),
   descripcion: textoOpcional(4000),
@@ -436,7 +436,10 @@ export const esquemaOrdenManual = z.object({
   procedimiento_familia_id: uuidOpcional,
   hora_inicio: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
   hora_fin: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
-}).refine((d) => !d.hora_inicio || !d.hora_fin || d.hora_fin > d.hora_inicio, { message: 'La hora de término debe ser posterior al inicio', path: ['hora_fin'] });
+});
+const horarioValido = (d: { hora_inicio?: string | null; hora_fin?: string | null }) => !d.hora_inicio || !d.hora_fin || d.hora_fin > d.hora_inicio;
+const errorHorario = { message: 'La hora de término debe ser posterior al inicio', path: ['hora_fin'] };
+export const esquemaOrdenManual = camposOrdenManual.refine(horarioValido, errorHorario);
 
 /** Programa de mantención (carta Gantt de una detención programada). */
 export const esquemaPrograma = z.object({
@@ -451,8 +454,19 @@ export const esquemaPrograma = z.object({
 export const esquemaAnalizarCarta = z.object({ archivo_id: uuid });
 export const esquemaConfirmarCarta = z.object({
   programa: esquemaPrograma,
-  ordenes: z.array(esquemaOrdenManual).min(1, 'Incluya al menos un trabajo').max(300),
+  ordenes: z.array(camposOrdenManual.extend({ carta_fila: z.coerce.number().int().min(1).max(10000).nullable().optional() }).refine(horarioValido, errorHorario))
+    .min(1, 'Incluya al menos un trabajo').max(300),
+  /**
+   * Lo que el supervisor decidió donde la carta no alcanzaba (v0.8.0): SIGI lo recuerda para las próximas cartas.
+   * contexto = máquinas que nombra la carta (las devuelve el análisis).
+   */
+  aprendizaje: z.object({
+    contexto: z.array(uuid).max(50).default([]),
+    tareas: z.array(z.object({ equipo: z.string().trim().max(300).nullable(), descripcion: z.string().trim().min(1).max(500), maquina_id: uuid })).max(300).default([]),
+    personas: z.array(z.object({ texto: z.string().trim().min(1).max(120), usuario_id: uuid })).max(100).default([]),
+  }).optional(),
 });
+export const esquemaOlvidarConocimiento = z.object({ motivo: z.string().trim().max(300).optional() });
 
 export const esquemaLectura = z.object({
   maquina_id: uuid, tipo: z.enum(['HORAS', 'CICLOS']), valor: z.coerce.number().min(0, 'La lectura no puede ser negativa'), observaciones: textoOpcional(500),

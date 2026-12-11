@@ -12,6 +12,9 @@ import { dirname, join, sep } from 'node:path';
  *   - Filas con sección o ejecutor: tareas. "BLOQUEO ..." son los bloqueos del eléctrico de turno.
  *   - "SOLICITAR A PRODUCCION": las filas siguientes son requisitos para producción.
  *   - Marcas "X" en la franja horaria: hora de inicio y término de la tarea.
+ *   - Fila de jornada general ("MANT VARIAS") con la franja marcada: horario de la detención; las tareas sin marcas propias
+ *     toman ese horario (v0.8.0).
+ *   - "MAQUINA H2/H3": sección que dice a qué máquinas pertenecen los equipos siguientes (v0.8.0).
  */
 
 export interface TextoPdf { x: number; y: number; texto: string; pagina: number }
@@ -27,6 +30,10 @@ export interface LineaGantt {
   hora_fin: string | null;
   es_bloqueo: boolean;
   orden_servicio: string | null;
+  /** Sección "MAQUINA ..." bajo la que está el equipo (null si la carta no la tiene). */
+  grupo: string | null;
+  /** true si el horario viene de la jornada general de la carta y no de marcas propias de la tarea. */
+  horario_jornada: boolean;
 }
 
 export interface CartaGantt {
@@ -36,6 +43,8 @@ export interface CartaGantt {
   lineas: LineaGantt[];
   requisitos_produccion: string[];
   advertencias: string[];
+  /** Horario general de la detención (fila "MANT VARIAS" con la franja marcada). */
+  jornada: { inicio: string; fin: string } | null;
 }
 
 type Columna = 'it' | 'os' | 'descripcion' | 'seccion' | 'ejecutores' | 'ejec' | 'hrs' | 'hh';
@@ -66,7 +75,7 @@ function filas(textos: TextoPdf[]): TextoPdf[][] {
 }
 
 export function interpretarCartaGantt(textos: TextoPdf[]): CartaGantt {
-  const res: CartaGantt = { titulo: null, fecha: null, encabezados: [], lineas: [], requisitos_produccion: [], advertencias: [] };
+  const res: CartaGantt = { titulo: null, fecha: null, encabezados: [], lineas: [], requisitos_produccion: [], advertencias: [], jornada: null };
   if (!textos.some((t) => t.texto.trim())) {
     res.advertencias.push('El PDF no tiene texto legible (puede ser una imagen escaneada). Cargue los trabajos a mano o pida el archivo original.');
     return res;
@@ -74,7 +83,15 @@ export function interpretarCartaGantt(textos: TextoPdf[]): CartaGantt {
   let limites: { col: Columna; desde: number }[] | null = null;
   let horas: { x: number; h: number; m: number }[] = [];
   let equipo: string | null = null;
+  let grupo: string | null = null;
   let produccion = false;
+  const franja = (marcas: number[]) => {
+    if (!marcas.length || !horas.length) return null;
+    const cercana = (x: number) => horas.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
+    const ini = cercana(Math.min(...marcas)); const fin = cercana(Math.max(...marcas));
+    const sig = horas[horas.indexOf(fin) + 1];
+    return { inicio: hhmm(ini.h, ini.m), fin: sig ? hhmm(sig.h, sig.m) : hhmm(Math.min(fin.h + 1, 23), fin.m) };
+  };
 
   for (const fila of filas(textos)) {
     const textoFila = normal(fila.map((t) => t.texto).join(' '));
@@ -114,23 +131,27 @@ export function interpretarCartaGantt(textos: TextoPdf[]): CartaGantt {
     if (produccion) { res.requisitos_produccion.push(desc); continue; }
     const esTarea = !!(celdas.seccion || celdas.ejecutores || celdas.ejec || celdas.hrs);
     if (!esTarea) {
-      if (marcas.length) continue; // fila de jornada general ("MANT VARIAS" con la franja marcada)
+      if (marcas.length) { // fila de jornada general ("MANT VARIAS" con la franja marcada)
+        if (!res.jornada) res.jornada = franja(marcas);
+        continue;
+      }
+      if (/^M[AÁ]QUINAS?\b/i.test(desc)) { grupo = desc; equipo = null; continue; }
       equipo = desc;
       continue;
     }
-    let horaInicio: string | null = null; let horaFin: string | null = null;
-    if (marcas.length && horas.length) {
-      const cercana = (x: number) => horas.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
-      const ini = cercana(Math.min(...marcas)); const fin = cercana(Math.max(...marcas));
-      const sig = horas[horas.indexOf(fin) + 1];
-      horaInicio = hhmm(ini.h, ini.m);
-      horaFin = sig ? hhmm(sig.h, sig.m) : hhmm(Math.min(fin.h + 1, 23), fin.m);
-    }
+    const propia = franja(marcas);
     res.lineas.push({
       equipo, descripcion: desc, seccion: celdas.seccion ?? null, ejecutores: celdas.ejecutores ?? null,
-      n_ejecutores: numero(celdas.ejec), horas: numero(celdas.hrs), hora_inicio: horaInicio, hora_fin: horaFin,
+      n_ejecutores: numero(celdas.ejec), horas: numero(celdas.hrs), hora_inicio: propia?.inicio ?? null, hora_fin: propia?.fin ?? null,
       es_bloqueo: /^BLOQUEO?\b/i.test(desc), orden_servicio: celdas.os && /^\d/.test(celdas.os) ? celdas.os : null,
+      grupo, horario_jornada: false,
     });
+  }
+  // Las tareas sin marcas propias se hacen dentro de la jornada general de la detención.
+  if (res.jornada) {
+    for (const l of res.lineas) {
+      if (!l.hora_inicio) Object.assign(l, { hora_inicio: res.jornada.inicio, hora_fin: res.jornada.fin, horario_jornada: true });
+    }
   }
   if (!limites) res.advertencias.push('No se encontró el encabezado de columnas (DESCRIPCIÓN, SECCIÓN, ejecutores). Revise que el PDF sea una carta Gantt de mantención.');
   else if (!res.lineas.length) res.advertencias.push('No se encontraron tareas en el PDF.');
@@ -158,6 +179,149 @@ export async function textosPdf(datos: Uint8Array): Promise<TextoPdf[]> {
     await tarea.destroy();
   }
   return res;
+}
+
+/** Texto en mayúsculas, sin tildes ni signos, con espacios simples (para comparar y para las claves de lo aprendido). */
+export const claveTexto = (s: string | null | undefined) =>
+  (s ?? '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9Ñ]+/g, ' ').trim();
+
+/**
+ * Siglas de máquina presentes en un texto: "H2/H3" → H2 y H3; "H2/3" → H2 y H3; "HARTMANN 2" → HARTMANN2;
+ * "PROGRAMA ... H2_11-12-2026" → H2.
+ */
+export function tokensMaquina(texto: string | null): Set<string> {
+  let plano = (texto ?? '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  plano = plano.replace(/(?<![A-Z0-9])([A-Z]+)(\d+)((?:\s*[/,Y-]\s*\d+(?![\d-]))+)/g, (_m, l: string, n: string, resto: string) =>
+    [l + n, ...(resto.match(/\d+/g) ?? []).map((d) => l + d)].join(' '));
+  const res = new Set(plano.match(/(?<![A-Z0-9])[A-Z]+\d+(?![0-9])/g) ?? []);
+  for (const m of plano.matchAll(/(?<![A-Z0-9])([A-Z]{3,})[\s-]+(\d{1,2})(?![0-9])/g)) res.add(m[1]! + m[2]!);
+  return res;
+}
+
+export interface MaquinaRef { id: string; nombre: string; codigo: string }
+export interface TecnicoRef { id: string; nombres: string; apellidos: string; especialidad_id: string | null }
+/** Lo que SIGI aprendió de cartas anteriores (confirmadas por un supervisor). */
+export interface Conocimiento { tipo: 'TAREA' | 'EQUIPO' | 'PERSONA'; contexto: string; clave: string; maquina_id: string | null; usuario_id: string | null }
+
+export type OrigenMaquina = 'LINEA' | 'EQUIPO' | 'SECCION' | 'TITULO' | 'APRENDIDO_TAREA' | 'APRENDIDO_EQUIPO' | null;
+
+/** Distancia de edición (para apellidos escritos con una letra de más o de menos, como COLLIO / COLIO). */
+function distancia(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return d[a.length]![b.length]!;
+}
+
+const MECANICO = /RODAMIENT|LUBRIC|CADENA|EMPAQUET|ACEITE|SOLDA|PALETA|RODILLO|VALVULA|CEPILLO|PANO|REAPRIET|GUIA|MESA MOVIL|PRENSA ESTOPA|BOTADOR|CORREA|ENGRAN|REDUCTOR|ACOPLAMIENTO|LEVA|PLACAS/;
+const ELECTRICO = /ELECTRIC|MOTOR|TABLERO|SENSOR|VARIADOR|CABLE|ILUMINACI|CONTACTOR|PLC|INSTRUMENT|TERMOGRAF|AISLACION|BORNE/;
+/** Especialidad que sugiere el texto de la tarea; null si no es claro (o sugiere las dos). */
+export function especialidadPorTexto(texto: string): 'ELEC' | 'MEC' | null {
+  const t = claveTexto(texto);
+  const e = ELECTRICO.test(t); const m = MECANICO.test(t);
+  return e && !m ? 'ELEC' : m && !e ? 'MEC' : null;
+}
+
+export interface PersonaResuelta {
+  texto: string; clave: string; usuario: TecnicoRef | null;
+  origen: 'NOMBRE' | 'APRENDIDO' | 'PARECIDO' | null;
+}
+
+export interface LineaResuelta extends LineaGantt {
+  /** Número de la fila en la carta (una fila para dos máquinas se divide en dos trabajos con el mismo número). */
+  fila: number;
+  division: { parte: number; de: number } | null;
+  maquina_id: string | null;
+  origen_maquina: OrigenMaquina;
+  personas: PersonaResuelta[];
+  especialidad: 'ELEC' | 'MEC' | null;
+  especialidad_supuesta: boolean;
+  /** Motivos por los que el supervisor debe mirar la fila antes de confirmar (vacío = la carta lo dice todo). */
+  revisar: string[];
+}
+
+/**
+ * Decide la máquina, las personas y la especialidad de cada fila de la carta, con lo que dice la propia carta y lo que
+ * SIGI aprendió de cartas anteriores. Cuando la carta no alcanza para decidir, la fila queda marcada para revisión en vez de
+ * inventar una máquina. Orden de prioridad para la máquina:
+ *   1. siglas en la descripción de la tarea ("... H2") — si nombra dos máquinas ("H2/H3") se divide en un trabajo por máquina;
+ *   2. siglas en el nombre del equipo ("STACKER H3");
+ *   3. la misma tarea, bajo el mismo equipo, en una carta anterior de las mismas máquinas (aprendido);
+ *   4. la sección "MAQUINA H2" si nombra una sola máquina;
+ *   5. el mismo equipo en una carta anterior de las mismas máquinas (aprendido; se marca para revisión);
+ *   6. el título o encabezado de la carta si nombra una sola máquina.
+ */
+export function resolverCarta(carta: CartaGantt, maquinas: MaquinaRef[], tecnicos: TecnicoRef[], conocimiento: Conocimiento[]) {
+  const siglas = maquinas.map((m) => ({ id: m.id, siglas: siglasMaquina(m.nombre, m.codigo) }));
+  // Máquinas sin número en el nombre ("Etiquetadora", "Preparación pasta"): se reconocen por el nombre completo.
+  const porNombre = maquinas.filter((m) => !/\d/.test(m.nombre) && claveTexto(m.nombre).length >= 4).map((m) => ({ id: m.id, clave: claveTexto(m.nombre) }));
+  const maquinasEn = (texto: string | null) => {
+    const tokens = tokensMaquina(texto);
+    const ids = siglas.filter((m) => m.siglas.some((x) => tokens.has(x))).map((m) => m.id);
+    if (ids.length) return ids;
+    const t = ` ${claveTexto(texto)} `;
+    return porNombre.filter((m) => t.includes(` ${m.clave} `)).map((m) => m.id);
+  };
+  const contextoIds = [...new Set([...maquinasEn(carta.titulo), ...carta.encabezados.flatMap((e) => maquinasEn(e))])].sort();
+  const contexto = contextoIds.join(',');
+  const aprendido = (tipo: Conocimiento['tipo'], clave: string) =>
+    conocimiento.find((c) => c.tipo === tipo && c.contexto === contexto && c.clave === clave && (!c.maquina_id || maquinas.some((m) => m.id === c.maquina_id)));
+  const nombreMaq = (ids: string[]) => ids.map((id) => maquinas.find((m) => m.id === id)?.nombre ?? '?').join(' / ');
+
+  const persona = (p: { inicial: string | null; apellido: string }): PersonaResuelta => {
+    const texto = `${p.inicial ? `${p.inicial}. ` : ''}${p.apellido}`;
+    const clave = claveTexto(texto);
+    const ap = sinTildes(p.apellido).split(' ')[0]!;
+    const inicial = (t: TecnicoRef) => !p.inicial || sinTildes(t.nombres).startsWith(p.inicial);
+    const exactos = tecnicos.filter((t) => sinTildes(t.apellidos).split(' ')[0] === ap && inicial(t));
+    if (exactos.length === 1) return { texto, clave, usuario: exactos[0]!, origen: 'NOMBRE' };
+    const ap2 = conocimiento.find((c) => c.tipo === 'PERSONA' && c.clave === clave && tecnicos.some((t) => t.id === c.usuario_id));
+    if (ap2) return { texto, clave, usuario: tecnicos.find((t) => t.id === ap2.usuario_id)!, origen: 'APRENDIDO' };
+    if (!exactos.length && ap.length >= 4) {
+      const parecidos = tecnicos.filter((t) => distancia(sinTildes(t.apellidos).split(' ')[0]!, ap) === 1 && inicial(t));
+      if (parecidos.length === 1) return { texto, clave, usuario: parecidos[0]!, origen: 'PARECIDO' };
+    }
+    return { texto, clave, usuario: null, origen: null };
+  };
+
+  const lineas: LineaResuelta[] = [];
+  carta.lineas.forEach((l, i) => {
+    const revisar: string[] = [];
+    let ids: string[] = []; let origen: OrigenMaquina = null;
+    const enLinea = maquinasEn(l.descripcion); const enEquipo = maquinasEn(l.equipo); const enGrupo = maquinasEn(l.grupo);
+    const tarea = aprendido('TAREA', `${claveTexto(l.equipo)}|${claveTexto(l.descripcion)}`);
+    const equipo = l.equipo ? aprendido('EQUIPO', claveTexto(l.equipo)) : undefined;
+    if (enLinea.length) { ids = enLinea; origen = 'LINEA'; }
+    else if (enEquipo.length) { ids = enEquipo; origen = 'EQUIPO'; }
+    else if (tarea?.maquina_id) { ids = [tarea.maquina_id]; origen = 'APRENDIDO_TAREA'; }
+    else if (enGrupo.length === 1) { ids = enGrupo; origen = 'SECCION'; }
+    else if (equipo?.maquina_id) {
+      ids = [equipo.maquina_id]; origen = 'APRENDIDO_EQUIPO';
+      revisar.push(`Máquina sugerida por cartas anteriores para "${l.equipo}"; la carta no la indica en esta tarea.`);
+    } else if (contextoIds.length === 1) { ids = contextoIds; origen = 'TITULO'; }
+    else {
+      const posibles = enGrupo.length ? enGrupo : contextoIds;
+      revisar.push(posibles.length
+        ? `La carta no indica si es ${nombreMaq(posibles)}: elija la máquina.`
+        : 'La carta no indica la máquina de esta tarea: elija la máquina.');
+    }
+    const personas = personasEjecutores(l.ejecutores).map(persona);
+    for (const p of personas) {
+      if (p.origen === 'PARECIDO') revisar.push(`"${p.texto}" no coincide exacto con nadie en SIGI; se sugiere ${p.usuario!.nombres} ${p.usuario!.apellidos} por nombre parecido.`);
+    }
+    let especialidad: 'ELEC' | 'MEC' | null = null; let supuesta = false;
+    if (/ELECTRIC/i.test(l.ejecutores ?? '')) especialidad = 'ELEC';
+    else if (/MECANIC/i.test(l.ejecutores ?? '')) especialidad = 'MEC';
+    if (!especialidad) { especialidad = especialidadPorTexto(l.descripcion); supuesta = !!especialidad; }
+    const partes = ids.length ? ids : [null];
+    partes.forEach((maquina_id, k) => lineas.push({
+      ...l, fila: i + 1, division: partes.length > 1 ? { parte: k + 1, de: partes.length } : null, maquina_id, origen_maquina: maquina_id ? origen : null,
+      personas, especialidad, especialidad_supuesta: supuesta, revisar,
+    }));
+  });
+  return { contexto: contextoIds, lineas };
 }
 
 /** Iniciales + número de una máquina ("Hartmann 2" → "H2", "TPM 1" → "TPM1" y "T1"). */

@@ -2,6 +2,28 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.8.0] Lectura completa de la carta Gantt · 2026-12-11
+
+Pedido de Luis Sibada (2026-12-11): "en la mantención programada el sistema lea por completo la carta Gantt y tenga el conocimiento para organizar en qué máquinas será el trabajo, sin reescribir la carta". Probado con la carta real "PLANIFICACION TRABAJOS H2/H3 · PROGRAMA DE MANTENCION H2_11-12-2026" (28 filas): 23 de 28 filas salen solas en su máquina; las 5 que la carta no indica quedan marcadas "Revisar" (sin máquina inventada) y, una vez elegidas, la carta siguiente sale sola.
+
+### Agregado
+- **Máquina de cada trabajo según la carta**, en este orden: siglas en la tarea ("... H2"), siglas en el equipo ("STACKER H3"), lo aprendido para esa misma tarea, sección "MAQUINA H2" si nombra una sola, lo aprendido para el equipo (marcado para revisión), título/encabezado si nombra una sola máquina. Se reconocen "H2/H3", "H2/3", "H2_11-12-2026", "HARTMANN 2" y máquinas sin número por nombre completo ("Etiquetadora").
+- **Filas para dos o más máquinas** ("LUBRICACION ... H2/H3"): un trabajo por máquina, cada uno con su LOTO completo y la nota "parte 1 de 2".
+- **Filas ambiguas marcadas "Revisar"** con el motivo ("La carta no indica si es Hartmann 2 / Hartmann 3"). Antes se tomaba la máquina del título (H2) aunque el encabezado dijera H2/H3; ya no se inventa. Opción "Mostrar solo los que hay que revisar".
+- **Jornada de la carta**: la fila "MANT VARIAS" con la franja marcada da el horario de la detención (09:00 a 18:00 en la carta real); las tareas sin marcas propias toman ese horario.
+- **Ejecutores**: apellido exacto, luego lo aprendido, luego nombre parecido (una letra de diferencia, misma inicial: "R.COLLIO" → Colio), siempre marcado para revisión. Panel "Ejecutores de la carta que SIGI no reconoce": se asocia cada nombre a un usuario una vez y se aplica a todos sus trabajos.
+- **Especialidad**: la del responsable; si no hay, por la tarea (rodamientos, lubricación, empaquetadura → mecánica; eléctrico, motor, tablero → eléctrica), indicada como "según la tarea".
+- **SIGI aprende** (migración 017, tabla `carta_conocimiento`, auditada, sin borrado físico): al confirmar se guarda la máquina elegida para cada tarea que la carta no indicaba (por equipo + descripción, en cartas de las mismas máquinas), el equipo completo si todas sus tareas fueron a la misma máquina, y los nombres asociados. Si el supervisor corrige algo aprendido, la entrada anterior se desactiva y rige la nueva. Evento `CARTA_CONOCIMIENTO`.
+- **"Lo que SIGI aprendió de las cartas"** (Preventivo → Programas): lista de lo aprendido con "Olvidar" (desactiva, evento `CARTA_CONOCIMIENTO_OLVIDADO`). API `GET /api/programas/conocimiento`, `POST /api/programas/conocimiento/:id/olvidar` (permiso `preventivo.gestionar`).
+- **Fila de origen** en cada orden creada desde la carta (`orden_trabajo.carta_fila`, migración 017) para la trazabilidad con el PDF.
+
+### Sin cambio
+- Nada se crea antes de que el supervisor confirme (todo o nada). Los preventivos siguen con LOTO completo y firma de prevención. Las filas de bloqueo del eléctrico de turno no se crean como órdenes por defecto.
+
+### Pruebas
+- 115 pruebas de API (1 nueva y ampliada en `carta-gantt.test.ts`: jornada, sección MAQUINA, división H2/H3, filas marcadas, nombre parecido, aprendizaje, sugerencia por equipo, olvidar, permisos).
+- Recorrido nuevo `e2e/recorrido-carta-gantt-completa.mjs` con el PDF real (`GANTT_PDF`, no se guarda en el repositorio): 28 filas → 29 trabajos, 5 para revisar; tras confirmar, la misma carta se lee sin nada para revisar.
+
 ## [0.7.0] Producción bruta por golpes por minuto y formatos de fabricación · 2026-12-11
 
 Pedido de Luis Sibada (2026-12-11): en Hartmann 1, 2, 3 y Keyes 2 el operador indica los golpes por minuto (GPM) de la máquina y cada variación durante el turno, y al final del turno SIGI entrega la producción bruta. Luis eligió ver golpes y bandejas; el jefe de turno asigna qué formato se fabrica en cada máquina.
