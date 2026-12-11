@@ -7,18 +7,19 @@ import { hashPassword } from '../src/core/password';
 export const PASS = 'Clave-Segura-123';
 
 export async function nuevaApp() {
-  return construirApp({ logger: false, config: { dirArchivos: '/tmp/sigi-test-archivos', cookieSecure: false, loginMaxIntentos: 5, loginBloqueoMin: 15, loginLimitePorMinuto: 10_000 } });
+  return construirApp({ logger: false, config: { dirArchivos: '/tmp/sigi-test-archivos', cookieSecure: false, loginMaxIntentos: 5, loginBloqueoMin: 15, loginLimitePorMinuto: 10_000, trabajadorAlertas: false, vapidPublica: null, vapidPrivada: null } });
 }
 
 let n = 0;
 /** Crea un usuario directamente en la base (para preparar escenarios de prueba). */
-export async function crearUsuario(app: FastifyInstance, roles: string[], op: { cambiarPassword?: boolean; alcances?: { planta_id: string; nave_id?: string; area_id?: string }[] } = {}) {
+export async function crearUsuario(app: FastifyInstance, roles: string[], op: { cambiarPassword?: boolean; alcances?: { planta_id: string; nave_id?: string; area_id?: string }[]; especialidad?: string } = {}) {
   n += 1;
   const username = `u${Date.now().toString(36)}${n}`;
   const hash = await hashPassword(PASS);
   return enTransaccion(app.db, null, async (trx) => {
+    const esp = op.especialidad ? (await trx.selectFrom('especialidad').select('id').where('codigo', '=', op.especialidad).executeTakeFirstOrThrow()).id : null;
     const u = await trx.insertInto('usuario').values({
-      username, nombres: 'Prueba', apellidos: `Usuario ${n}`, password_hash: hash, debe_cambiar_password: op.cambiarPassword ?? false,
+      username, nombres: 'Prueba', apellidos: `Usuario ${n}`, password_hash: hash, debe_cambiar_password: op.cambiarPassword ?? false, especialidad_id: esp,
     }).returning('id').executeTakeFirstOrThrow();
     for (const codigo of roles) {
       const r = await trx.selectFrom('rol').select('id').where('codigo', '=', codigo).executeTakeFirstOrThrow();

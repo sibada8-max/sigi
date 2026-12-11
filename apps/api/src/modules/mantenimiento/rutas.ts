@@ -4,15 +4,20 @@ import { z } from 'zod';
 import { exigirPermiso } from '../../core/acceso';
 import { noEncontrado } from '../../core/errores';
 import { consultaMaquinas } from '../activos/consultas';
+import type { Db } from '../../core/db';
+import { VIGENTE } from '../notificaciones/servicio';
+import { rutasAtencion } from './atencion';
+import { rutasLoto } from './loto';
 
 const ordenPrioridad = sql<number>`CASE s.prioridad WHEN 'CRITICA' THEN 1 WHEN 'ALTA' THEN 2 WHEN 'MEDIA' THEN 3 ELSE 4 END`;
 
 /**
- * Solicitudes de mantenimiento (etapa 2: creación y consulta).
- * La atención por el técnico (aceptar, llegar, diagnosticar, reparar) y las notificaciones llegan en la etapa 3.
+ * Solicitudes de mantenimiento: consulta, panel del técnico y catálogo de repuestos. Las acciones están en atencion.ts y loto.ts.
  */
 export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
   const { db } = app;
+  await app.register(rutasAtencion);
+  await app.register(rutasLoto);
 
   app.get('/solicitudes', { preHandler: exigirPermiso('solicitud.ver') }, async (req) => {
     const u = req.usuario!;
@@ -62,6 +67,97 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
     const eventos = await db.selectFrom('evento as ev').leftJoin('usuario as us', 'us.id', 'ev.usuario_id')
       .select(['ev.id', 'ev.ocurrido_en', 'ev.tipo', 'ev.estado_anterior', 'ev.estado_nuevo', 'ev.observaciones', 'us.nombres', 'us.apellidos'])
       .where('ev.solicitud_id', '=', id).orderBy('ev.ocurrido_en').execute();
-    return { ...s, maquina, eventos };
+    const [intervenciones, acciones, loto, repuestos, tiempos, fotos] = await Promise.all([
+      db.selectFrom('intervencion as i').innerJoin('usuario as t', 't.id', 'i.tecnico_id').leftJoin('especialidad as es', 'es.id', 't.especialidad_id')
+        .select(['i.id', 'i.tecnico_id', 'i.rol', 'i.aceptada_en', 'i.llegada_en', 'i.finalizada_en', 'i.diagnostico', 'i.causa', 'i.trabajo_realizado',
+          'i.observaciones', 'i.estado_final', 't.nombres', 't.apellidos', 'es.nombre as especialidad'])
+        .where('i.solicitud_id', '=', id).orderBy('i.aceptada_en').execute(),
+      db.selectFrom('solicitud_accion as a').innerJoin('usuario as us', 'us.id', 'a.usuario_id').leftJoin('especialidad as es', 'es.id', 'a.especialidad_id')
+        .select(['a.id', 'a.tipo', 'a.motivo', 'a.ocurrido_en', 'a.usuario_id', 'us.nombres', 'us.apellidos', 'es.nombre as especialidad'])
+        .where('a.solicitud_id', '=', id).orderBy('a.ocurrido_en').execute(),
+      db.selectFrom('permiso_loto as p').leftJoin('usuario as t', 't.id', 'p.iniciado_por').leftJoin('usuario as f', 'f.id', 'p.firmado_por')
+        .leftJoin('usuario as c', 'c.id', 'p.en_camino_por')
+        .select(['p.id', 'p.codigo', 'p.iniciado_en', 'p.terminado_en', 'p.candados', 'p.llaves_en_caja', 'p.en_camino_en', 'p.firmado_en', 'p.rechazado_en',
+          'p.motivo_rechazo', 'p.retiro_declarado_en', 'p.observaciones_tecnico', 'p.observaciones_prevencion',
+          sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`f.nombres || ' ' || f.apellidos`.as('firmado_por'),
+          sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino_por')])
+        .where('p.solicitud_id', '=', id).orderBy('p.iniciado_en').execute(),
+      db.selectFrom('repuesto_usado as r').innerJoin('intervencion as i', 'i.id', 'r.intervencion_id').innerJoin('usuario as t', 't.id', 'i.tecnico_id')
+        .select(['r.id', 'r.descripcion', 'r.cantidad', 'r.unidad', 'r.registrado_en', 't.nombres', 't.apellidos'])
+        .where('i.solicitud_id', '=', id).orderBy('r.registrado_en').execute(),
+      tiemposSolicitud(db, id),
+      db.selectFrom('intervencion_archivo as ia').innerJoin('intervencion as i', 'i.id', 'ia.intervencion_id').select(['ia.archivo_id', 'i.tecnico_id'])
+        .where('i.solicitud_id', '=', id).execute(),
+    ]);
+    const tramos = await db.selectFrom('solicitud_tramo as t').innerJoin('estado_solicitud as e', 'e.codigo', 't.estado').leftJoin('usuario as us', 'us.id', 't.usuario_id')
+      .select(['t.id', 't.estado', 'e.nombre', 'e.fase', 't.inicio', 't.fin', 't.motivo', 'us.nombres', 'us.apellidos',
+        sql<number>`round(extract(epoch FROM coalesce(t.fin, now()) - t.inicio))::integer`.as('segundos')])
+      .where('t.solicitud_id', '=', id).orderBy('t.inicio').orderBy('t.id').execute();
+    const u2 = req.usuario!;
+    const mia = intervenciones.find((i) => i.tecnico_id === u2.id) ?? null;
+    return { ...s, maquina, eventos, intervenciones, acciones, loto, repuestos, tiempos, tramos, fotos, mi_intervencion: mia,
+      rechazada_por_mi: acciones.some((a) => a.tipo === 'RECHAZO' && a.usuario_id === u2.id), hora_servidor: new Date().toISOString() };
   });
+
+  /** Panel principal del técnico (6.1): pendientes de su especialidad, asignadas, en curso e historial. */
+  app.get('/mantenimiento/panel', { preHandler: exigirPermiso('solicitud.atender') }, async (req) => {
+    const u = req.usuario!;
+    const visibles = consultaMaquinas(db, u, true).clearSelect().select('m.id');
+    const base = db.selectFrom('solicitud_mantenimiento as s')
+      .innerJoin('maquina as m', 'm.id', 's.maquina_id').innerJoin('area as ar', 'ar.id', 'm.area_id')
+      .innerJoin('falla as f', 'f.id', 's.falla_id').innerJoin('tipo_detencion as t', 't.id', 'f.tipo_detencion_id')
+      .innerJoin('estado_solicitud as e', 'e.codigo', 's.estado')
+      .select(['s.id', 's.codigo', 's.prioridad', 's.estado', 'e.nombre as estado_nombre', 's.descripcion', 's.creada_en', 's.maquina_id',
+        'm.nombre as maquina', 'm.ubicacion', 'ar.nombre as area', 't.nombre as tipo', 'f.estado_maquina',
+        sql<number>`round(extract(epoch FROM now() - s.creada_en))::integer`.as('segundos_desde_reporte'),
+        sql<boolean>`EXISTS (SELECT 1 FROM notificacion_destinatario nd JOIN notificacion n ON n.id = nd.notificacion_id
+                       WHERE n.solicitud_id = s.id AND nd.usuario_id = ${u.id} AND ${VIGENTE})`.as('alerta_pendiente'),
+        sql<boolean>`EXISTS (SELECT 1 FROM solicitud_accion a WHERE a.solicitud_id = s.id AND a.tipo = 'APOYO')`.as('pide_apoyo')])
+      .where('s.maquina_id', 'in', visibles).where('s.cerrada_en', 'is', null);
+    const yo = await db.selectFrom('usuario').select('especialidad_id').where('id', '=', u.id).executeTakeFirstOrThrow();
+    const [pendientes, mias, apoyo, historial, loto] = await Promise.all([
+      base.where('s.estado', 'in', ['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'SOLICITUD_RECONOCIDA'])
+        .where((eb) => eb.or([
+          eb.not(eb.exists(eb.selectFrom('solicitud_especialidad as se').select('se.solicitud_id').whereRef('se.solicitud_id', '=', 's.id'))),
+          eb.exists(eb.selectFrom('solicitud_especialidad as se').select('se.solicitud_id').whereRef('se.solicitud_id', '=', 's.id').where('se.especialidad_id', '=', yo.especialidad_id)),
+        ]))
+        .where((eb) => eb.not(eb.exists(eb.selectFrom('solicitud_accion as a').select('a.id').whereRef('a.solicitud_id', '=', 's.id').where('a.usuario_id', '=', u.id).where('a.tipo', '=', 'RECHAZO'))))
+        .orderBy(ordenPrioridad).orderBy('s.creada_en').execute(),
+      base.innerJoin('intervencion as i', (j) => j.onRef('i.solicitud_id', '=', 's.id').on('i.tecnico_id', '=', u.id))
+        .select(['i.rol', 'i.llegada_en', 'i.finalizada_en']).orderBy(ordenPrioridad).orderBy('s.creada_en').execute(),
+      base.where('s.estado', 'not in', ['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'SOLICITUD_RECONOCIDA'])
+        .where((eb) => eb.exists(eb.selectFrom('solicitud_accion as a').select('a.id').whereRef('a.solicitud_id', '=', 's.id').where('a.tipo', '=', 'APOYO')))
+        .where((eb) => eb.not(eb.exists(eb.selectFrom('intervencion as i').select('i.id').whereRef('i.solicitud_id', '=', 's.id').where('i.tecnico_id', '=', u.id))))
+        .orderBy(ordenPrioridad).execute(),
+      db.selectFrom('intervencion as i').innerJoin('solicitud_mantenimiento as s', 's.id', 'i.solicitud_id').innerJoin('maquina as m', 'm.id', 's.maquina_id')
+        .select(['s.id', 's.codigo', 'm.nombre as maquina', 'i.rol', 'i.finalizada_en', 'i.estado_final', 'i.trabajo_realizado', 's.cerrada_en'])
+        .where('i.tecnico_id', '=', u.id).where('i.finalizada_en', 'is not', null).orderBy('i.finalizada_en', 'desc').limit(20).execute(),
+      db.selectFrom('permiso_loto as p').innerJoin('intervencion as i', (j) => j.onRef('i.solicitud_id', '=', 'p.solicitud_id').on('i.tecnico_id', '=', u.id))
+        .innerJoin('maquina as m', 'm.id', 'p.maquina_id')
+        .select(['p.id', 'p.codigo', 'p.solicitud_id', 'm.nombre as maquina', 'p.iniciado_en', 'p.terminado_en', 'p.firmado_en', 'p.rechazado_en', 'p.motivo_rechazo'])
+        .where('p.retiro_declarado_en', 'is', null).execute(),
+    ]);
+    return { hora_servidor: new Date().toISOString(), pendientes, mias, apoyo, historial, loto,
+      programadas: { disponible_en_etapa: 4, mensaje: 'Tareas programadas y mantenimientos preventivos se habilitan en la etapa 4.' } };
+  });
+
+  /** Catálogo de repuestos para registrar consumos. */
+  app.get('/repuestos', { preHandler: exigirPermiso('solicitud.atender', 'repuestos.gestionar') }, async () =>
+    db.selectFrom('repuesto').select(['id', 'codigo', 'nombre', 'unidad']).where('activo', '=', true).orderBy('nombre').execute());
 };
+
+/** Tiempos separados de una solicitud (16.2) a partir de sus tramos, más la detención total de la máquina. */
+export async function tiemposSolicitud(db: Db, id: string) {
+  const r = await sql<{ fase: string; segundos: number }>`
+    SELECT e.fase, round(sum(extract(epoch FROM coalesce(t.fin, now()) - t.inicio)))::integer AS segundos
+      FROM solicitud_tramo t JOIN estado_solicitud e ON e.codigo = t.estado
+     WHERE t.solicitud_id = ${id} AND e.fase IS NOT NULL GROUP BY e.fase`.execute(db);
+  const fases: Record<string, number> = { NOTIFICACION: 0, RECONOCIMIENTO: 0, ASIGNACION: 0, LLEGADA: 0, DIAGNOSTICO: 0, REPARACION: 0, ESPERA: 0, PUESTA_EN_MARCHA: 0 };
+  for (const f of r.rows) fases[f.fase] = f.segundos;
+  const det = await sql<{ segundos: number | null }>`
+    SELECT round(extract(epoch FROM coalesce(d.fin, now()) - d.inicio))::integer AS segundos
+      FROM solicitud_mantenimiento s JOIN falla f ON f.id = s.falla_id JOIN detencion d ON d.id = f.detencion_id WHERE s.id = ${id}`.execute(db);
+  const total = await sql<{ segundos: number }>`
+    SELECT round(extract(epoch FROM coalesce(cerrada_en, now()) - creada_en))::integer AS segundos FROM solicitud_mantenimiento WHERE id = ${id}`.execute(db);
+  return { ...fases, total_solicitud: total.rows[0]?.segundos ?? 0, detencion_total: det.rows[0]?.segundos ?? null };
+}

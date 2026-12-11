@@ -183,3 +183,92 @@ export const esquemaFalla = z.object({
 export const esquemaReanudar = z.object({
   observaciones: textoOpcional(500),
 });
+
+// ---------------------------------------------------------------------
+// Etapa 3: mantenimiento
+// ---------------------------------------------------------------------
+const motivo = z.string().trim().min(3, 'Indique el motivo (mínimo 3 caracteres)').max(500);
+
+/** PIN individual: 4 a 8 dígitos, no trivial. */
+export const esquemaPin = z.string().regex(/^\d{4,8}$/, 'El PIN debe tener entre 4 y 8 dígitos')
+  .refine((p) => !/^(\d)\1+$/.test(p), 'El PIN no puede repetir un solo dígito')
+  .refine((p) => !'0123456789'.includes(p) && !'9876543210'.includes(p), 'El PIN no puede ser una secuencia');
+export const esquemaDefinirPin = z.object({ password: z.string().min(1, 'Ingrese su contraseña').max(128), pin: esquemaPin });
+
+/** Identificación del técnico en la máquina (6.4 / 6.5): contraseña o PIN. */
+export const esquemaCredencial = z.object({
+  password: z.string().max(128).optional(),
+  pin: z.string().max(8).optional(),
+}).refine((c) => !!c.password || !!c.pin, { message: 'Identifíquese con su contraseña o PIN', path: ['credencial'] });
+
+export const esquemaMotivo = z.object({ motivo });
+export const esquemaApoyo = z.object({ motivo, especialidad_id: uuidOpcional });
+export const esquemaDerivar = z.object({ motivo, especialidad_id: uuid });
+
+export const esquemaLlegada = z.object({ credencial: esquemaCredencial, maquina_id: uuid, confirma_ubicacion: z.literal(true, { errorMap: () => ({ message: 'Confirme que está en el lugar' }) }) });
+
+/** Estados que el técnico puede fijar durante la intervención. Las esperas exigen motivo (16.2). */
+export const ESTADOS_INTERVENCION = ['DIAGNOSTICO', 'TRABAJO_EN_EJECUCION', 'ESPERA_AUTORIZACION', 'ESPERA_REPUESTOS'] as const;
+export const esquemaCambioEstado = z.object({
+  estado: z.enum(ESTADOS_INTERVENCION),
+  motivo: z.string().trim().max(500).optional(),
+}).refine((d) => !d.estado.startsWith('ESPERA') || (d.motivo ?? '').length >= 3, { message: 'Una espera requiere motivo', path: ['motivo'] });
+
+export const esquemaRepuestoUsado = z.object({
+  repuesto_id: uuidOpcional,
+  descripcion: z.string().trim().max(200).optional(),
+  cantidad: z.coerce.number().positive('Cantidad mayor que cero').max(1_000_000),
+  unidad: z.string().trim().max(20).optional(),
+}).refine((r) => !!r.repuesto_id || (r.descripcion ?? '').length >= 1, { message: 'Seleccione un repuesto o descríbalo', path: ['descripcion'] });
+
+export const ESTADOS_FINALES = ['REPARADA', 'PROVISORIA'] as const;
+export const NOMBRES_ESTADO_FINAL: Record<(typeof ESTADOS_FINALES)[number], string> = { REPARADA: 'Reparada', PROVISORIA: 'Reparación provisoria (requiere seguimiento)' };
+
+export const esquemaFinalizar = z.object({
+  credencial: esquemaCredencial,
+  diagnostico: z.string().trim().min(3, 'Registre el diagnóstico').max(2000),
+  causa: z.string().trim().min(3, 'Registre la causa').max(2000),
+  trabajo_realizado: z.string().trim().min(3, 'Registre el trabajo realizado').max(4000),
+  repuestos: z.array(esquemaRepuestoUsado).max(50).default([]),
+  observaciones: textoOpcional(2000),
+  estado_final: z.enum(ESTADOS_FINALES),
+  fotos: z.array(uuid).max(10).default([]),
+  retiro_candados: z.boolean().optional(),
+});
+
+export const esquemaEntrega = z.object({ credencial: esquemaCredencial, observaciones: textoOpcional(1000) });
+export const esquemaPuestaEnMarcha = z.object({ observaciones: textoOpcional(1000) });
+
+/** Permiso LOTO por trabajo: inicio de bloqueos (avisa a prevención), término, firma del prevencionista. */
+export const esquemaIniciarBloqueos = z.object({ observaciones: textoOpcional(1000) });
+export const esquemaTerminarBloqueos = z.object({
+  candados: z.string().trim().min(1, 'Identifique los candados colocados').max(300),
+  llaves_en_caja: z.literal(true, { errorMap: () => ({ message: 'Confirme que dejó las llaves en la caja de bloqueo departamental' }) }),
+  observaciones: textoOpcional(1000),
+});
+export const esquemaFirmarLoto = z.object({
+  credencial: esquemaCredencial,
+  bloqueos_revisados: z.literal(true, { errorMap: () => ({ message: 'Confirme que revisó en terreno los bloqueos correspondientes' }) }),
+  observaciones: textoOpcional(1000),
+});
+
+export const esquemaRepuesto = z.object({
+  codigo: z.string().trim().regex(/^[A-Za-z0-9._-]{1,40}$/, 'Código: letras, números, punto o guion (máx. 40)'),
+  nombre: texto(120),
+  unidad: z.string().trim().min(1).max(20).default('unidad'),
+  descripcion: textoOpcional(500),
+});
+
+export const esquemaPoliticaAlerta = z.object({
+  politicas: z.array(z.object({
+    prioridad: z.enum(PRIORIDADES),
+    repetir_seg: z.coerce.number().int().min(10, 'Mínimo 10 segundos').max(3600),
+    escalar_seg: z.coerce.number().int().min(30, 'Mínimo 30 segundos').max(86400),
+    max_repeticiones: z.coerce.number().int().min(1).max(200),
+  })).length(4),
+});
+
+export const esquemaSuscripcionPush = z.object({
+  endpoint: z.string().url().max(1000),
+  keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(4).max(100) }),
+});

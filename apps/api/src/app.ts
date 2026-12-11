@@ -16,11 +16,16 @@ import { rutasAuditoria } from './modules/auditoria/rutas';
 import { rutasArchivos } from './modules/archivos/rutas';
 import { rutasProduccion } from './modules/produccion/rutas';
 import { rutasMantenimiento } from './modules/mantenimiento/rutas';
+import { rutasNotificaciones } from './modules/notificaciones/rutas';
+import { procesarAlertas } from './modules/notificaciones/servicio';
+import websocket from '@fastify/websocket';
+import { CentroTiempoReal } from './core/tiempo-real';
 
 declare module 'fastify' {
   interface FastifyInstance {
     db: Db;
     config: Config;
+    tiempoReal: CentroTiempoReal;
   }
 }
 
@@ -32,7 +37,6 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   app.decorate('db', db);
   app.decorate('config', config);
   app.decorateRequest('usuario', null);
-  app.addHook('onClose', async () => { await db.destroy(); });
 
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cookie);
@@ -73,6 +77,35 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasArchivos, { prefix: '/api' });
   await app.register(rutasProduccion, { prefix: '/api' });
   await app.register(rutasMantenimiento, { prefix: '/api' });
+  await app.register(rutasNotificaciones, { prefix: '/api' });
 
+  // Tiempo real (6.2): WebSocket autenticado por la cookie de sesión; los avisos llegan por LISTEN/NOTIFY.
+  const tiempoReal = new CentroTiempoReal(config.databaseUrl, (m, e) => app.log.warn({ err: e }, m));
+  app.decorate('tiempoReal', tiempoReal);
+  await app.register(websocket);
+  app.get('/api/ws', { websocket: true }, (socket, req) => {
+    const u = req.usuario;
+    if (!u || u.debeCambiarPassword) { socket.close(4401, 'Sin sesión'); return; }
+    tiempoReal.agregar(u.id, socket);
+    socket.send(JSON.stringify({ t: 'hola', hora_servidor: new Date().toISOString() }));
+  });
+  app.addHook('onReady', async () => { await tiempoReal.iniciar(); });
+  app.addHook('onClose', async () => { await tiempoReal.cerrar(); });
+
+  // Trabajador de alertas: repeticiones, push y escalamiento. Un bloqueo en la base evita que dos instancias lo hagan a la vez.
+  if (config.trabajadorAlertas) {
+    let ocupado = false;
+    const revisar = () => {
+      if (ocupado) return;
+      ocupado = true;
+      procesarAlertas(db, config).catch((e) => app.log.error({ err: e }, 'Error al procesar alertas')).finally(() => { ocupado = false; });
+    };
+    let reloj: NodeJS.Timeout | null = null;
+    app.addHook('onReady', async () => { reloj = setInterval(revisar, config.alertasIntervaloSeg * 1000); });
+    tiempoReal.alAviso((a) => { if (a.t === 'notificacion' && a.id) setTimeout(revisar, 200); });
+    app.addHook('onClose', async () => { if (reloj) clearInterval(reloj); });
+  }
+
+  app.addHook('onClose', async () => { await db.destroy(); });
   return app;
 }

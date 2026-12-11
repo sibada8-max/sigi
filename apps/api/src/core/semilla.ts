@@ -83,20 +83,11 @@ export async function semillaPlanta(db: Db) {
   if (hay) return false;
   await enTransaccion(db, null, async (trx) => {
     const planta = await trx.insertInto('planta').values({ codigo: 'P1', nombre: 'Planta Principal' }).returning('id').executeTakeFirstOrThrow();
-    const nave = await trx.insertInto('nave').values({ planta_id: planta.id, codigo: 'N1', nombre: 'Nave 1' }).returning('id').executeTakeFirstOrThrow();
-    const area = await trx.insertInto('area').values({ nave_id: nave.id, codigo: 'PROD', nombre: 'Producción' }).returning('id').executeTakeFirstOrThrow();
     for (const t of [
       { codigo: 'A', nombre: 'Turno A (mañana)', hora_inicio: '07:00', hora_fin: '15:00' },
       { codigo: 'B', nombre: 'Turno B (tarde)', hora_inicio: '15:00', hora_fin: '23:00' },
       { codigo: 'C', nombre: 'Turno C (noche)', hora_inicio: '23:00', hora_fin: '07:00' },
     ]) await trx.insertInto('turno').values({ planta_id: planta.id, ...t }).execute();
-    for (const m of [
-      { codigo: 'HARTMANN-2', nombre: 'Hartmann 2' }, { codigo: 'HARTMANN-3', nombre: 'Hartmann 3' },
-      { codigo: 'TPM-1', nombre: 'TPM 1' }, { codigo: 'TPM-2', nombre: 'TPM 2' },
-    ]) {
-      const mq = await trx.insertInto('maquina').values({ area_id: area.id, ...m }).returning('id').executeTakeFirstOrThrow();
-      await registrarEvento(trx, { tipo: 'MAQUINA_CREADA', usuarioId: null, entidad: 'maquina', entidadId: mq.id, maquinaId: mq.id, observaciones: 'Carga inicial' });
-    }
     const dep = await trx.insertInto('departamento').values([
       { planta_id: planta.id, nombre: 'Producción' }, { planta_id: planta.id, nombre: 'Mantenimiento' },
       { planta_id: planta.id, nombre: 'Prevención de Riesgos' }, { planta_id: planta.id, nombre: 'Gerencia' },
@@ -113,7 +104,60 @@ export async function semillaPlanta(db: Db) {
       { departamento_id: id('Gerencia'), nombre: 'Gerente de planta' },
     ]).execute();
   });
+  await aplicarEstructuraPlanta(db);
   return true;
+}
+
+/**
+ * Estructura real de la planta indicada por Luis Sibada (2026-12-11): naves y máquinas.
+ * Es idempotente: crea lo que falta y reubica las máquinas existentes (por código) sin borrar nada.
+ * Las áreas internas de cada nave aún no están definidas; se usa un área general por nave, editable desde Administración.
+ */
+export const ESTRUCTURA_PLANTA = [
+  { nave: { codigo: 'N1', nombre: 'Nave 1' }, area: { codigo: 'PROD', nombre: 'Producción Nave 1' },
+    maquinas: [{ codigo: 'HARTMANN-1', nombre: 'Hartmann 1' }, { codigo: 'KEYES-2', nombre: 'Keyes 2' }] },
+  { nave: { codigo: 'N2', nombre: 'Nave 2' }, area: { codigo: 'PROD', nombre: 'Producción Nave 2' },
+    maquinas: [{ codigo: 'HARTMANN-2', nombre: 'Hartmann 2' }, { codigo: 'HARTMANN-3', nombre: 'Hartmann 3' },
+      { codigo: 'TPM-1', nombre: 'TPM 1' }, { codigo: 'TPM-2', nombre: 'TPM 2' }] },
+  { nave: { codigo: 'MC', nombre: 'Módulo de conversión' }, area: { codigo: 'CONV', nombre: 'Conversión' },
+    maquinas: [{ codigo: 'PLANCHA-1', nombre: 'Plancha 1' }, { codigo: 'PLANCHA-2', nombre: 'Plancha 2' },
+      { codigo: 'IMPRESORA-1', nombre: 'Impresora' }, { codigo: 'IMPRESORA-2', nombre: 'Impresora 2' },
+      { codigo: 'ETIQUETADORA-1', nombre: 'Etiquetadora' }] },
+] as const;
+
+export async function aplicarEstructuraPlanta(db: Db, plantaCodigo = 'P1') {
+  const cambios: string[] = [];
+  await enTransaccion(db, null, async (trx) => {
+    const planta = await trx.selectFrom('planta').select('id').where('codigo', '=', plantaCodigo).executeTakeFirst();
+    if (!planta) throw new Error(`No existe la planta ${plantaCodigo}`);
+    for (const g of ESTRUCTURA_PLANTA) {
+      let nave = await trx.selectFrom('nave').select('id').where('planta_id', '=', planta.id).where('codigo', '=', g.nave.codigo).executeTakeFirst();
+      if (!nave) {
+        nave = await trx.insertInto('nave').values({ planta_id: planta.id, ...g.nave }).returning('id').executeTakeFirstOrThrow();
+        cambios.push(`Nave creada: ${g.nave.nombre}`);
+      }
+      let area = await trx.selectFrom('area').select('id').where('nave_id', '=', nave.id).where('codigo', '=', g.area.codigo).executeTakeFirst();
+      if (!area) {
+        area = await trx.insertInto('area').values({ nave_id: nave.id, ...g.area }).returning('id').executeTakeFirstOrThrow();
+        cambios.push(`Área creada: ${g.nave.nombre} · ${g.area.nombre}`);
+      }
+      for (const m of g.maquinas) {
+        const existente = await trx.selectFrom('maquina as m').innerJoin('area as a', 'a.id', 'm.area_id').innerJoin('nave as n', 'n.id', 'a.nave_id')
+          .select(['m.id', 'm.area_id']).where('n.planta_id', '=', planta.id).where(sql`upper(m.codigo)`, '=', m.codigo).executeTakeFirst();
+        if (!existente) {
+          const mq = await trx.insertInto('maquina').values({ area_id: area.id, ...m }).returning('id').executeTakeFirstOrThrow();
+          await registrarEvento(trx, { tipo: 'MAQUINA_CREADA', usuarioId: null, entidad: 'maquina', entidadId: mq.id, maquinaId: mq.id, observaciones: 'Estructura de planta' });
+          cambios.push(`Máquina creada: ${m.nombre} en ${g.nave.nombre}`);
+        } else if (existente.area_id !== area.id) {
+          await trx.updateTable('maquina').set({ area_id: area.id }).where('id', '=', existente.id).execute();
+          await registrarEvento(trx, { tipo: 'MAQUINA_REUBICADA', usuarioId: null, entidad: 'maquina', entidadId: existente.id, maquinaId: existente.id,
+            datos: { area_anterior: existente.area_id, area_nueva: area.id }, observaciones: `Estructura de planta: ${g.nave.nombre}` });
+          cambios.push(`Máquina reubicada: ${m.nombre} → ${g.nave.nombre}`);
+        }
+      }
+    }
+  });
+  return cambios;
 }
 
 /** Comprueba si la base ya tiene el esquema (para mensajes claros en la CLI). */

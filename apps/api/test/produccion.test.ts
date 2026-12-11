@@ -102,7 +102,7 @@ describe('NOTIFICAR FALLA (5.3)', () => {
     const ev = await app.db.selectFrom('evento').select('tipo').where('maquina_id', '=', maquina.id).orderBy('id').execute();
     expect(ev.map((e) => e.tipo)).toEqual(expect.arrayContaining(['DETENCION_INICIADA', 'FALLA_REGISTRADA', 'SOLICITUD_CREADA']));
     const evSol = await app.db.selectFrom('evento').select('tipo').where('solicitud_id', '=', solicitud.id).execute();
-    expect(evSol.map((e) => e.tipo)).toEqual(['SOLICITUD_CREADA']);
+    expect(evSol.map((e) => e.tipo)).toEqual(expect.arrayContaining(['SOLICITUD_CREADA']));
   });
 
   it('una detención operacional no crea solicitud y el operador puede reanudar', async () => {

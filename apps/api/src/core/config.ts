@@ -20,6 +20,13 @@ export interface Config {
   loginLimitePorMinuto: number;
   dirArchivos: string;
   maxArchivoMb: number;
+  /** Claves VAPID para Web Push (npm run vapid). Sin ellas, las notificaciones push quedan desactivadas y la UI lo indica. */
+  vapidPublica: string | null;
+  vapidPrivada: string | null;
+  vapidContacto: string;
+  /** Ejecuta en este proceso la revisión periódica de alertas (repeticiones, push y escalamiento). */
+  trabajadorAlertas: boolean;
+  alertasIntervaloSeg: number;
 }
 
 export function cargarConfig(sobre: Partial<Config> = {}): Config {
@@ -38,5 +45,10 @@ export function cargarConfig(sobre: Partial<Config> = {}): Config {
     loginLimitePorMinuto: sobre.loginLimitePorMinuto ?? entero('LOGIN_LIMITE_POR_MINUTO', 20),
     dirArchivos: sobre.dirArchivos ?? process.env.DIR_ARCHIVOS ?? './storage',
     maxArchivoMb: sobre.maxArchivoMb ?? entero('MAX_ARCHIVO_MB', 8),
+    vapidPublica: sobre.vapidPublica !== undefined ? sobre.vapidPublica : process.env.VAPID_PUBLICA || null,
+    vapidPrivada: sobre.vapidPrivada !== undefined ? sobre.vapidPrivada : process.env.VAPID_PRIVADA || null,
+    vapidContacto: sobre.vapidContacto ?? process.env.VAPID_CONTACTO ?? 'mailto:mantenimiento@localhost',
+    trabajadorAlertas: sobre.trabajadorAlertas ?? process.env.TRABAJADOR_ALERTAS !== 'false',
+    alertasIntervaloSeg: sobre.alertasIntervaloSeg ?? entero('ALERTAS_INTERVALO_SEG', 5),
   };
 }

@@ -31,7 +31,8 @@ const MENSAJES_RESTRICCION: Record<string, string> = {
 
 export function manejarError(error: FastifyError | Error, req: FastifyRequest, reply: FastifyReply) {
   if (error instanceof ErrorSigi) {
-    return reply.status(error.status).send({ error: { codigo: error.codigo, mensaje: error.message, detalles: error.detalles } });
+    const campos = (error.detalles as { campos?: Record<string, string> } | undefined)?.campos;
+    return reply.status(error.status).send({ error: { codigo: error.codigo, mensaje: error.message, detalles: error.detalles, ...(campos ? { campos } : {}) } });
   }
   if (error instanceof ZodError) {
     const campos: Record<string, string> = {};

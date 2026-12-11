@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { alertarNuevaSolicitud } from '../notificaciones/servicio';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { esquemaCierreProduccion, esquemaFalla, esquemaInicioProduccion, esquemaReanudar } from '@sigi/shared';
@@ -224,6 +225,8 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
           tipo: 'SOLICITUD_CREADA', usuarioId: u.id, entidad: 'solicitud_mantenimiento', entidadId: solicitud.id, maquinaId: m.id,
           solicitudId: solicitud.id, estadoNuevo: 'FALLA_REPORTADA', datos: { codigo: solicitud.codigo, falla: falla.codigo, prioridad: d.prioridad }, ip: req.ip,
         });
+        // Aviso automático a técnicos de la especialidad y a supervisores configurados (5.3 puntos 6 y 7; 6.2).
+        await alertarNuevaSolicitud(trx, solicitud.id, u.id);
       }
       return { falla, detencion, solicitud };
     });

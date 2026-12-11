@@ -10,7 +10,8 @@
     "migrate": "tsx src/cli/migrate.ts",
     "seed": "tsx src/cli/seed.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "vapid": "tsx src/cli/vapid.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.0",
@@ -18,16 +19,20 @@
     "@fastify/multipart": "^9.4.0",
     "@fastify/rate-limit": "^10.0.0",
     "@fastify/static": "^8.3.0",
+    "@fastify/websocket": "^11.3.8",
     "@node-rs/argon2": "^2.0.0",
     "@sigi/shared": "*",
     "fastify": "^5.2.0",
     "kysely": "^0.27.5",
     "pg": "^8.13.0",
+    "web-push": "^4.0.0",
     "zod": "^3.24.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.0",
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.2",
     "tsup": "^8.3.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",

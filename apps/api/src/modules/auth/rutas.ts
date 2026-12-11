@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { esquemaCambioPassword, esquemaLogin } from '@sigi/shared';
+import { esquemaCambioPassword, esquemaDefinirPin, esquemaLogin } from '@sigi/shared';
 import { COOKIE_SESION, exigirSesion, hashToken, nuevoToken } from '../../core/acceso';
 import { enTransaccion } from '../../core/db';
 import { ErrorSigi, noEncontrado } from '../../core/errores';
@@ -89,7 +89,7 @@ export const rutasAuth: FastifyPluginAsync = async (app) => {
         .leftJoin('especialidad as e', 'e.id', 'u.especialidad_id')
         .leftJoin('puesto_trabajo as p', 'p.id', 'u.puesto_trabajo_id')
         .leftJoin('departamento as d', 'd.id', 'u.departamento_id')
-        .select(['u.id', 'u.username', 'u.nombres', 'u.apellidos', 'u.email', 'u.debe_cambiar_password', 'u.ultimo_acceso_en',
+        .select(['u.id', 'u.username', 'u.nombres', 'u.apellidos', 'u.email', 'u.debe_cambiar_password', 'u.ultimo_acceso_en', sql<boolean>`u.pin_hash IS NOT NULL`.as('tiene_pin'),
           'e.nombre as especialidad', 'p.nombre as puesto', 'd.nombre as departamento'])
         .where('u.id', '=', u.id).executeTakeFirstOrThrow(),
       db.selectFrom('usuario_rol as ur').innerJoin('rol as r', 'r.id', 'ur.rol_id')
@@ -127,6 +127,23 @@ export const rutasAuth: FastifyPluginAsync = async (app) => {
       await trx.updateTable('sesion').set({ revocada_en: sql`now()` as never, motivo_revocacion: 'cambio_password' })
         .where('usuario_id', '=', u.id).where('id', '<>', u.sesionId).where('revocada_en', 'is', null).execute();
       await registrarEvento(trx, { tipo: 'PASSWORD_CAMBIADA', usuarioId: u.id, entidad: 'usuario', entidadId: u.id, ip: req.ip });
+    });
+    return { ok: true };
+  });
+
+  /** PIN individual para identificarse en la máquina (6.4). Requiere la contraseña actual. */
+  app.post('/pin', { config: { rateLimit: { max: config.loginLimitePorMinuto, timeWindow: '1 minute' } } }, async (req) => {
+    const u = exigirSesion(req);
+    if (u.debeCambiarPassword) throw new ErrorSigi(403, 'CAMBIO_PASSWORD_REQUERIDO', 'Debe cambiar su contraseña antes de continuar');
+    const d = esquemaDefinirPin.parse(req.body);
+    const fila = await db.selectFrom('usuario').select('password_hash').where('id', '=', u.id).executeTakeFirstOrThrow();
+    if (!(await verificarPassword(fila.password_hash, d.password))) {
+      throw new ErrorSigi(400, 'VALIDACION', 'La contraseña no es correcta', { campos: { password: 'La contraseña no es correcta' } });
+    }
+    const h = await hashPassword(d.pin);
+    await enTransaccion(db, u.id, async (trx) => {
+      await trx.updateTable('usuario').set({ pin_hash: h, pin_actualizado_en: sql`now()` as never }).where('id', '=', u.id).execute();
+      await registrarEvento(trx, { tipo: 'PIN_DEFINIDO', usuarioId: u.id, entidad: 'usuario', entidadId: u.id, ip: req.ip });
     });
     return { ok: true };
   });

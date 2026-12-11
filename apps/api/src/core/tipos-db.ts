@@ -30,7 +30,7 @@ export interface UsuarioT extends Maestro {
   telefono: string | null; password_hash: string; debe_cambiar_password: Generated<boolean>;
   password_cambiada_en: TsNull; intentos_fallidos: Generated<number>; bloqueado_hasta: TsNull;
   departamento_id: string | null; puesto_trabajo_id: string | null; especialidad_id: string | null;
-  ultimo_acceso_en: TsNull;
+  ultimo_acceso_en: TsNull; pin_hash: string | null; pin_actualizado_en: TsNull;
 }
 export interface UsuarioRolT { usuario_id: string; rol_id: string }
 export interface UsuarioPermisoT { usuario_id: string; permiso_codigo: string; concedido: boolean }
@@ -84,7 +84,7 @@ export interface FallaT {
   foto_id: string | null; detencion_id: string | null; registro_produccion_id: string | null; turno_id: string | null;
   reportado_por: string; reportado_en: Auto<Date>;
 }
-export interface EstadoSolicitudT { codigo: string; nombre: string; orden: number; obligatorio: boolean; es_espera: boolean; es_final: boolean; activo: boolean }
+export interface EstadoSolicitudT { codigo: string; nombre: string; orden: number; obligatorio: boolean; es_espera: boolean; es_final: boolean; activo: boolean; fase: string | null }
 export interface TransicionEstadoT { desde: string; hasta: string }
 export interface SolicitudT {
   id: Auto<string>; codigo: string; falla_id: string; maquina_id: string; prioridad: string; estado: string; descripcion: string;
@@ -101,4 +101,42 @@ export interface DB {
   tipo_detencion: TipoDetencionT; archivo: ArchivoT; registro_produccion: RegistroProduccionT; detencion: DetencionT;
   falla: FallaT; estado_solicitud: EstadoSolicitudT; transicion_estado: TransicionEstadoT;
   solicitud_mantenimiento: SolicitudT; solicitud_especialidad: SolicitudEspecialidadT;
+  solicitud_tramo: TramoT; intervencion: IntervencionT; solicitud_accion: AccionT; intervencion_archivo: IntervencionArchivoT;
+  repuesto: RepuestoT; repuesto_usado: RepuestoUsadoT; permiso_loto: PermisoLotoT; politica_alerta: PoliticaAlertaT;
+  notificacion: NotificacionT; notificacion_destinatario: NotificacionDestinatarioT; suscripcion_push: SuscripcionPushT;
+}
+
+export interface TramoT {
+  id: Generated<string>; solicitud_id: string; maquina_id: string; estado: string; inicio: Ts; fin: TsNull; motivo: string | null; usuario_id: string | null;
+}
+export interface IntervencionT {
+  id: Auto<string>; solicitud_id: string; tecnico_id: string; rol: 'PRINCIPAL' | 'APOYO'; aceptada_en: Auto<Date>; llegada_en: TsNull; finalizada_en: TsNull;
+  diagnostico: string | null; causa: string | null; trabajo_realizado: string | null; observaciones: string | null; estado_final: string | null;
+  creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface AccionT {
+  id: Generated<string>; solicitud_id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; usuario_id: string; especialidad_id: string | null; motivo: string; ocurrido_en: Auto<Date>;
+}
+export interface IntervencionArchivoT { intervencion_id: string; archivo_id: string }
+export interface RepuestoT extends Maestro { codigo: string; nombre: string; unidad: Generated<string>; descripcion: string | null }
+export interface RepuestoUsadoT {
+  id: Auto<string>; intervencion_id: string; repuesto_id: string | null; descripcion: string; cantidad: ColumnType<string, number | string, never>; unidad: string; registrado_en: Auto<Date>;
+}
+export interface PermisoLotoT {
+  id: Auto<string>; codigo: string; solicitud_id: string; maquina_id: string; iniciado_por: string; iniciado_en: Auto<Date>; terminado_en: TsNull;
+  candados: string | null; llaves_en_caja: Generated<boolean>; observaciones_tecnico: string | null; en_camino_por: string | null; en_camino_en: TsNull;
+  firmado_por: string | null; firmado_en: TsNull; observaciones_prevencion: string | null; rechazado_en: TsNull; motivo_rechazo: string | null;
+  retiro_declarado_por: string | null; retiro_declarado_en: TsNull; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface PoliticaAlertaT { prioridad: string; repetir_seg: number; escalar_seg: number; max_repeticiones: number; actualizado_en: Auto<Date> }
+export interface NotificacionT {
+  id: Auto<string>; tipo: string; solicitud_id: string | null; maquina_id: string | null; prioridad: string; titulo: string; cuerpo: string;
+  requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>;
+}
+export interface NotificacionDestinatarioT {
+  id: Generated<string>; notificacion_id: string; usuario_id: string; motivo: string; enviada_en: Auto<Date>; push_enviado_en: TsNull; push_error: string | null;
+  repeticiones: Generated<number>; ultima_repeticion_en: TsNull; vista_en: TsNull; reconocida_en: TsNull; escalada_en: TsNull;
+}
+export interface SuscripcionPushT {
+  id: Auto<string>; usuario_id: string; endpoint: string; p256dh: string; auth: string; agente: string | null; creada_en: Auto<Date>; revocada_en: TsNull; ultimo_error: string | null;
 }
