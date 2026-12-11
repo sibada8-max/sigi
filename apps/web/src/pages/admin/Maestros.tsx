@@ -150,3 +150,25 @@ export function Responsabilidades() {
       ]} />
   );
 }
+
+const NOMBRE_MODO: Record<string, string> = { SIEMPRE: 'Siempre genera solicitud', NUNCA: 'Nunca genera solicitud', OPCIONAL: 'El operador decide' };
+
+/** Tipos de detención (sección 5.2): botones que ve el operador al notificar una falla. */
+export function TiposDetencion() {
+  const { puede } = useSesion();
+  return (
+    <TablaMaestra titulo="Tipos de detención" singular="Tipo de detención" endpoint="/admin/tipos-detencion" puedeEditar={puede('admin.tipos_detencion.gestionar')}
+      descripcion="Las fallas técnicas detienen la máquina hasta su reparación y siempre pueden generar solicitud. Las operacionales (limpieza, falta de personal, ajustes) las reanuda el operador."
+      columnas={[{ titulo: 'Orden', valor: (f) => t(f.orden) }, { titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
+        { titulo: 'Categoría', valor: (f) => (f.categoria === 'TECNICA' ? 'Técnica' : 'Operacional') },
+        { titulo: 'Especialidad', valor: (f, c) => (f.especialidad_id ? nombre(c.especialidades, f.especialidad_id) : '—') },
+        { titulo: 'Solicitud', valor: (f) => NOMBRE_MODO[String(f.solicitud_modo)] ?? '—' }]}
+      campos={[
+        { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre (texto del botón)', obligatorio: true },
+        { nombre: 'categoria', etiqueta: 'Categoría', tipo: 'select', obligatorio: true, opciones: () => [{ valor: 'TECNICA', texto: 'Técnica' }, { valor: 'OPERACIONAL', texto: 'Operacional' }] },
+        { nombre: 'especialidad_id', etiqueta: 'Especialidad requerida', tipo: 'select', opciones: (c) => opc(c.especialidades), ayuda: 'Se asigna a la solicitud generada.' },
+        { nombre: 'solicitud_modo', etiqueta: 'Solicitud de mantenimiento', tipo: 'select', obligatorio: true, opciones: () => Object.entries(NOMBRE_MODO).map(([valor, texto]) => ({ valor, texto })) },
+        { nombre: 'orden', etiqueta: 'Orden en pantalla', porDefecto: '100' },
+      ]} />
+  );
+}

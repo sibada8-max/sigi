@@ -127,3 +127,17 @@ tr.inactivo td { color: var(--gris-3); }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85rem; }
 .barra-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
 .barra-filtros .campo { margin-bottom: 0; }
+
+/* Etapa 2: panel de producción */
+.btn-falla { font-size: 1.1rem; padding: 14px 24px; min-height: 56px; letter-spacing: 0.5px; box-shadow: 0 2px 8px rgba(198, 40, 40, 0.35); }
+.panel-produccion { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.maquina.estado-rojo { border-top-color: var(--rojo); }
+.maquina.estado-amarillo { border-top-color: var(--amarillo); }
+.maquina.estado-verde { border-top-color: var(--verde); }
+.maquina.estado-gris { border-top-color: var(--gris-2); }
+.botones-tipo { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.botones-tipo .btn { min-height: 52px; }
+.botones-tipo .tipo-tecnica.secundario { border: 2px solid #f3c6c6; }
+.resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.resumen .tarjeta { margin: 0; text-align: center; }
+.resumen .valor { font-size: 1.5rem; font-weight: 800; color: var(--azul); }

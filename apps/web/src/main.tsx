@@ -10,9 +10,11 @@ import { Inicio } from './pages/Inicio';
 import { FichaMaquina, Maquinas } from './pages/Maquinas';
 import { MiCuenta } from './pages/MiCuenta';
 import { Auditoria } from './pages/Auditoria';
+import { Produccion } from './pages/Produccion';
+import { DetalleSolicitud, Solicitudes } from './pages/Solicitudes';
 import { Usuarios } from './pages/admin/Usuarios';
 import { Perfiles } from './pages/admin/Perfiles';
-import { Estructura, MaquinasAdmin, Organizacion, Responsabilidades, Turnos } from './pages/admin/Maestros';
+import { Estructura, MaquinasAdmin, Organizacion, Responsabilidades, TiposDetencion, Turnos } from './pages/admin/Maestros';
 import './estilos.css';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } });
@@ -35,6 +37,10 @@ createRoot(document.getElementById('root')!).render(
               <Route index element={<Inicio />} />
               <Route path="maquinas" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><Maquinas /></Requiere>} />
               <Route path="maquinas/:id" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><FichaMaquina /></Requiere>} />
+              <Route path="produccion" element={<Requiere permisos={['produccion.registrar', 'falla.registrar', 'produccion.ver']}><Produccion /></Requiere>} />
+              <Route path="solicitudes" element={<Requiere permisos={['solicitud.ver']}><Solicitudes /></Requiere>} />
+              <Route path="solicitudes/:id" element={<Requiere permisos={['solicitud.ver']}><DetalleSolicitud /></Requiere>} />
+              <Route path="admin/tipos-detencion" element={<Requiere permisos={['admin.tipos_detencion.gestionar']}><TiposDetencion /></Requiere>} />
               <Route path="cuenta" element={<MiCuenta />} />
               <Route path="auditoria" element={<Requiere permisos={['auditoria.ver']}><Auditoria /></Requiere>} />
               <Route path="admin/usuarios" element={<Requiere permisos={['admin.usuarios.ver', 'admin.usuarios.gestionar']}><Usuarios /></Requiere>} />

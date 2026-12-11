@@ -2,6 +2,22 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.2.0] Etapa 2 · Producción y NOTIFICAR FALLA · 2026-12-11
+
+### Agregado
+- Migración `002_produccion.sql`: tipos de detención configurables, registros de producción, detenciones (rango de tiempo), fallas inmutables, solicitudes de mantenimiento con 15 estados y sus transiciones, especialidades por solicitud, archivos con hash y códigos correlativos `FAL/SOL/DET-AAAA-NNNNNN`.
+- Panel del operador con el botón NOTIFICAR FALLA, estado de cada máquina y cronómetros sincronizados con la hora del servidor.
+- Registro de producción: inicio y cierre con contadores o volumen manual; el tiempo detenido se descuenta del tiempo efectivo sin contar dos veces detenciones superpuestas.
+- NOTIFICAR FALLA: tipo, descripción, prioridad, estado de la máquina, fotografía opcional (JPEG/PNG/WebP verificados por contenido) y observaciones. Las fallas técnicas detienen la máquina y crean la solicitud de mantenimiento automáticamente; las operacionales las reanuda el operador.
+- Pantalla de solicitudes (orden por prioridad y antigüedad, tiempo de espera) y detalle con línea de tiempo y fotografía.
+- Ficha de máquina con historial de fallas, detenciones, registros de producción y tiempo detenido en 24 h, 7 y 30 días.
+- Administración de tipos de detención (permiso nuevo `admin.tipos_detencion.gestionar`; catálogo de 34 permisos).
+- Variables `DIR_ARCHIVOS` y `MAX_ARCHIVO_MB`.
+- 21 pruebas automáticas nuevas (59 en total) y recorrido de etapa 2 en navegador (`e2e/recorrido-etapa2.mjs`, 11 pasos).
+
+### Cambiado
+- El administrador puede asignar a otras personas perfiles que incluyen permisos de seguridad (técnicos, supervisores, prevencionistas), pero nunca a sí mismo. Nadie puede cambiar sus propios perfiles ni permisos individuales. Un permiso de seguridad suelto sigue sujeto a la regla anti-escalada. Corrige que en la etapa 1 el administrador no podía crear técnicos.
+
 ## [0.1.0] Etapa 1 · Fundación · 2026-12-11
 
 ### Agregado

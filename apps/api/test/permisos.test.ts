@@ -80,6 +80,26 @@ describe('Prueba 8: permisos por perfil', () => {
     expect(rol.id).toBeDefined();
   });
 
+  it('el administrador crea técnicos y prevencionistas, pero no se asigna perfiles ni permisos a sí mismo', async () => {
+    const { c: admin, id } = await clienteCon(app, ['ADMIN']);
+    for (const rol of ['TECNICO_ELECTRICO', 'TECNICO_MECANICO', 'PREVENCIONISTA', 'SUPERVISOR_ELECTRICO']) {
+      const r = await admin.post('/api/admin/usuarios', { username: `nuevo.${rol.toLowerCase()}`, nombres: 'N', apellidos: 'U', password: PASS, roles: [await rolId(rol)] });
+      expect(r.statusCode).toBe(201);
+    }
+    const yo = (await admin.get(`/api/admin/usuarios/${id}`)).json();
+    const propio = await admin.put(`/api/admin/usuarios/${id}`, { ...yo, roles: [...yo.roles, await rolId('TECNICO_ELECTRICO')] });
+    expect(propio.json().error.codigo).toBe('PROPIO_USUARIO');
+    expect((await admin.put(`/api/admin/usuarios/${id}/permisos`, { permisos: [{ codigo: 'auditoria.ver', concedido: true }] })).json().error.codigo).toBe('PROPIO_USUARIO');
+    // Puede editar sus datos sin tocar sus perfiles.
+    expect((await admin.put(`/api/admin/usuarios/${id}`, { ...yo, telefono: '+56 9 1234 5678' })).statusCode).toBe(200);
+    // Un permiso de seguridad suelto (fuera de un perfil) sigue sujeto a la regla anti-escalada.
+    const tec = await crearUsuario(app, ['OPERADOR']);
+    expect((await admin.put(`/api/admin/usuarios/${tec.id}/permisos`, { permisos: [{ codigo: 'loto.ejecutar', concedido: true }] })).json().error.codigo).toBe('ESCALADA');
+    // El administrador sigue sin permisos de seguridad propios.
+    const mios: string[] = (await admin.get('/api/auth/me')).json().permisos;
+    expect(mios).not.toContain('loto.ejecutar');
+  });
+
   it('nunca deja el sistema sin administrador activo', async () => {
     const { c: admin, id } = await clienteCon(app, ['ADMIN']);
     expect((await admin.patch(`/api/admin/usuarios/${id}/activo`, { activo: false })).json().error.codigo).toBe('PROPIO_USUARIO');

@@ -7,7 +7,7 @@ import { enTransaccion, type Trx } from '../../core/db';
 import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 import { generarPasswordTemporal, hashPassword } from '../../core/password';
-import { exigirAdministradorRestante, exigirPuedeOtorgar, permisosDeRoles } from './seguridad';
+import { exigirAdministradorRestante, exigirNoPropio, exigirPuedeOtorgar, permisosDeRoles } from './seguridad';
 import { validarJerarquia } from './validaciones';
 
 const idParam = z.object({ id: z.string().uuid('Identificador inválido') });
@@ -80,7 +80,7 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
     const yo = req.usuario!;
     const hash = await hashPassword(d.password);
     const creado = await enTransaccion(db, yo.id, async (trx) => {
-      exigirPuedeOtorgar(yo, await permisosDeRoles(trx, d.roles));
+      exigirPuedeOtorgar(yo, await permisosDeRoles(trx, d.roles), { porPerfil: true });
       await validarReferencias(trx, d);
       const u = await trx.insertInto('usuario').values({
         username: d.username, nombres: d.nombres, apellidos: d.apellidos, identificacion: d.identificacion ?? null,
@@ -101,7 +101,9 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
     return enTransaccion(db, yo.id, async (trx) => {
       const actuales = (await trx.selectFrom('usuario_rol').select('rol_id').where('usuario_id', '=', id).execute()).map((r) => r.rol_id);
       const nuevos = d.roles.filter((r) => !actuales.includes(r));
-      exigirPuedeOtorgar(yo, await permisosDeRoles(trx, nuevos));
+      const quitados = actuales.filter((r) => !d.roles.includes(r));
+      if (nuevos.length || quitados.length) exigirNoPropio(yo, id);
+      exigirPuedeOtorgar(yo, await permisosDeRoles(trx, nuevos), { porPerfil: true });
       await validarReferencias(trx, d);
       const u = await trx.updateTable('usuario').set({
         username: d.username, nombres: d.nombres, apellidos: d.apellidos, identificacion: d.identificacion ?? null,
@@ -171,6 +173,7 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
     const { id } = idParam.parse(req.params);
     const { permisos } = esquemaPermisosUsuario.parse(req.body);
     const yo = req.usuario!;
+    exigirNoPropio(yo, id);
     exigirPuedeOtorgar(yo, permisos.filter((p) => p.concedido).map((p) => p.codigo));
     return enTransaccion(db, yo.id, async (trx) => {
       const existe = await trx.selectFrom('usuario').select('id').where('id', '=', id).executeTakeFirst();

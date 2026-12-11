@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { Maquina } from '../lib/tipos';
 import { useSesion } from '../lib/sesion';
@@ -26,10 +27,9 @@ export function Inicio() {
           {maquinas.isLoading ? <Cargando /> : <TarjetasMaquinas maquinas={maquinas.data ?? []} />}
         </>
       )}
-      <div className="alerta info" style={{ marginTop: 16 }}>
-        Etapa 1 (fundación) en servicio: usuarios, perfiles, estructura de planta, turnos y máquinas.
-        El registro de producción y el botón NOTIFICAR FALLA llegan en la etapa 2.
-      </div>
+      {puede('falla.registrar') && (
+        <Link to="/app/produccion" className="btn peligro btn-falla" style={{ display: 'inline-block', margin: '8px 0 16px' }}>⚠ NOTIFICAR FALLA</Link>
+      )}
     </div>
   );
 }

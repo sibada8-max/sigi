@@ -8,6 +8,8 @@ interface Item { a: string; texto: string; permisos?: string[] }
 const MENU: { grupo: string; items: Item[] }[] = [
   { grupo: 'Operación', items: [
     { a: '/app', texto: 'Inicio' },
+    { a: '/app/produccion', texto: 'Producción y fallas', permisos: ['produccion.registrar', 'falla.registrar', 'produccion.ver'] },
+    { a: '/app/solicitudes', texto: 'Solicitudes', permisos: ['solicitud.ver'] },
     { a: '/app/maquinas', texto: 'Máquinas', permisos: ['maquinas.ver', 'maquinas.ver_todas'] },
   ] },
   { grupo: 'Administración', items: [
@@ -17,6 +19,7 @@ const MENU: { grupo: string; items: Item[] }[] = [
     { a: '/app/admin/organizacion', texto: 'Departamentos y puestos', permisos: ['admin.estructura.gestionar'] },
     { a: '/app/admin/turnos', texto: 'Turnos', permisos: ['admin.turnos.gestionar'] },
     { a: '/app/admin/maquinas', texto: 'Máquinas (ficha)', permisos: ['admin.maquinas.gestionar'] },
+    { a: '/app/admin/tipos-detencion', texto: 'Tipos de detención', permisos: ['admin.tipos_detencion.gestionar'] },
     { a: '/app/admin/responsabilidades', texto: 'Responsabilidades', permisos: ['admin.responsabilidades.gestionar'] },
     { a: '/app/auditoria', texto: 'Auditoría', permisos: ['auditoria.ver'] },
   ] },

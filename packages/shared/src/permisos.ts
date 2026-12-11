@@ -69,8 +69,12 @@ export type CodigoPermiso = (typeof PERMISOS)[number]['codigo'];
 
 export const CODIGOS_PERMISO: readonly CodigoPermiso[] = PERMISOS.map((p) => p.codigo);
 
-/** Permisos que no se asignan nunca por defecto al administrador, para separar funciones de seguridad. */
-const SEGURIDAD: CodigoPermiso[] = ['permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar'];
+/**
+ * Permisos de seguridad: nunca se asignan por defecto al administrador (separación de funciones).
+ * El administrador puede asignar a OTRAS personas perfiles que los contengan, nunca a sí mismo.
+ */
+export const PERMISOS_SEGURIDAD: readonly CodigoPermiso[] = ['permiso_trabajo.aprobar', 'loto.autorizar', 'loto.ejecutar'];
+const SEGURIDAD = PERMISOS_SEGURIDAD;
 
 const SUPERVISOR_TURNO: CodigoPermiso[] = [
   'maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver',

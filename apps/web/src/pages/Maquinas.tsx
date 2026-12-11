@@ -5,6 +5,7 @@ import { NOMBRES_RESPONSABILIDAD } from '@sigi/shared';
 import { api, fechaHora } from '../lib/api';
 import type { Maquina } from '../lib/tipos';
 import { Cargando, Estado, MensajeError } from '../components/ui';
+import { duracion } from './Produccion';
 
 export function TarjetasMaquinas({ maquinas }: { maquinas: Maquina[] }) {
   if (!maquinas.length) return <div className="vacio">No tiene máquinas asignadas. Solicite al administrador que configure su alcance.</div>;
@@ -40,6 +41,11 @@ interface Ficha {
   responsables: { id: string; tipo: keyof typeof NOMBRES_RESPONSABILIDAD; nombres: string; apellidos: string; turno: string | null; especialidad: string | null; maquina_id: string | null; area_id: string | null; nave_id: string | null }[];
   eventos: { id: string; ocurrido_en: string; tipo: string; observaciones: string | null; nombres: string | null; apellidos: string | null }[];
   cambios: { id: string; ocurrido_en: string; operacion: string; cambios: string[] | null; nombres: string | null; apellidos: string | null }[];
+  fallas: { id: string; codigo: string; reportado_en: string; categoria: string; prioridad: string; estado_maquina: string; descripcion: string; tipo: string;
+    nombres: string; apellidos: string; solicitud_codigo: string | null; solicitud_estado: string | null }[];
+  detenciones: { id: string; codigo: string; categoria: string; inicio: string; fin: string | null; segundos: number }[];
+  registros: { id: string; fecha_turno: string; hora_inicio: string; hora_fin: string | null; volumen_producido: string | null; unidad: string; nombres: string; apellidos: string }[];
+  resumen: { detenido_24h: number; detenido_7d: number; detenido_30d: number; fallas_30d: number };
 }
 
 /** Ficha digital de la máquina (sección 12). Las secciones de fallas, intervenciones, LOTO y documentos se agregan en sus etapas. */
@@ -48,7 +54,7 @@ export function FichaMaquina() {
   const q = useQuery({ queryKey: ['maquina', id], queryFn: () => api.get<Ficha>(`/maquinas/${id}`) });
   if (q.isLoading) return <Cargando />;
   if (q.error) return <MensajeError error={q.error} />;
-  const { maquina: m, responsables, eventos, cambios } = q.data!;
+  const { maquina: m, responsables, eventos, cambios, fallas, detenciones, registros, resumen } = q.data!;
   const quien = (x: { nombres: string | null; apellidos: string | null }) => (x.nombres ? `${x.nombres} ${x.apellidos}` : 'sistema');
   const fila = (k: string, v: string | null) => <tr><th style={{ width: 200, position: 'static' }}>{k}</th><td>{v || '—'}</td></tr>;
   return (
@@ -76,8 +82,47 @@ export function FichaMaquina() {
           )}
         </div>
       </div>
+      <h2>Tiempo detenido (sin doble conteo)</h2>
+      <div className="resumen">
+        <div className="tarjeta"><div className="valor mono">{duracion(resumen.detenido_24h)}</div>últimas 24 h</div>
+        <div className="tarjeta"><div className="valor mono">{duracion(resumen.detenido_7d)}</div>últimos 7 días</div>
+        <div className="tarjeta"><div className="valor mono">{duracion(resumen.detenido_30d)}</div>últimos 30 días</div>
+        <div className="tarjeta"><div className="valor">{resumen.fallas_30d}</div>fallas técnicas en 30 días</div>
+      </div>
+      <div className="tarjeta">
+        <h2>Historial de fallas</h2>
+        {fallas.length === 0 ? <div className="vacio">Sin fallas registradas</div> : (
+          <div className="tabla-caja"><table>
+            <thead><tr><th>Falla</th><th>Fecha y hora</th><th>Tipo</th><th>Prioridad</th><th>Descripción</th><th>Reportó</th><th>Solicitud</th></tr></thead>
+            <tbody>{fallas.map((f) => (
+              <tr key={f.id}><td className="mono">{f.codigo}</td><td>{fechaHora(f.reportado_en)}</td><td>{f.tipo}<div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{f.categoria === 'TECNICA' ? 'Técnica' : 'Operacional'}</div></td>
+                <td>{f.prioridad}</td><td>{f.descripcion}</td><td>{f.nombres} {f.apellidos}</td><td>{f.solicitud_codigo ? <>{f.solicitud_codigo}<div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{f.solicitud_estado}</div></> : '—'}</td></tr>
+            ))}</tbody>
+          </table></div>
+        )}
+      </div>
+      <div className="rejilla">
+        <div className="tarjeta">
+          <h2>Detenciones</h2>
+          {detenciones.length === 0 ? <div className="vacio">Sin detenciones</div> : (
+            <div className="tabla-caja"><table>
+              <thead><tr><th>Código</th><th>Inicio</th><th>Fin</th><th>Duración</th></tr></thead>
+              <tbody>{detenciones.map((d) => <tr key={d.id}><td className="mono">{d.codigo}<div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{d.categoria === 'TECNICA' ? 'Técnica' : 'Operacional'}</div></td><td>{fechaHora(d.inicio)}</td><td>{d.fin ? fechaHora(d.fin) : <b>en curso</b>}</td><td className="mono">{duracion(d.segundos)}</td></tr>)}</tbody>
+            </table></div>
+          )}
+        </div>
+        <div className="tarjeta">
+          <h2>Registros de producción</h2>
+          {registros.length === 0 ? <div className="vacio">Sin registros</div> : (
+            <div className="tabla-caja"><table>
+              <thead><tr><th>Fecha turno</th><th>Inicio</th><th>Fin</th><th>Volumen</th><th>Operador</th></tr></thead>
+              <tbody>{registros.map((r) => <tr key={r.id}><td>{r.fecha_turno}</td><td>{fechaHora(r.hora_inicio)}</td><td>{r.hora_fin ? fechaHora(r.hora_fin) : <b>abierto</b>}</td><td>{r.volumen_producido !== null ? `${Number(r.volumen_producido).toLocaleString('es-CL')} ${r.unidad}` : '—'}</td><td>{r.nombres} {r.apellidos}</td></tr>)}</tbody>
+            </table></div>
+          )}
+        </div>
+      </div>
       <div className="alerta aviso">
-        Historial de fallas, intervenciones, tiempos de detención, puntos LOTO, matrices de riesgo, repuestos y documentos: se incorporan a esta ficha en las etapas 2 a 5.
+        Intervenciones técnicas, puntos LOTO, matrices de riesgo, repuestos y documentos se incorporan a esta ficha en las etapas 3 a 5.
       </div>
       <div className="tarjeta">
         <h2>Bitácora de la máquina</h2>

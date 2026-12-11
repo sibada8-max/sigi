@@ -22,6 +22,7 @@ export interface Catalogo {
   puestos: { id: string; nombre: string; departamento_id: string }[];
   especialidades: { id: string; codigo: string; nombre: string }[];
   turnos: { id: string; codigo: string; nombre: string; planta_id: string; hora_inicio: string; hora_fin: string }[];
+  tipos_detencion: { id: string; codigo: string; nombre: string; categoria: 'TECNICA' | 'OPERACIONAL'; especialidad_id: string | null; solicitud_modo: 'SIEMPRE' | 'NUNCA' | 'OPCIONAL' }[];
 }
 
 export interface Maquina {

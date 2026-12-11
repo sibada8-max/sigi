@@ -30,6 +30,8 @@ Copie `.env.example` y ajuste los valores. Variables principales:
 | `SESION_INACTIVIDAD_MIN` | Cierre automático por inactividad | 120 |
 | `LOGIN_MAX_INTENTOS` / `LOGIN_BLOQUEO_MIN` | Bloqueo temporal por intentos fallidos | 5 / 15 |
 | `WEB_DIST` | Carpeta de la web compilada; si existe, la API la sirve en el mismo origen | (vacío) |
+| `DIR_ARCHIVOS` | Carpeta donde se guardan fotografías y adjuntos (respaldar junto con la base) | ./storage |
+| `MAX_ARCHIVO_MB` | Tamaño máximo de cada archivo subido | 8 |
 | `SIGI_ADMIN_PASSWORD` | Contraseña del admin inicial; si falta se genera y se muestra una vez | (vacío) |
 
 ## 3. Instalación y datos iniciales
