@@ -27,7 +27,9 @@ Formato según la sección 23 del documento maestro.
 5. La firma inicia el trabajo ("Trabajo en ejecución") y notifica a los ejecutores.
 6. Al finalizar, el técnico declara el retiro de sus candados. El sistema nunca retira candados ni autoriza nada por su cuenta.
 
-Reglas: quien comenzó los bloqueos no puede firmar; el administrador no tiene permiso para firmar; un permiso firmado no se modifica (disparador).
+**Sin prevencionista activo (0.3.2, decisión de Luis Sibada):** los prevencionistas trabajan de lunes a viernes de 08:30 a 17:30 (editable en Permisos LOTO o Política de alertas). Fuera de ese horario, o si no hay prevencionistas registrados, el técnico que participa en el trabajo puede autorizarlo él mismo tras declarar candados y llaves: indica el motivo, confirma que verificó los bloqueos y se identifica con clave o PIN. El permiso queda marcado como **autoverificado** y prevención lo revisa después (conforme u observado). Dentro del horario la firma del prevencionista es obligatoria, sin plazo alternativo.
+
+Reglas: quien comenzó los bloqueos no puede firmar como prevención; el administrador no tiene permiso para firmar; un permiso firmado no se modifica (disparador).
 
 ### Turnos rotativos
 

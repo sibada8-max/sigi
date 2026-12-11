@@ -109,7 +109,7 @@ export interface DB {
   falla: FallaT; estado_solicitud: EstadoSolicitudT; transicion_estado: TransicionEstadoT;
   solicitud_mantenimiento: SolicitudT; solicitud_especialidad: SolicitudEspecialidadT;
   solicitud_tramo: TramoT; intervencion: IntervencionT; solicitud_accion: AccionT; intervencion_archivo: IntervencionArchivoT;
-  repuesto: RepuestoT; repuesto_usado: RepuestoUsadoT; permiso_loto: PermisoLotoT; politica_alerta: PoliticaAlertaT;
+  repuesto: RepuestoT; repuesto_usado: RepuestoUsadoT; permiso_loto: PermisoLotoT; configuracion_loto: ConfiguracionLotoT; politica_alerta: PoliticaAlertaT;
   notificacion: NotificacionT; notificacion_destinatario: NotificacionDestinatarioT; suscripcion_push: SuscripcionPushT;
   horario_turno: HorarioTurnoT; rotacion_turno: RotacionTurnoT; rotacion_dia: RotacionDiaT; calendario_cambio: CalendarioCambioT;
 }
@@ -135,7 +135,11 @@ export interface PermisoLotoT {
   candados: string | null; llaves_en_caja: Generated<boolean>; observaciones_tecnico: string | null; en_camino_por: string | null; en_camino_en: TsNull;
   firmado_por: string | null; firmado_en: TsNull; observaciones_prevencion: string | null; rechazado_en: TsNull; motivo_rechazo: string | null;
   retiro_declarado_por: string | null; retiro_declarado_en: TsNull; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  modo: Generated<'PREVENCION' | 'AUTOVERIFICADO'>; prevencionistas_avisados: number | null; motivo_autoverificacion: string | null;
+  revisado_por: string | null; revisado_en: TsNull; revision_resultado: 'CONFORME' | 'OBSERVADO' | null; revision_observaciones: string | null;
 }
+export interface ConfiguracionLotoT { id: Generated<boolean>; autoverificacion_activa: Generated<boolean>;
+  prevencion_dias: Generated<number[]>; prevencion_desde: Generated<string>; prevencion_hasta: Generated<string>; actualizado_en: Auto<Date> }
 export interface PoliticaAlertaT { prioridad: string; repetir_seg: number; escalar_seg: number; max_repeticiones: number; actualizado_en: Auto<Date> }
 export interface NotificacionT {
   id: Auto<string>; tipo: string; solicitud_id: string | null; maquina_id: string | null; prioridad: string; titulo: string; cuerpo: string;

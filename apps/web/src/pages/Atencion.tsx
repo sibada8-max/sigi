@@ -16,6 +16,8 @@ export interface PermisoLoto {
   id: string; codigo: string; iniciado_en: string; terminado_en: string | null; candados: string | null; llaves_en_caja: boolean;
   en_camino_en: string | null; firmado_en: string | null; rechazado_en: string | null; motivo_rechazo: string | null; retiro_declarado_en: string | null;
   observaciones_tecnico: string | null; observaciones_prevencion: string | null; tecnico: string; firmado_por: string | null; en_camino_por: string | null;
+  modo: 'PREVENCION' | 'AUTOVERIFICADO'; motivo_autoverificacion: string | null; revisado_en: string | null; revision_resultado: 'CONFORME' | 'OBSERVADO' | null;
+  revision_observaciones: string | null; autoverificacion_disponible: boolean;
 }
 export interface Accion { id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; motivo: string; ocurrido_en: string; usuario_id: string; nombres: string; apellidos: string; especialidad: string | null }
 
@@ -30,7 +32,7 @@ export interface DatosAtencion {
 const ANTES_DE_ASIGNAR = ['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'SOLICITUD_RECONOCIDA'];
 const PUEDE_INICIAR_LOTO = ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'];
 
-type Dialogo = null | 'rechazar' | 'derivar' | 'apoyo' | 'llegada' | 'espera-rep' | 'espera-aut' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar'
+type Dialogo = null | 'autoverificar' | 'rechazar' | 'derivar' | 'apoyo' | 'llegada' | 'espera-rep' | 'espera-aut' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar'
   | 'loto-rechazar' | 'finalizar' | 'entregar' | 'puesta';
 
 /**
@@ -87,6 +89,9 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       if (!['ESPERA_BLOQUEO'].includes(s.estado)) b('apoyo', 'Pedir apoyo', () => setDialogo('apoyo'), 'btn secundario');
     }
     if (loto && !loto.firmado_en && !loto.terminado_en && puede('solicitud.atender')) b('lterm', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
+    if (loto && !loto.firmado_en && loto.terminado_en && loto.autoverificacion_disponible && puede('loto.ejecutar')) {
+      b('auto', 'Autorizar el trabajo sin prevencionista', () => setDialogo('autoverificar'), 'btn peligro');
+    }
     if (mia.llegada_en && (principal ? ['DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado) : true)) b('fin', principal ? 'Finalizar reparación' : 'Finalizar mi parte', () => setDialogo('finalizar'), 'btn exito');
   }
   if (principal && s.estado === 'REPARACION_TERMINADA') b('ent', 'Entregar a producción', () => setDialogo('entregar'), 'btn exito');
@@ -109,6 +114,7 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
         <div className="alerta error">
           Trabajo detenido hasta la firma del permiso LOTO {loto.codigo}.{' '}
           {!loto.terminado_en ? 'Los bloqueos están en curso.' : 'Bloqueos terminados: falta la revisión y firma de prevención.'}
+          {loto.autoverificacion_disponible && mia && ' No hay prevencionista activo en la planta: al terminar los bloqueos, el técnico puede autorizar el trabajo dejando constancia.'}
         </div>
       )}
       {mia && principal && !loto && ['TECNICO_EN_LUGAR', 'DIAGNOSTICO'].includes(s.estado) && (
@@ -116,13 +122,16 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       )}
       {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
 
+      {dialogo === 'autoverificar' && loto && <DialogoAutoverificar id={s.id} loto={loto} nombre={nombreYo} alListo={() => hecho('Trabajo autorizado con LOTO autoverificado. Prevención lo revisará después.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'rechazar' && <DialogoMotivo titulo="Rechazar solicitud" ruta="rechazar" id={s.id} ayuda="No volverá a recibir la alerta de esta solicitud." alListo={() => hecho('Solicitud rechazada.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'derivar' && <DialogoEspecialidad titulo="Derivar a otra especialidad" ruta="derivar" id={s.id} obligatoria alListo={() => hecho('Solicitud derivada: se alertó a la especialidad elegida.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'apoyo' && <DialogoEspecialidad titulo="Pedir apoyo" ruta="apoyo" id={s.id} alListo={() => hecho('Apoyo solicitado: se avisó a los técnicos.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'espera-rep' && <DialogoMotivo titulo="Espera de repuestos" ruta="estado" extra={{ estado: 'ESPERA_REPUESTOS' }} id={s.id} ayuda="El tiempo de espera se registra aparte del tiempo de reparación." alListo={() => hecho('Estado: espera de repuestos.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'espera-aut' && <DialogoMotivo titulo="Espera de autorización" ruta="estado" extra={{ estado: 'ESPERA_AUTORIZACION' }} id={s.id} ayuda="El tiempo de espera se registra aparte del tiempo de reparación." alListo={() => hecho('Estado: espera de autorización.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'llegada' && <DialogoLlegada s={s} alListo={() => hecho('Llegada registrada.')} alCerrar={() => setDialogo(null)} />}
-      {dialogo === 'loto-iniciar' && <DialogoLotoIniciar id={s.id} alListo={(n) => hecho(`Bloqueos LOTO iniciados. Se avisó a ${n} prevencionista(s).`)} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-iniciar' && <DialogoLotoIniciar id={s.id} alListo={(n, auto) => hecho(auto
+        ? 'Bloqueos LOTO iniciados. No hay prevencionista activo en la planta: al terminar los bloqueos podrá autorizar el trabajo usted mismo.'
+        : `Bloqueos LOTO iniciados. Se avisó a ${n} prevencionista(s).`)} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-terminar' && loto && <DialogoLotoTerminar id={s.id} loto={loto} alListo={() => hecho('Bloqueos terminados: prevención fue notificada para revisar y firmar.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-firmar' && loto && <DialogoLotoFirmar id={s.id} loto={loto} nombre={nombreYo} alListo={() => hecho('Permiso LOTO firmado: el trabajo puede comenzar y se notificó a los ejecutores.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta="loto/rechazar" id={s.id} ayuda="Los técnicos recibirán el motivo y deberán declarar de nuevo el término de los bloqueos." alListo={() => hecho('Corrección solicitada a los técnicos.')} alCerrar={() => setDialogo(null)} />}
@@ -206,9 +215,9 @@ function DialogoLlegada({ s, alListo, alCerrar }: { s: DatosAtencion; alListo: (
   );
 }
 
-function DialogoLotoIniciar({ id, alListo, alCerrar }: { id: string; alListo: (n: number) => void; alCerrar: () => void }) {
+function DialogoLotoIniciar({ id, alListo, alCerrar }: { id: string; alListo: (n: number, auto: boolean) => void; alCerrar: () => void }) {
   const [obs, setObs] = useState('');
-  const m = usePost<{ prevencionistas_notificados: number }>(`/solicitudes/${id}/loto/iniciar`, (r) => alListo(r.prevencionistas_notificados));
+  const m = usePost<{ prevencionistas_notificados: number; autoverificacion_disponible: boolean }>(`/solicitudes/${id}/loto/iniciar`, (r) => alListo(r.prevencionistas_notificados, r.autoverificacion_disponible));
   return (
     <Modal titulo="Comenzar bloqueos LOTO" alCerrar={alCerrar}>
       <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ observaciones: obs || null }); }}>
@@ -265,6 +274,34 @@ function DialogoLotoFirmar({ id, loto, nombre, alListo, alCerrar }: { id: string
         <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
         <p style={{ fontSize: '0.85rem' }}>Firma como <b>{nombre}</b>. La firma inicia el trabajo y avisa a los ejecutores.</p>
         <button className="btn exito" type="submit" disabled={m.isPending}>Firmar y autorizar el trabajo</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoAutoverificar({ id, loto, nombre, alListo, alCerrar }: { id: string; loto: PermisoLoto; nombre: string; alListo: () => void; alCerrar: () => void }) {
+  const [cred, setCred] = useState<Credencial>({});
+  const [verificado, setVerificado] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [obs, setObs] = useState('');
+  const m = usePost(`/solicitudes/${id}/loto/autoverificar`, alListo);
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={`Autorizar sin prevencionista · ${loto.codigo}`} alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ credencial: cred, motivo, bloqueos_verificados: verificado, observaciones: obs || null }); }}>
+        <div className="alerta error">No hay prevencionista activo en la planta. Usted asume la verificación de los bloqueos: el permiso quedará marcado como <b>autoverificado</b> y prevención lo revisará después.</div>
+        <p>Candados declarados: <b>{loto.candados}</b>. Llaves en la caja de bloqueo departamental.</p>
+        <Errores error={m.error} campos={['credencial', 'motivo', 'bloqueos_verificados']} />
+        <div className="campo"><label htmlFor="av-mot">Motivo *</label>
+          <input id="av-mot" required minLength={3} value={motivo} onChange={(x) => setMotivo(x.target.value)} placeholder="Ej.: turno de noche, sin prevencionista en planta" />
+          {e.motivo && <span className="error">{e.motivo}</span>}</div>
+        <label className="casilla"><input type="checkbox" checked={verificado} onChange={(x) => setVerificado(x.target.checked)} required />
+          Verifiqué personalmente que todas las energías están bloqueadas con candado y probé que el equipo no arranca</label>
+        {e.bloqueos_verificados && <span className="error">{e.bloqueos_verificados}</span>}
+        <div className="campo"><label htmlFor="av-obs">Observaciones</label><textarea id="av-obs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+        <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
+        <p style={{ fontSize: '0.85rem' }}>Autoriza como <b>{nombre}</b>.</p>
+        <button className="btn peligro" type="submit" disabled={m.isPending}>Autorizar el trabajo</button>
       </form>
     </Modal>
   );
@@ -391,7 +428,14 @@ export function PasosLoto({ p }: { p: PermisoLoto }) {
       {paso(!!p.en_camino_en, p.en_camino_en ? <>Prevención en camino: {p.en_camino_por} · {fechaHora(p.en_camino_en)}</> : 'Prevención aún no confirma que va en camino')}
       {p.rechazado_en && !p.terminado_en && paso(false, <>Corrección pedida por prevención: {p.motivo_rechazo} · {fechaHora(p.rechazado_en)}</>)}
       {paso(!!p.terminado_en, p.terminado_en ? <>Bloqueos terminados · candados {p.candados} · llaves en caja departamental · {fechaHora(p.terminado_en)}</> : 'Bloqueos en curso')}
-      {paso(!!p.firmado_en, p.firmado_en ? <>Firmado por {p.firmado_por} · {fechaHora(p.firmado_en)}{p.observaciones_prevencion ? ` · ${p.observaciones_prevencion}` : ''}</> : 'Pendiente de firma de prevención')}
+      {p.modo === 'AUTOVERIFICADO'
+        ? <>
+            {paso(true, <><span className="estado amarillo">Autoverificado sin prevencionista</span> por {p.firmado_por} · {fechaHora(p.firmado_en)} · motivo: {p.motivo_autoverificacion}{p.observaciones_prevencion ? ` · ${p.observaciones_prevencion}` : ''}</>)}
+            {paso(!!p.revisado_en, p.revisado_en
+              ? <>Revisado por prevención: {p.revision_resultado === 'CONFORME' ? 'conforme' : 'con observaciones'} · {fechaHora(p.revisado_en)}{p.revision_observaciones ? ` · ${p.revision_observaciones}` : ''}</>
+              : 'Pendiente de revisión por prevención')}
+          </>
+        : paso(!!p.firmado_en, p.firmado_en ? <>Firmado por {p.firmado_por} · {fechaHora(p.firmado_en)}{p.observaciones_prevencion ? ` · ${p.observaciones_prevencion}` : ''}</> : 'Pendiente de firma de prevención')}
       {paso(!!p.retiro_declarado_en, p.retiro_declarado_en ? <>Retiro de candados declarado · {fechaHora(p.retiro_declarado_en)}</> : 'Retiro de candados pendiente (al finalizar)')}
     </div>
   );

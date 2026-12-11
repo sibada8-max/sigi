@@ -1,8 +1,9 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_PRIORIDAD } from '@sigi/shared';
 import { api, fechaHora } from '../lib/api';
-import { Cargando, MensajeError } from '../components/ui';
+import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
 
 interface Pendiente {
   id: string; codigo: string; solicitud_id: string; solicitud_codigo: string; prioridad: keyof typeof NOMBRES_PRIORIDAD; maquina: string; ubicacion: string | null;
@@ -55,6 +56,114 @@ export function Loto() {
           ))}</tbody>
         </table></div>
       )}
+      <Autoverificados />
+      <ConfiguracionLoto />
+    </div>
+  );
+}
+
+interface Autoverificado {
+  id: string; codigo: string; solicitud_id: string; solicitud_codigo: string; maquina: string; candados: string | null; iniciado_en: string; firmado_en: string;
+  motivo_autoverificacion: string; observaciones_tecnico: string | null; retiro_declarado_en: string | null; revisado_en: string | null;
+  revision_resultado: 'CONFORME' | 'OBSERVADO' | null; revision_observaciones: string | null; tecnico: string; revisado_por: string | null;
+}
+
+/** Revisión posterior de los permisos que un técnico autoverificó sin prevencionista activo en la planta. */
+function Autoverificados() {
+  const q = useQuery({ queryKey: ['loto-autoverificados'], queryFn: () => api.get<Autoverificado[]>('/loto/autoverificados') });
+  const [revisar, setRevisar] = useState<Autoverificado | null>(null);
+  const pendientes = (q.data ?? []).filter((p) => !p.revisado_en);
+  const revisados = (q.data ?? []).filter((p) => p.revisado_en);
+  return (
+    <>
+      <h2>Autoverificados sin prevencionista: por revisar ({pendientes.length})</h2>
+      <MensajeError error={q.error} />
+      {pendientes.length === 0 ? <p className="vacio">No hay permisos autoverificados pendientes de revisión.</p> : (
+        <div className="tarjeta tabla-caja" style={{ padding: 0 }}><table>
+          <thead><tr><th>Permiso</th><th>Máquina</th><th>Técnico</th><th>Candados</th><th>Autorizado</th><th>Motivo</th><th></th></tr></thead>
+          <tbody>{pendientes.map((p) => (
+            <tr key={p.id}><td><Link to={`/app/solicitudes/${p.solicitud_id}`} className="mono">{p.codigo}</Link></td><td>{p.maquina}</td><td>{p.tecnico}</td>
+              <td>{p.candados}</td><td>{fechaHora(p.firmado_en)}</td><td>{p.motivo_autoverificacion}</td>
+              <td><button className="btn chico" onClick={() => setRevisar(p)}>Revisar</button></td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {revisados.length > 0 && (
+        <details style={{ marginBottom: 16 }}><summary>Revisados en los últimos 30 días ({revisados.length})</summary>
+          <ul>{revisados.map((p) => <li key={p.id}><Link to={`/app/solicitudes/${p.solicitud_id}`}>{p.codigo}</Link> · {p.maquina} · {p.tecnico} ·{' '}
+            {p.revision_resultado === 'CONFORME' ? 'conforme' : `observado: ${p.revision_observaciones}`} ({p.revisado_por}, {fechaHora(p.revisado_en)})</li>)}</ul>
+        </details>
+      )}
+      {revisar && <DialogoRevision p={revisar} alCerrar={() => setRevisar(null)} />}
+    </>
+  );
+}
+
+function DialogoRevision({ p, alCerrar }: { p: Autoverificado; alCerrar: () => void }) {
+  const qc = useQueryClient();
+  const [resultado, setResultado] = useState<'CONFORME' | 'OBSERVADO'>('CONFORME');
+  const [obs, setObs] = useState('');
+  const m = useMutation({
+    mutationFn: () => api.post(`/loto/${p.id}/revisar`, { resultado, observaciones: obs || null }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['loto-autoverificados'] }); void qc.invalidateQueries({ queryKey: ['notificaciones'] }); alCerrar(); },
+  });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={`Revisar ${p.codigo}`} alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate(); }}>
+        <p>{p.tecnico} autorizó el trabajo en <b>{p.maquina}</b> el {fechaHora(p.firmado_en)} sin prevencionista. Candados: {p.candados}. Motivo: {p.motivo_autoverificacion}.</p>
+        {m.error && !e.observaciones ? <MensajeError error={m.error} /> : null}
+        <label className="casilla"><input type="radio" name="res" checked={resultado === 'CONFORME'} onChange={() => setResultado('CONFORME')} /> Conforme</label>
+        <label className="casilla"><input type="radio" name="res" checked={resultado === 'OBSERVADO'} onChange={() => setResultado('OBSERVADO')} /> Con observaciones</label>
+        <div className="campo"><label htmlFor="rv-obs">Observaciones{resultado === 'OBSERVADO' ? ' *' : ''}</label>
+          <textarea id="rv-obs" required={resultado === 'OBSERVADO'} value={obs} onChange={(x) => setObs(x.target.value)} />
+          {e.observaciones && <span className="error">{e.observaciones}</span>}</div>
+        <button className="btn" type="submit" disabled={m.isPending}>Registrar revisión</button>
+      </form>
+    </Modal>
+  );
+}
+
+interface ConfigLoto { autoverificacion_activa: boolean; prevencion_dias: number[]; prevencion_desde: string; prevencion_hasta: string; actualizado_en: string }
+const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+
+/** Horario de prevención: dentro de él la firma del prevencionista es obligatoria; fuera, el técnico puede autoverificar. */
+export function ConfiguracionLoto() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['loto-configuracion'], queryFn: () => api.get<ConfigLoto>('/loto/configuracion') });
+  const [c, setC] = useState<ConfigLoto | null>(null);
+  const [ok, setOk] = useState(false);
+  useEffect(() => { if (q.data) setC(q.data); }, [q.data]);
+  const m = useMutation({
+    mutationFn: () => api.put('/loto/configuracion', { autoverificacion_activa: c!.autoverificacion_activa, prevencion_dias: c!.prevencion_dias, prevencion_desde: c!.prevencion_desde, prevencion_hasta: c!.prevencion_hasta }),
+    onSuccess: () => { setOk(true); void qc.invalidateQueries({ queryKey: ['loto-configuracion'] }); },
+  });
+  const e = erroresDeCampo(m.error);
+  if (!c) return <MensajeError error={q.error} />;
+  const cambiar = (x: Partial<ConfigLoto>) => { setOk(false); setC({ ...c, ...x }); };
+  return (
+    <div className="tarjeta">
+      <h2>Horario de prevención y LOTO sin prevencionista</h2>
+      <p style={{ fontSize: '0.9rem' }}>Dentro de este horario la firma del prevencionista es obligatoria. Fuera de él (o si no hay prevencionistas registrados), el técnico de turno puede autorizar su trabajo dejando motivo, y prevención lo revisa después.</p>
+      {ok && <div className="alerta ok">Configuración guardada.</div>}
+      {m.error && !e.prevencion_hasta ? <MensajeError error={m.error} /> : null}
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate(); }}>
+        <label className="casilla"><input type="checkbox" checked={c.autoverificacion_activa} onChange={(x) => cambiar({ autoverificacion_activa: x.target.checked })} />
+          Permitir LOTO autoverificado por el técnico cuando no hay prevencionista activo</label>
+        <div className="acciones" style={{ margin: '8px 0' }}>
+          {DIAS_SEMANA.map((d, i) => (
+            <label key={d} className="casilla"><input type="checkbox" checked={c.prevencion_dias.includes(i + 1)}
+              onChange={(x) => cambiar({ prevencion_dias: x.target.checked ? [...c.prevencion_dias, i + 1].sort() : c.prevencion_dias.filter((y) => y !== i + 1) })} />{d}</label>
+          ))}
+        </div>
+        <div className="acciones">
+          <div className="campo"><label htmlFor="lp-desde">Desde</label><input id="lp-desde" type="time" required value={c.prevencion_desde} onChange={(x) => cambiar({ prevencion_desde: x.target.value })} /></div>
+          <div className="campo"><label htmlFor="lp-hasta">Hasta</label><input id="lp-hasta" type="time" required value={c.prevencion_hasta} onChange={(x) => cambiar({ prevencion_hasta: x.target.value })} />
+            {e.prevencion_hasta && <span className="error">{e.prevencion_hasta}</span>}</div>
+        </div>
+        <p style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>Hora de la planta. Última modificación: {fechaHora(c.actualizado_en)}.</p>
+        <button className="btn" type="submit" disabled={m.isPending}>Guardar</button>
+      </form>
     </div>
   );
 }

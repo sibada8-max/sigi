@@ -78,7 +78,10 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
       db.selectFrom('permiso_loto as p').leftJoin('usuario as t', 't.id', 'p.iniciado_por').leftJoin('usuario as f', 'f.id', 'p.firmado_por')
         .leftJoin('usuario as c', 'c.id', 'p.en_camino_por')
         .select(['p.id', 'p.codigo', 'p.iniciado_en', 'p.terminado_en', 'p.candados', 'p.llaves_en_caja', 'p.en_camino_en', 'p.firmado_en', 'p.rechazado_en',
-          'p.motivo_rechazo', 'p.retiro_declarado_en', 'p.observaciones_tecnico', 'p.observaciones_prevencion',
+          'p.motivo_rechazo', 'p.retiro_declarado_en', 'p.observaciones_tecnico', 'p.observaciones_prevencion', 'p.modo', 'p.motivo_autoverificacion',
+          'p.revisado_en', 'p.revision_resultado', 'p.revision_observaciones', 'p.prevencionistas_avisados',
+          sql<boolean>`p.firmado_en IS NULL AND p.en_camino_en IS NULL AND (SELECT autoverificacion_activa FROM configuracion_loto)
+            AND (p.prevencionistas_avisados = 0 OR NOT coalesce(sigi_prevencion_en_horario(p.maquina_id), false))`.as('autoverificacion_disponible'),
           sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`f.nombres || ' ' || f.apellidos`.as('firmado_por'),
           sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino_por')])
         .where('p.solicitud_id', '=', id).orderBy('p.iniciado_en').execute(),

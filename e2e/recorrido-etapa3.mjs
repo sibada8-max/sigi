@@ -37,6 +37,8 @@ const cat = await api(adm, 'GET', '/catalogo');
 await api(adm, 'POST', '/admin/usuarios', { username: 'prevencion1', nombres: 'Carla', apellidos: 'Muñoz', password: 'Prevencion-2026',
   roles: [roles.find((r) => r.codigo === 'PREVENCIONISTA').id], alcances: [{ planta_id: cat.plantas[0].id }] });
 paso('el administrador crea una prevencionista (perfil con permiso LOTO para otra persona)');
+// Este recorrido prueba el flujo con prevención activa: se fija el horario de prevención para que cubra todo el día.
+await api(adm, 'PUT', '/loto/configuracion', { autoverificacion_activa: true, prevencion_dias: [1, 2, 3, 4, 5, 6, 7], prevencion_desde: '00:00', prevencion_hasta: '23:59' });
 
 await adm.click('nav >> text=Calendario de turnos'); await adm.getByText('Técnicos de turno').waitFor();
 await adm.getByText('Nicolás Pérez').waitFor(); await adm.getByText('Kevin Chacón').waitFor(); await adm.getByText(/Turno vigente ahora/).waitFor();

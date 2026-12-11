@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { esquemaFirmarLoto, esquemaIniciarBloqueos, esquemaMotivo, esquemaTerminarBloqueos } from '@sigi/shared';
+import { esquemaAutoverificarLoto, esquemaConfiguracionLoto, esquemaFirmarLoto, esquemaIniciarBloqueos, esquemaMotivo, esquemaRevisionLoto, esquemaTerminarBloqueos } from '@sigi/shared';
 import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
 import { verificarCredencial } from '../../core/credencial';
 import { enTransaccion, type Trx } from '../../core/db';
@@ -44,11 +44,18 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
         observaciones: d.observaciones ?? null, datos: { codigo }, ip: req.ip });
       const datos = await datosSolicitud(trx, id);
       const prev = await prevencionistasDestino(trx, s.maquina_id);
-      await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', solicitudId: id, maquinaId: s.maquina_id, prioridad: s.prioridad, requiereReconocimiento: true,
+      await trx.updateTable('permiso_loto').set({ prevencionistas_avisados: prev.length }).where('id', '=', p.id).execute();
+      const cfg = (await sql<{ en_horario: boolean; activa: boolean }>`SELECT coalesce(sigi_prevencion_en_horario(${s.maquina_id}::uuid), false) AS en_horario,
+        (SELECT autoverificacion_activa FROM configuracion_loto) AS activa`.execute(trx)).rows[0]!;
+      const prevencionActiva = cfg.en_horario && prev.length > 0;
+      // Con prevención activa la alerta suena y se repite; fuera de su horario el aviso es informativo (no despierta a nadie).
+      await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', solicitudId: id, maquinaId: s.maquina_id, prioridad: s.prioridad, requiereReconocimiento: prevencionActiva || !cfg.activa,
         titulo: `Permiso LOTO · ${datos.maquina} · ${codigo}`,
-        cuerpo: `${nombre(u)} comenzó los bloqueos en ${datos.maquina} (${textoUbicacion(datos)}) por ${datos.codigo}. Diríjase al lugar para revisar y firmar.`,
+        cuerpo: prevencionActiva || !cfg.activa
+          ? `${nombre(u)} comenzó los bloqueos en ${datos.maquina} (${textoUbicacion(datos)}) por ${datos.codigo}. Diríjase al lugar para revisar y firmar.`
+          : `${nombre(u)} comenzó los bloqueos en ${datos.maquina} (${textoUbicacion(datos)}) por ${datos.codigo} fuera del horario de prevención: el técnico podrá autoverificar.`,
         destinatarios: prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
-      return { ...p, prevencionistas_notificados: prev.length };
+      return { ...p, prevencionistas_notificados: prev.length, autoverificacion_disponible: !prevencionActiva && cfg.activa };
     });
     return reply.status(201).send(r);
   });
@@ -116,6 +123,94 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
         titulo: `Inicio de trabajo autorizado · ${datos.maquina} · ${p.codigo}`, cuerpo: `${nombre(u)} revisó los bloqueos y firmó el permiso LOTO. Puede iniciar el trabajo.`,
         destinatarios: (await participantes(trx, id)).filter((x) => x.motivo === 'PARTICIPANTE') });
       return act;
+    });
+  });
+
+  /**
+   * LOTO autoverificado (decisión de Luis Sibada, 2026-12-11): sin prevencionista activo en la planta (fuera del horario
+   * de prevención, o sin prevencionistas a quien avisar), el técnico que participa en el trabajo autoriza su inicio con
+   * bloqueos ya declarados, motivo y re-identificación. Queda pendiente de revisión por prevención.
+   */
+  app.post('/solicitudes/:id/loto/autoverificar', { preHandler: [atender, exigirPermiso('loto.ejecutar')] }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaAutoverificarLoto.parse(req.body);
+    await verificarCredencial(db, config, u.id, d.credencial, req.ip);
+    return enTransaccion(db, u.id, async (trx) => {
+      const s = await solicitudParaAccion(trx, u, id);
+      if (!(await miIntervencion(trx, id, u.id))) throw new ErrorSigi(403, 'NO_PARTICIPA', 'Solo un técnico que participa en el trabajo puede autoverificar el bloqueo');
+      const p = await permisoActivo(trx, id);
+      if (!p || p.firmado_en) throw new ErrorSigi(409, 'SIN_LOTO', 'No hay bloqueos pendientes de autorización');
+      if (!p.terminado_en) throw new ErrorSigi(409, 'BLOQUEOS_EN_CURSO', 'Declare primero los candados y las llaves en la caja');
+      const cfg = await trx.selectFrom('configuracion_loto').selectAll().executeTakeFirstOrThrow();
+      if (!cfg.autoverificacion_activa) throw new ErrorSigi(409, 'AUTOVERIFICACION_DESACTIVADA', 'La autoverificación LOTO está desactivada: debe firmar un prevencionista');
+      if (p.en_camino_en) throw new ErrorSigi(409, 'PREVENCION_EN_CAMINO', 'Un prevencionista tomó el aviso y va en camino: espere su firma');
+      const r = await sql<{ en_horario: boolean }>`SELECT coalesce(sigi_prevencion_en_horario(${s.maquina_id}::uuid), false) AS en_horario`.execute(trx);
+      const enHorario = r.rows[0]!.en_horario;
+      // Con prevención activa en la planta (en su horario y con prevencionistas a quien avisar) la firma de prevención es obligatoria.
+      if (enHorario && p.prevencionistas_avisados !== 0) {
+        throw new ErrorSigi(409, 'PREVENCION_ACTIVA', 'Hay prevención activa en la planta: el permiso debe firmarlo un prevencionista');
+      }
+      const act = await trx.updateTable('permiso_loto').set({ firmado_por: u.id, firmado_en: sql`clock_timestamp()` as never, modo: 'AUTOVERIFICADO',
+        motivo_autoverificacion: d.motivo, observaciones_prevencion: d.observaciones ?? null }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'LOTO_AUTOVERIFICADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, solicitudId: id, maquinaId: s.maquina_id,
+        observaciones: d.motivo, datos: { codigo: p.codigo, metodo: d.credencial.pin ? 'pin' : 'password', prevencionistas_avisados: p.prevencionistas_avisados, en_horario_prevencion: enHorario }, ip: req.ip });
+      // Las alertas de bloqueo a prevención dejan de repetirse; prevención recibe el aviso para revisar después.
+      await sql`UPDATE notificacion_destinatario nd SET reconocida_en = clock_timestamp() FROM notificacion n
+                 WHERE n.id = nd.notificacion_id AND n.solicitud_id = ${id} AND n.tipo = 'SOLICITUD_BLOQUEO' AND nd.reconocida_en IS NULL`.execute(trx);
+      if (s.estado === 'ESPERA_BLOQUEO') await cambiarEstado(trx, id, 'TRABAJO_EN_EJECUCION', u.id, { observaciones: `Permiso LOTO ${p.codigo} autoverificado por ${nombre(u)} (sin prevencionista): ${d.motivo}`, ip: req.ip });
+      const datos = await datosSolicitud(trx, id);
+      await crearNotificacion(trx, { tipo: 'TRABAJO_AUTORIZADO', solicitudId: id, maquinaId: s.maquina_id, prioridad: s.prioridad,
+        titulo: `Inicio de trabajo (LOTO autoverificado) · ${datos.maquina} · ${p.codigo}`, cuerpo: `${nombre(u)} verificó los bloqueos sin prevencionista: ${d.motivo}`,
+        destinatarios: (await participantes(trx, id)).filter((x) => x.motivo === 'PARTICIPANTE' && x.usuarioId !== u.id) });
+      const prev = await prevencionistasDestino(trx, s.maquina_id);
+      await crearNotificacion(trx, { tipo: 'LOTO_AUTOVERIFICADO', solicitudId: id, maquinaId: s.maquina_id, prioridad: s.prioridad,
+        titulo: `Revisar LOTO autoverificado · ${datos.maquina} · ${p.codigo}`,
+        cuerpo: `${nombre(u)} autorizó el trabajo sin prevencionista. Candados: ${p.candados}. Motivo: ${d.motivo}`,
+        destinatarios: prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+      return act;
+    });
+  });
+
+  /** Revisión posterior de prevención sobre un LOTO autoverificado: conforme u observado (queda registrado). */
+  app.post('/loto/:id/revisar', { preHandler: prevencion }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaRevisionLoto.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const p = await trx.selectFrom('permiso_loto').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
+      if (!p || !(await consultaMaquinas(trx, u, true).where('m.id', '=', p.maquina_id).executeTakeFirst())) throw noEncontrado('Permiso LOTO');
+      if (p.modo !== 'AUTOVERIFICADO') throw new ErrorSigi(409, 'NO_AUTOVERIFICADO', 'Solo se revisan permisos autoverificados');
+      if (p.revisado_en) throw new ErrorSigi(409, 'YA_REVISADO', 'Este permiso ya fue revisado');
+      const act = await trx.updateTable('permiso_loto').set({ revisado_por: u.id, revisado_en: sql`clock_timestamp()` as never, revision_resultado: d.resultado,
+        revision_observaciones: d.observaciones ?? null }).where('id', '=', id).returningAll().executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'LOTO_REVISADO', usuarioId: u.id, entidad: 'permiso_loto', entidadId: id, solicitudId: p.solicitud_id, maquinaId: p.maquina_id,
+        observaciones: d.observaciones ?? null, datos: { resultado: d.resultado, codigo: p.codigo }, ip: req.ip });
+      await sql`UPDATE notificacion_destinatario nd SET reconocida_en = clock_timestamp() FROM notificacion n
+                 WHERE n.id = nd.notificacion_id AND n.solicitud_id = ${p.solicitud_id} AND n.tipo = 'LOTO_AUTOVERIFICADO' AND nd.reconocida_en IS NULL`.execute(trx);
+      return act;
+    });
+  });
+
+  /** Permisos autoverificados pendientes de revisión y revisados recientemente. */
+  app.get('/loto/autoverificados', { preHandler: prevencion }, async (req) => {
+    const visibles = consultaMaquinas(db, req.usuario!, true).clearSelect().select('m.id');
+    return db.selectFrom('permiso_loto as p').innerJoin('solicitud_mantenimiento as s', 's.id', 'p.solicitud_id').innerJoin('maquina as m', 'm.id', 'p.maquina_id')
+      .innerJoin('usuario as t', 't.id', 'p.firmado_por').leftJoin('usuario as r', 'r.id', 'p.revisado_por')
+      .select(['p.id', 'p.codigo', 'p.solicitud_id', 's.codigo as solicitud_codigo', 'm.nombre as maquina', 'p.candados', 'p.iniciado_en', 'p.firmado_en',
+        'p.motivo_autoverificacion', 'p.observaciones_tecnico', 'p.retiro_declarado_en', 'p.revisado_en', 'p.revision_resultado', 'p.revision_observaciones',
+        sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`r.nombres || ' ' || r.apellidos`.as('revisado_por')])
+      .where('p.modo', '=', 'AUTOVERIFICADO').where('p.maquina_id', 'in', visibles)
+      .where((eb) => eb.or([eb('p.revisado_en', 'is', null), eb('p.revisado_en', '>', sql<Date>`now() - interval '30 days'`)]))
+      .orderBy(sql`p.revisado_en IS NOT NULL`).orderBy('p.firmado_en', 'desc').limit(200).execute();
+  });
+
+  // Configuración: horario de prevención y activación de la autoverificación (la ajusta prevención o el administrador).
+  const configurar = exigirPermiso('loto.autorizar', 'admin.notificaciones.configurar');
+  app.get('/loto/configuracion', { preHandler: exigirPermiso('solicitud.atender', 'loto.autorizar', 'admin.notificaciones.configurar') }, async () =>
+    db.selectFrom('configuracion_loto').select(['autoverificacion_activa', 'prevencion_dias', sql<string>`to_char(prevencion_desde, 'HH24:MI')`.as('prevencion_desde'), sql<string>`to_char(prevencion_hasta, 'HH24:MI')`.as('prevencion_hasta'), 'actualizado_en']).executeTakeFirstOrThrow());
+  app.put('/loto/configuracion', { preHandler: configurar }, async (req) => {
+    const u = req.usuario!; const d = esquemaConfiguracionLoto.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const r = await trx.updateTable('configuracion_loto').set({ ...d, actualizado_en: new Date() }).returning(['autoverificacion_activa', 'prevencion_dias', 'actualizado_en']).executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'CONFIGURACION_LOTO_MODIFICADA', usuarioId: u.id, entidad: 'configuracion_loto', datos: d, ip: req.ip });
+      return r;
     });
   });
 

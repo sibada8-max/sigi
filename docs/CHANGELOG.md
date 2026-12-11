@@ -2,6 +2,17 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.3.2] LOTO autoverificado sin prevencionista activo · 2026-12-11
+
+Decisión de Luis Sibada: los prevencionistas trabajan de lunes a viernes de 08:30 a 17:30; fuera de ese horario el técnico de turno debe poder trabajar registrando solo el bloqueo LOTO.
+
+### Agregado
+- Migración `005_loto_autoverificacion.sql`: configuración del horario de prevención (días y horas, editable) y de la autoverificación; permiso LOTO con modo `AUTOVERIFICADO`, motivo y revisión posterior de prevención (conforme u observado), protegidos por restricciones y disparador.
+- Fuera del horario de prevención (o si no hay prevencionistas registrados), un técnico que participa en el trabajo puede autorizarlo él mismo después de declarar candados y llaves en la caja: motivo obligatorio, confirmación de verificación y re-identificación. Dentro del horario la firma del prevencionista sigue siendo obligatoria, sin plazo alternativo.
+- Fuera del horario el aviso a prevención es informativo (no repite ni despierta). Prevención recibe el aviso de cada autoverificación y la revisa desde "Permisos LOTO".
+- La configuración la cambian prevención o el administrador (también desde Política de alertas).
+- Recorrido `e2e/recorrido-loto-autoverificado.mjs`.
+
 ## [0.3.1] Contraseña inicial escrita por el administrador · 2026-12-11
 
 ### Agregado

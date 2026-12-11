@@ -252,6 +252,72 @@ describe('Permiso LOTO por trabajo (flujo definido por el cliente)', () => {
   });
 });
 
+describe('LOTO autoverificado sin prevencionista activo (decisión de planta)', () => {
+  const fuera = { autoverificacion_activa: true, prevencion_dias: [], prevencion_desde: '08:30', prevencion_hasta: '17:30' };
+  const dentro = { autoverificacion_activa: true, prevencion_dias: [1, 2, 3, 4, 5, 6, 7], prevencion_desde: '00:00', prevencion_hasta: '23:59' };
+  const bloqueosListos = async (x: Awaited<ReturnType<typeof escenario>>) => {
+    const id = await notificar(x);
+    await x.tec.c.post(`/api/solicitudes/${id}/aceptar`);
+    await x.tec.c.post(`/api/solicitudes/${id}/llegada`, { credencial: cred, maquina_id: x.maquina.id, confirma_ubicacion: true });
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/iniciar`, {})).statusCode).toBe(201);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/terminar`, { candados: 'C-7', llaves_en_caja: true })).statusCode).toBe(200);
+    return id;
+  };
+  const auto = { credencial: cred, motivo: 'Turno de noche, sin prevencionista en planta', bloqueos_verificados: true };
+  afterAll(async () => { await admin.put('/api/loto/configuracion', { ...fuera, prevencion_dias: [1, 2, 3, 4, 5] }); });
+
+  it('fuera del horario de prevención el técnico autoriza su trabajo, queda marcado y prevención lo revisa después', async () => {
+    expect((await admin.put('/api/loto/configuracion', fuera)).statusCode).toBe(200);
+    const x = await escenario();
+    const id = await bloqueosListos(x);
+    expect((await x.tec.c.get(`/api/solicitudes/${id}`)).json().loto[0].autoverificacion_disponible).toBe(true);
+    // Exige motivo, confirmación y re-identificación; otro técnico que no participa no puede.
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/autoverificar`, { ...auto, motivo: '' })).statusCode).toBe(400);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/autoverificar`, { ...auto, bloqueos_verificados: false })).statusCode).toBe(400);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/autoverificar`, { ...auto, credencial: { password: 'incorrecta-123' } })).statusCode).toBe(401);
+    expect((await x.tec2.c.post(`/api/solicitudes/${id}/loto/autoverificar`, auto)).json().error.codigo).toBe('NO_PARTICIPA');
+    const ok = await x.tec.c.post(`/api/solicitudes/${id}/loto/autoverificar`, auto);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().modo).toBe('AUTOVERIFICADO');
+    expect(ok.json().firmado_por).toBe(x.tec.id);
+    expect((await estado(id)).estado).toBe('TRABAJO_EN_EJECUCION');
+    expect((await destinatarios(id)).some((d) => d.usuario_id === x.prev.id && d.tipo === 'LOTO_AUTOVERIFICADO')).toBe(true);
+    await expect(sql`UPDATE permiso_loto SET modo = 'PREVENCION' WHERE solicitud_id = ${id}`.execute(app.db)).rejects.toThrow();
+    // Revisión posterior de prevención (una sola vez); el técnico no puede revisarse.
+    const lista = (await x.prev.c.get('/api/loto/autoverificados')).json();
+    const p = lista.find((l: { solicitud_id: string }) => l.solicitud_id === id);
+    expect(p.revisado_en).toBeNull();
+    expect((await x.tec.c.post(`/api/loto/${p.id}/revisar`, { resultado: 'CONFORME' })).statusCode).toBe(403);
+    expect((await x.prev.c.post(`/api/loto/${p.id}/revisar`, { resultado: 'OBSERVADO' })).statusCode).toBe(400);
+    expect((await x.prev.c.post(`/api/loto/${p.id}/revisar`, { resultado: 'OBSERVADO', observaciones: 'Faltó candado en neumática' })).statusCode).toBe(200);
+    expect((await x.prev.c.post(`/api/loto/${p.id}/revisar`, { resultado: 'CONFORME' })).json().error.codigo).toBe('YA_REVISADO');
+    expect((await finalizar(x.tec.c, id, { retiro_candados: true })).statusCode).toBe(200);
+    const ev = (await app.db.selectFrom('evento').select('tipo').where('solicitud_id', '=', id).execute()).map((e) => e.tipo);
+    expect(ev).toEqual(expect.arrayContaining(['LOTO_AUTOVERIFICADO', 'LOTO_REVISADO', 'LOTO_RETIRO_DECLARADO']));
+  });
+
+  it('con prevención activa en la planta la firma de prevención es obligatoria, sin plazo alternativo', async () => {
+    expect((await admin.put('/api/loto/configuracion', dentro)).statusCode).toBe(200);
+    const x = await escenario();
+    const id = await bloqueosListos(x);
+    expect((await x.tec.c.get(`/api/solicitudes/${id}`)).json().loto[0].autoverificacion_disponible).toBe(false);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/autoverificar`, auto)).json().error.codigo).toBe('PREVENCION_ACTIVA');
+    // Aunque pase el tiempo, sigue exigiendo prevención.
+    await sql`UPDATE permiso_loto SET iniciado_en = now() - interval '2 hours' WHERE solicitud_id = ${id}`.execute(app.db);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/autoverificar`, auto)).json().error.codigo).toBe('PREVENCION_ACTIVA');
+    expect((await estado(id)).estado).toBe('ESPERA_BLOQUEO');
+  });
+
+  it('se puede desactivar, y solo prevención o el administrador cambian la configuración', async () => {
+    const x = await escenario();
+    expect((await x.tec.c.put('/api/loto/configuracion', fuera)).statusCode).toBe(403);
+    expect((await x.prev.c.put('/api/loto/configuracion', { ...fuera, autoverificacion_activa: false })).statusCode).toBe(200);
+    const id = await bloqueosListos(x);
+    expect((await x.tec.c.post(`/api/solicitudes/${id}/loto/autoverificar`, auto)).json().error.codigo).toBe('AUTOVERIFICACION_DESACTIVADA');
+    expect((await admin.put('/api/loto/configuracion', { ...fuera, prevencion_desde: '18:00', prevencion_hasta: '08:00' })).statusCode).toBe(400);
+  });
+});
+
 describe('Configuración y estructura', () => {
   it('política de alertas configurable solo con permiso', async () => {
     const x = await escenario();

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_PRIORIDAD } from '@sigi/shared';
 import { api, fechaHora } from '../../lib/api';
 import { Cargando, MensajeError } from '../../components/ui';
+import { ConfiguracionLoto } from '../Loto';
 
 interface Politica { prioridad: keyof typeof NOMBRES_PRIORIDAD; repetir_seg: number; escalar_seg: number; max_repeticiones: number; actualizado_en: string }
 
@@ -41,6 +42,7 @@ export function PoliticaAlertas() {
         </table>
         <button className="btn" type="submit" disabled={guardar.isPending} style={{ marginTop: 12 }}>Guardar política</button>
       </form>
+      <ConfiguracionLoto />
     </div>
   );
 }

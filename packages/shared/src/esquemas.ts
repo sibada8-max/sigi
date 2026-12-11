@@ -255,6 +255,27 @@ export const esquemaFirmarLoto = z.object({
   observaciones: textoOpcional(1000),
 });
 
+/**
+ * LOTO autoverificado (decisión de planta): sin prevencionista activo en la planta (fuera de su horario), el técnico
+ * autoriza su propio trabajo con motivo y re-identificación; prevención lo revisa después.
+ */
+export const esquemaAutoverificarLoto = z.object({
+  credencial: esquemaCredencial,
+  motivo: z.string().trim().min(3, 'Indique por qué no hay revisión de prevención').max(500),
+  bloqueos_verificados: z.literal(true, { errorMap: () => ({ message: 'Confirme que verificó personalmente todos los bloqueos' }) }),
+  observaciones: textoOpcional(1000),
+});
+export const esquemaRevisionLoto = z.object({
+  resultado: z.enum(['CONFORME', 'OBSERVADO']),
+  observaciones: z.string().trim().max(1000).optional().nullable(),
+}).refine((r) => r.resultado === 'CONFORME' || (r.observaciones ?? '').length >= 3, { message: 'Describa la observación', path: ['observaciones'] });
+export const esquemaConfiguracionLoto = z.object({
+  autoverificacion_activa: z.boolean(),
+  prevencion_dias: z.array(z.number().int().min(1).max(7)).max(7),
+  prevencion_desde: z.string().regex(/^\d{2}:\d{2}$/, 'Hora inválida'),
+  prevencion_hasta: z.string().regex(/^\d{2}:\d{2}$/, 'Hora inválida'),
+}).refine((c) => c.prevencion_desde < c.prevencion_hasta, { message: 'La hora de término debe ser posterior a la de inicio', path: ['prevencion_hasta'] });
+
 export const esquemaRepuesto = z.object({
   codigo: z.string().trim().regex(/^[A-Za-z0-9._-]{1,40}$/, 'Código: letras, números, punto o guion (máx. 40)'),
   nombre: texto(120),
