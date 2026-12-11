@@ -29,6 +29,9 @@ import { PoliticaAlertas } from './pages/admin/PoliticaAlertas';
 import { Usuarios } from './pages/admin/Usuarios';
 import { Perfiles } from './pages/admin/Perfiles';
 import { Estructura, MaquinasAdmin, Organizacion, Repuestos, Responsabilidades, TiposDetencion, Turnos } from './pages/admin/Maestros';
+import '@fontsource/lato/400.css';
+import '@fontsource/lato/700.css';
+import '@fontsource/lato/900.css';
 import './estilos.css';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } });

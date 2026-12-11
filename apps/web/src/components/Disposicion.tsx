@@ -4,6 +4,7 @@ import { useSesion } from '../lib/sesion';
 import { Cargando } from './ui';
 import { CentroAlertas, Campana } from './Alertas';
 import { FormularioCambioPassword } from '../pages/MiCuenta';
+import { EMPRESA } from './Marca';
 
 interface Item { a: string; texto: string; permisos?: string[] }
 const MENU: { grupo: string; items: Item[] }[] = [
@@ -76,7 +77,11 @@ export function Disposicion() {
   return (
     <div className="app">
       <aside className={`lateral ${abierto ? 'abierto' : ''}`} onClick={() => setAbierto(false)}>
-        <div className="marca">SIG<span>I</span></div>
+        <div className="marca">
+          <img src={EMPRESA.logo} alt={EMPRESA.grupo} width={120} height={50} />
+          <div className="nombre-sistema">SIG<span>I</span></div>
+          <small>{EMPRESA.nombre} · {EMPRESA.sigla}</small>
+        </div>
         <nav>
           {MENU.map((g) => {
             const visibles = g.items.filter((i) => !i.permisos || puede(...i.permisos));
@@ -100,7 +105,7 @@ export function Disposicion() {
       <main className="contenido">
         <div className="cabecera">
           <button className="btn secundario chico boton-menu" onClick={() => setAbierto(true)} aria-label="Abrir menú">☰ Menú</button>
-          <div className="marca-movil solo-movil">SIG<span>I</span></div>
+          <div className="marca-movil solo-movil"><img src={EMPRESA.logo} alt={EMPRESA.grupo} width={62} height={26} /><div>SIG<span>I</span></div></div>
           <div className="usuario-caja">
             <CentroAlertas />
             <Campana />

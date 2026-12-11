@@ -227,8 +227,10 @@ export const rutasPermisosTrabajo: FastifyPluginAsync = async (app) => {
       const faltan = p.requisitos.filter((r) => !r.cumple).map((r) => r.requisito);
       if (faltan.length) throw new ErrorSigi(409, 'REQUISITOS', `Hay requisitos sin confirmar: ${faltan.join('; ')}. Pida la corrección al solicitante.`);
       const horas = Math.min(d.vigencia_horas ?? tipo.vigencia_horas, tipo.vigencia_horas);
-      const act = await trx.updateTable('permiso_trabajo').set({ estado: 'AUTORIZADO', autorizado_por: u.id, autorizado_en: sql`clock_timestamp()` as never,
-        autorizado_hasta: sql`clock_timestamp() + make_interval(hours => ${horas}::int)` as never, observaciones_prevencion: d.observaciones ?? null })
+      // Una sola lectura del reloj: con dos clock_timestamp() el término quedaba microsegundos sobre el máximo del tipo y el trigger lo rechazaba.
+      const ahora = (await sql<{ t: Date }>`SELECT clock_timestamp() AS t`.execute(trx)).rows[0]!.t;
+      const act = await trx.updateTable('permiso_trabajo').set({ estado: 'AUTORIZADO', autorizado_por: u.id, autorizado_en: ahora,
+        autorizado_hasta: new Date(ahora.getTime() + horas * 3_600_000), observaciones_prevencion: d.observaciones ?? null })
         .where('id', '=', id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'PERMISO_TRABAJO_AUTORIZADO', usuarioId: u.id, entidad: 'permiso_trabajo', entidadId: id, maquinaId: p.maquina_id, solicitudId: p.solicitud_id,
         observaciones: d.observaciones ?? null, datos: { vigencia_horas: horas, metodo: d.credencial.pin ? 'pin' : 'password' }, ip: req.ip });

@@ -2,6 +2,24 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.6.3] Aspecto CHIMOLSA (CMPC) · 2026-12-11
+
+Pedido de Luis Sibada (2026-12-11): SIGI se usará en Chilena de Moldeados (CHIMOLSA, CMPC), con un aspecto relacionado con el diseño web de CMPC.
+
+### Cambiado
+- Paleta tomada del logo de CMPC: blanco y gris con verde oscuro `#0f5130` (títulos), verde de acción `#1a7a42` (botones y enlaces, contraste 5,4:1) y los verdes de las hojas (`#3dae2b`, `#93d500`) solo como detalle decorativo (franjas y menú activo).
+- Menú lateral blanco con el logo de CMPC, "SIGI" y "Chilena de Moldeados · CHIMOLSA"; portada e ingreso en verde con el logo sobre fondo blanco; cabecera del celular con logo; portal de contratistas con franja lima.
+- Tipografía Lato (incluida en la aplicación con `@fontsource/lato`, funciona sin internet).
+- Ícono de la aplicación, `theme-color` y manifiesto en verde.
+- Los colores de seguridad no cambian: rojo = crítico, amarillo = advertencia, verde = operativo, siempre con texto. Los avisos informativos siguen en azul. Los colores de los gráficos de Día y mes (naranjo y azul, elegidos por Luis) se mantienen.
+- Logo en `apps/web/public/logo-cmpc.webp`; nombre y logo de la empresa en `components/Marca.tsx` (un solo lugar para cambiarlos).
+
+### Corregido
+- Autorizar un permiso de trabajo con la vigencia máxima del tipo podía fallar a veces ("La vigencia supera el máximo"): el inicio y el término se calculaban con dos lecturas del reloj. Ahora usan una sola. Era la causa de la prueba intermitente de `permisos-trabajo`.
+
+### Pruebas
+- 109 pruebas de API; todos los recorridos e2e pasan sin errores de consola; sin desbordes en iPhone 13.
+
 ## [0.6.2] SIGI en el celular (Wi-Fi) y etapa 6 parte 3 en la API y el portal · 2026-12-11
 
 Pedido de Luis Sibada (2026-12-11): ver SIGI en el celular, iPhone o Android. Eligió "Wi-Fi ahora, nube después".

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { LogoEmpresa } from '../components/Marca';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api';
@@ -18,6 +19,7 @@ export function Login() {
   const enviar = (e: FormEvent) => { e.preventDefault(); login.mutate(); };
   return (
     <div className="portal">
+      <LogoEmpresa />
       <h1>SIGI</h1>
       <div className="sub">Personal de planta</div>
       <form className="tarjeta login" onSubmit={enviar}>
