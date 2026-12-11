@@ -11,18 +11,13 @@ export async function maquinaAccesible(db: Db | Trx, u: UsuarioSesion, maquinaId
   return m;
 }
 
-/** Turno vigente de la planta y la fecha del turno (un turno nocturno pertenece al día en que empezó). */
+/** Turno vigente de la planta y la fecha del turno según el calendario de la planta (rotación o horario fijo). */
 export async function turnoVigente(db: Db | Trx, plantaId: string): Promise<{ turno_id: string | null; fecha_turno: string }> {
   const r = await sql<{ turno_id: string | null; fecha_turno: string }>`
-    WITH ahora AS (SELECT (now() AT TIME ZONE p.zona_horaria) AS local FROM planta p WHERE p.id = ${plantaId})
-    SELECT t.id AS turno_id,
-           to_char(CASE WHEN t.cruza_medianoche AND a.local::time < t.hora_fin THEN a.local::date - 1 ELSE a.local::date END, 'YYYY-MM-DD') AS fecha_turno
-      FROM ahora a
-      LEFT JOIN turno t ON t.planta_id = ${plantaId} AND t.activo AND
-           CASE WHEN t.cruza_medianoche THEN a.local::time >= t.hora_inicio OR a.local::time < t.hora_fin
-                ELSE a.local::time >= t.hora_inicio AND a.local::time < t.hora_fin END
-     ORDER BY t.hora_inicio LIMIT 1`.execute(db);
-  return r.rows[0] ?? { turno_id: null, fecha_turno: new Date().toISOString().slice(0, 10) };
+    SELECT a.turno_id, to_char(a.fecha, 'YYYY-MM-DD') AS fecha_turno FROM sigi_turno_actual(${plantaId}::uuid) a`.execute(db);
+  if (r.rows[0]) return r.rows[0];
+  const hoy = await sql<{ f: string }>`SELECT to_char((now() AT TIME ZONE p.zona_horaria)::date, 'YYYY-MM-DD') AS f FROM planta p WHERE p.id = ${plantaId}::uuid`.execute(db);
+  return { turno_id: null, fecha_turno: hoy.rows[0]?.f ?? new Date().toISOString().slice(0, 10) };
 }
 
 /** Bloquea la fila de la máquina para serializar operaciones concurrentes sobre ella (reportes simultáneos). */

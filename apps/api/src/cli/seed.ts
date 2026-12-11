@@ -1,12 +1,12 @@
 import { crearDb } from '../core/db';
-import { aplicarEstructuraPlanta, crearAdministradorInicial, esquemaListo, semillaBase, semillaPlanta } from '../core/semilla';
+import { aplicarRotacionTurnos, crearTecnicosDeTurno, aplicarEstructuraPlanta, crearAdministradorInicial, esquemaListo, semillaBase, semillaPlanta } from '../core/semilla';
 import { generarPasswordTemporal } from '../core/password';
 
 /**
  * Carga datos base. Uso:
  *   npm run db:seed                 → permisos, perfiles, especialidades, admin inicial
  *   npm run db:seed -- --planta     → además, planta con turnos, departamentos y la estructura real de naves y máquinas
- *   npm run db:seed -- --estructura → en una base existente: crea las naves/máquinas que falten y reubica las existentes
+ *   npm run db:seed -- --estructura → en una base existente: completa naves, máquinas, turnos rotativos A-D y técnicos de turno
  * La contraseña del admin se toma de SIGI_ADMIN_PASSWORD o se genera y se muestra una sola vez.
  */
 const url = process.env.DATABASE_URL;
@@ -23,7 +23,7 @@ try {
     console.log((await semillaPlanta(db)) ? 'Planta inicial creada: Nave 1, Nave 2 y Módulo de conversión con sus máquinas.' : 'Ya existe estructura de planta; no se modificó (use --estructura para completarla).');
   }
   if (process.argv.includes('--estructura')) {
-    const cambios = await aplicarEstructuraPlanta(db);
+    const cambios = [...await aplicarEstructuraPlanta(db), ...await aplicarRotacionTurnos(db), ...await crearTecnicosDeTurno(db)];
     console.log(cambios.length ? `Estructura de planta actualizada:\n  ${cambios.join('\n  ')}` : 'La estructura de planta ya estaba al día.');
   }
   const password = process.env.SIGI_ADMIN_PASSWORD || generarPasswordTemporal();

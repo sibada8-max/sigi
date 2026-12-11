@@ -14,8 +14,15 @@ export interface DepartamentoT extends Maestro { planta_id: string; nombre: stri
 export interface PuestoT extends Maestro { departamento_id: string; nombre: string; descripcion: string | null }
 export interface EspecialidadT extends Maestro { codigo: string; nombre: string }
 export interface TurnoT extends Maestro {
-  planta_id: string; codigo: string; nombre: string; hora_inicio: string; hora_fin: string;
-  cruza_medianoche: ColumnType<boolean, never, never>;
+  planta_id: string; codigo: string; nombre: string; hora_inicio: string | null; hora_fin: string | null;
+  cruza_medianoche: ColumnType<boolean | null, never, never>; rotativo: Generated<boolean>;
+}
+export interface HorarioTurnoT extends Maestro { planta_id: string; codigo: string; nombre: string; inicio_min: number; fin_min: number; orden: Generated<number> }
+export interface RotacionTurnoT extends Maestro { planta_id: string; nombre: string; fecha_ancla: ColumnType<string, string, string>; largo_dias: number }
+export interface RotacionDiaT { rotacion_id: string; dia: number; horario_id: string; turno_id: string }
+export interface CalendarioCambioT {
+  id: Auto<string>; planta_id: string; fecha: ColumnType<string, string, string>; horario_id: string; turno_id: string | null; motivo: string;
+  creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
 export interface MaquinaT extends Maestro {
   area_id: string; codigo: string; nombre: string; ubicacion: string | null; fabricante: string | null;
@@ -104,6 +111,7 @@ export interface DB {
   solicitud_tramo: TramoT; intervencion: IntervencionT; solicitud_accion: AccionT; intervencion_archivo: IntervencionArchivoT;
   repuesto: RepuestoT; repuesto_usado: RepuestoUsadoT; permiso_loto: PermisoLotoT; politica_alerta: PoliticaAlertaT;
   notificacion: NotificacionT; notificacion_destinatario: NotificacionDestinatarioT; suscripcion_push: SuscripcionPushT;
+  horario_turno: HorarioTurnoT; rotacion_turno: RotacionTurnoT; rotacion_dia: RotacionDiaT; calendario_cambio: CalendarioCambioT;
 }
 
 export interface TramoT {

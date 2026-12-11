@@ -2,18 +2,18 @@ import { sql } from 'kysely';
 import type { Db } from '../../core/db';
 import type { UsuarioSesion } from '../../core/acceso';
 
-/** Turno vigente en cada planta según su zona horaria (considera turnos que cruzan medianoche). */
+/** Turno que trabaja ahora en cada planta: rotación del calendario (A-D) o, si no hay, turno de horario fijo. */
 export async function turnosActuales(db: Db) {
-  const r = await sql<{ planta_id: string; planta: string; turno_id: string; turno: string; codigo: string; hora_inicio: string; hora_fin: string }>`
+  const r = await sql<{ planta_id: string; planta: string; turno_id: string; turno: string; codigo: string; hora_inicio: string; hora_fin: string; horario: string | null; fecha: string }>`
     SELECT p.id AS planta_id, p.nombre AS planta, t.id AS turno_id, t.nombre AS turno, t.codigo,
-           to_char(t.hora_inicio, 'HH24:MI') AS hora_inicio, to_char(t.hora_fin, 'HH24:MI') AS hora_fin
+           coalesce(to_char(a.inicio, 'HH24:MI'), to_char(t.hora_inicio, 'HH24:MI')) AS hora_inicio,
+           coalesce(CASE WHEN a.fin::time = '00:00' THEN '24:00' ELSE to_char(a.fin, 'HH24:MI') END, to_char(t.hora_fin, 'HH24:MI')) AS hora_fin,
+           h.nombre AS horario, to_char(a.fecha, 'YYYY-MM-DD') AS fecha
       FROM planta p
-      JOIN turno t ON t.planta_id = p.id AND t.activo
+      CROSS JOIN LATERAL sigi_turno_actual(p.id) a
+      JOIN turno t ON t.id = a.turno_id
+      LEFT JOIN horario_turno h ON h.id = a.horario_id
      WHERE p.activo
-       AND CASE WHEN t.cruza_medianoche
-                THEN (now() AT TIME ZONE p.zona_horaria)::time >= t.hora_inicio OR (now() AT TIME ZONE p.zona_horaria)::time < t.hora_fin
-                ELSE (now() AT TIME ZONE p.zona_horaria)::time >= t.hora_inicio AND (now() AT TIME ZONE p.zona_horaria)::time < t.hora_fin
-           END
      ORDER BY p.nombre`.execute(db);
   return r.rows;
 }

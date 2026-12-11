@@ -46,9 +46,12 @@ export const esquemaTurno = z.object({
   planta_id: uuid,
   codigo: codigo(),
   nombre: texto(80),
-  hora_inicio: hora,
-  hora_fin: hora,
-}).refine((t) => t.hora_inicio !== t.hora_fin, { message: 'La hora de inicio y fin no pueden ser iguales', path: ['hora_fin'] });
+  rotativo: z.boolean().default(false),
+  hora_inicio: hora.nullable().optional().or(z.literal('').transform(() => null)),
+  hora_fin: hora.nullable().optional().or(z.literal('').transform(() => null)),
+}).refine((t) => t.rotativo || (!!t.hora_inicio && !!t.hora_fin), { message: 'Un turno de horario fijo requiere hora de inicio y fin', path: ['hora_inicio'] })
+  .refine((t) => !t.hora_inicio || t.hora_inicio !== t.hora_fin, { message: 'La hora de inicio y fin no pueden ser iguales', path: ['hora_fin'] })
+  .transform((t) => (t.rotativo ? { ...t, hora_inicio: null, hora_fin: null } : t));
 
 export const esquemaMaquina = z.object({
   area_id: uuid,
@@ -271,4 +274,12 @@ export const esquemaPoliticaAlerta = z.object({
 export const esquemaSuscripcionPush = z.object({
   endpoint: z.string().url().max(1000),
   keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(4).max(100) }),
+});
+
+/** Cambio puntual del calendario de turnos (feriado, cambio acordado). turno_id null = nadie trabaja ese horario. */
+export const esquemaCambioCalendario = z.object({
+  fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida'),
+  horario_id: uuid,
+  turno_id: uuid.nullable(),
+  motivo: z.string().trim().min(3, 'Indique el motivo').max(300),
 });

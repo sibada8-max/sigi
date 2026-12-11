@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { rutasTurnos } from './turnos';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { exigirPermiso, exigirSesionActiva } from '../../core/acceso';
@@ -9,6 +10,7 @@ const idParam = z.object({ id: z.string().uuid('Identificador inválido') });
 
 export const rutasActivos: FastifyPluginAsync = async (app) => {
   const { db } = app;
+  await app.register(rutasTurnos);
 
   /** Máquinas visibles para el usuario según su alcance (planta, nave, área). */
   app.get('/maquinas', { preHandler: exigirPermiso('maquinas.ver', 'maquinas.ver_todas') }, async (req) => {
