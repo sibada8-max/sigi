@@ -228,3 +228,16 @@ details.tarjeta summary { cursor: pointer; font-weight: 600; color: var(--azul-3
 dl.ficha { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; }
 dl.ficha dt { color: var(--gris-3); font-weight: 600; }
 dl.ficha dd { margin: 0; }
+.codigo-acceso { font-size: 2.2rem; font-weight: 700; letter-spacing: 0.12em; margin: 8px 0 12px; }
+
+/* Portal externo de contratistas (etapa 6) */
+.externo { min-height: 100vh; background: var(--gris-0); }
+.externo-cabecera { background: var(--azul); color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.externo-cabecera b { font-size: 1.15rem; }
+.externo-cuerpo { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+.externo-ingreso { max-width: 420px; margin: 40px auto; }
+.pasos-seguridad { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; padding: 0; list-style: none; }
+.pasos-seguridad li { padding: 6px 12px; border-radius: 999px; background: #e3e8ef; font-size: 0.85rem; font-weight: 600; }
+.pasos-seguridad li.hecho { background: #d7f2df; color: #146c2e; }
+.pasos-seguridad li.actual { background: #ffe9b3; color: #7a5200; }
+.bloque-seguridad { border-left: 6px solid var(--rojo); }

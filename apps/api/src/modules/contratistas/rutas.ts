@@ -23,7 +23,7 @@ async function empresa(trx: Trx, id: string) {
  */
 export const rutasContratistas: FastifyPluginAsync = async (app) => {
   const { db } = app;
-  const ver = exigirPermiso('admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel');
+  const ver = exigirPermiso('admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar');
   const gestionar = exigirPermiso('admin.contratistas.gestionar');
 
   app.get('/contratistas/empresas', { preHandler: ver }, async () =>

@@ -1,0 +1,196 @@
+import { useState, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, ErrorApi, fechaHora } from '../lib/api';
+import { MensajeError, erroresDeCampo } from '../components/ui';
+import { SeguridadTrabajo, type FilaTrabajoContratista } from './TrabajosContratistas';
+import { rutConPuntos } from '../lib/rut';
+
+interface TrabajoPortal extends FilaTrabajoContratista {
+  area: string | null; nave: string | null; requisitos_tipo: string[]; observaciones_prevencion: string | null;
+  personal: { id: string; rut: string; nombres: string; apellidos: string; cargo: string | null; induccion_vigente_hasta: string | null; induccion_ok: boolean }[];
+  asignados: string[]; puede_enviar: boolean;
+  seguridad: Parameters<typeof SeguridadTrabajo>[0]['s'];
+}
+
+function Marco({ children, salir }: { children: ReactNode; salir?: () => void }) {
+  return (
+    <div className="externo">
+      <div className="externo-cabecera">
+        <div><b>SIGI</b> · Portal de contratistas</div>
+        {salir ? <button className="btn secundario" onClick={salir}>Salir</button> : <Link to="/" style={{ color: '#fff' }}>Inicio</Link>}
+      </div>
+      <div className="externo-cuerpo">{children}</div>
+    </div>
+  );
+}
+
+/** Ingreso al portal: RUT del responsable + código del trabajo (el QR trae el código). */
+export function IngresoExterno() {
+  const [params] = useSearchParams();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [registro, setRegistro] = useState(false);
+  const [d, setD] = useState({ rut: '', codigo: params.get('codigo') ?? '' });
+  const m = useMutation({ mutationFn: () => api.post('/portal/ingreso', d), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['portal'] }); nav('/externo/trabajo'); } });
+  const e = erroresDeCampo(m.error);
+  if (registro) return <Marco><RegistroEmpresa alVolver={() => setRegistro(false)} /></Marco>;
+  return (
+    <Marco>
+      <div className="tarjeta externo-ingreso">
+        <h1>Ingreso de contratistas</h1>
+        <p style={{ color: 'var(--gris-3)' }}>Ingrese con el RUT del responsable del trabajo y el código que le entregó el supervisor de planta (o escanee el QR).</p>
+        <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+          <MensajeError error={m.error} />
+          <div className="campo"><label htmlFor="ex-rut">RUT del responsable</label><input id="ex-rut" required autoComplete="off" placeholder="12.345.678-5" value={d.rut} onChange={(x) => setD({ ...d, rut: x.target.value })} />{e.rut && <span className="error">{e.rut}</span>}</div>
+          <div className="campo"><label htmlFor="ex-cod">Código del trabajo</label><input id="ex-cod" required autoComplete="off" className="mono" placeholder="XXXX-XXXX" value={d.codigo} onChange={(x) => setD({ ...d, codigo: x.target.value.toUpperCase() })} />{e.codigo && <span className="error">{e.codigo}</span>}</div>
+          <button type="submit" className="btn grande" style={{ width: '100%' }} disabled={m.isPending}>{m.isPending ? 'Ingresando…' : 'Ingresar'}</button>
+        </form>
+        <p style={{ fontSize: '0.9rem', marginBottom: 0 }}>¿Su empresa aún no está registrada en la planta? <button className="enlace" onClick={() => setRegistro(true)}>Solicitar registro de empresa</button></p>
+      </div>
+    </Marco>
+  );
+}
+
+function RegistroEmpresa({ alVolver }: { alVolver: () => void }) {
+  const [d, setD] = useState({ rut: '', razon_social: '', giro: '', contacto_telefono: '', contacto_correo: '', r_rut: '', r_nombres: '', r_apellidos: '', r_cargo: '', motivo: '' });
+  const m = useMutation({
+    mutationFn: () => api.post<{ empresa: string }>('/portal/registro', {
+      empresa: { rut: d.rut, razon_social: d.razon_social, giro: d.giro || null, contacto_nombre: `${d.r_nombres} ${d.r_apellidos}`.trim(), contacto_telefono: d.contacto_telefono || null, contacto_correo: d.contacto_correo || null },
+      responsable: { rut: d.r_rut, nombres: d.r_nombres, apellidos: d.r_apellidos, cargo: d.r_cargo || null, telefono: d.contacto_telefono || null }, motivo: d.motivo,
+    }),
+  });
+  const e = erroresDeCampo(m.error);
+  const campo = (k: keyof typeof d, etiqueta: string, req = false, tipo = 'text') => (
+    <div className="campo"><label htmlFor={`rg-${k}`}>{etiqueta}{req ? ' *' : ''}</label><input id={`rg-${k}`} type={tipo} required={req} value={d[k]} onChange={(x) => setD({ ...d, [k]: x.target.value })} />
+      {(e[k] || e[`empresa.${k}`] || e[`responsable.${k.slice(2)}`]) && <span className="error">{e[k] ?? e[`empresa.${k}`] ?? e[`responsable.${k.slice(2)}`]}</span>}</div>
+  );
+  if (m.isSuccess) {
+    return (
+      <div className="tarjeta externo-ingreso">
+        <h1>Solicitud enviada</h1>
+        <p>La planta revisará los datos de {m.data.empresa}. Prevención le pedirá la documentación (seguros, inducción de seguridad) antes de habilitar a su personal. Cuando tenga un trabajo programado, el supervisor le entregará el código de ingreso.</p>
+        <button className="btn" onClick={alVolver}>Volver al ingreso</button>
+      </div>
+    );
+  }
+  return (
+    <div className="tarjeta">
+      <h1>Solicitar registro de empresa</h1>
+      <p style={{ color: 'var(--gris-3)' }}>La planta revisa y aprueba cada empresa antes de que pueda ingresar. Ningún trabajo se inicia sin la autorización de prevención.</p>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        <h3>Empresa</h3>
+        <div className="rejilla-2">{campo('rut', 'RUT de la empresa', true)}{campo('razon_social', 'Razón social', true)}</div>
+        <div className="rejilla-2">{campo('giro', 'Giro o especialidad')}{campo('contacto_correo', 'Correo', false, 'email')}</div>
+        <h3>Responsable</h3>
+        <div className="rejilla-2">{campo('r_rut', 'RUT', true)}{campo('r_cargo', 'Cargo')}</div>
+        <div className="rejilla-2">{campo('r_nombres', 'Nombres', true)}{campo('r_apellidos', 'Apellidos', true)}</div>
+        {campo('contacto_telefono', 'Teléfono')}
+        <div className="campo"><label htmlFor="rg-motivo">¿Qué trabajos realizará en la planta? *</label><textarea id="rg-motivo" required minLength={3} value={d.motivo} onChange={(x) => setD({ ...d, motivo: x.target.value })} /></div>
+        <div className="acciones"><button type="button" className="btn secundario" onClick={alVolver}>Volver</button><button type="submit" className="btn" disabled={m.isPending}>Enviar solicitud</button></div>
+      </form>
+    </div>
+  );
+}
+
+/** Trabajo del contratista: datos precargados, seguridad obligatoria, personal y envío a prevención (11.1 y 11.3). */
+export function TrabajoExterno() {
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['portal', 'trabajo'], queryFn: () => api.get<TrabajoPortal>('/portal/trabajo'), retry: false, refetchInterval: 30_000 });
+  const salir = async () => { await api.post('/portal/salir').catch(() => undefined); qc.removeQueries({ queryKey: ['portal'] }); nav('/externo'); };
+  if (q.error instanceof ErrorApi && q.error.status === 401) {
+    return <Marco><div className="tarjeta externo-ingreso"><MensajeError error={q.error} /><Link className="btn" to="/externo">Ingresar</Link></div></Marco>;
+  }
+  if (!q.data) return <Marco><MensajeError error={q.error} />{q.isLoading && <p>Cargando…</p>}</Marco>;
+  return <Marco salir={() => void salir()}><Trabajo t={q.data} /></Marco>;
+}
+
+function Trabajo({ t }: { t: TrabajoPortal }) {
+  const qc = useQueryClient();
+  const [leido, setLeido] = useState(false);
+  const [equipo, setEquipo] = useState<string[]>(t.asignados.length ? t.asignados : [t.responsable_id]);
+  const [cumple, setCumple] = useState<Record<string, boolean>>({});
+  const [obs, setObs] = useState(t.observaciones_contratista ?? '');
+  const m = useMutation({
+    mutationFn: () => api.post<{ permiso: string }>('/portal/trabajo/enviar', { trabajadores_ids: equipo, instruccion_declarada: leido,
+      requisitos: t.requisitos_tipo.map((r) => ({ requisito: r, cumple: !!cumple[r] })), observaciones: obs || null }),
+    onSuccess: () => { setLeido(false); void qc.invalidateQueries({ queryKey: ['portal'] }); },
+  });
+  const e = erroresDeCampo(m.error);
+  const enviado = !!t.enviado_en;
+  const autorizado = t.permiso_estado === 'AUTORIZADO';
+  const pasos = [
+    { t: '1. Trabajo', hecho: true },
+    { t: '2. Seguridad', hecho: enviado && !t.puede_enviar },
+    { t: '3. Personal', hecho: enviado && !t.puede_enviar },
+    { t: '4. Autorización de prevención', hecho: autorizado },
+    ...(t.requiere_loto ? [{ t: '5. Bloqueo LOTO y candados', hecho: false }] : []),
+  ];
+  const actual = pasos.findIndex((p) => !p.hecho);
+  return (
+    <div>
+      <h1 style={{ marginBottom: 4 }}>{t.titulo}</h1>
+      <p style={{ marginTop: 0 }}>{t.empresa} · trabajo <span className="mono">{t.codigo}</span> · responsable {t.responsable}</p>
+      <ul className="pasos-seguridad">{pasos.map((p, i) => <li key={p.t} className={p.hecho ? 'hecho' : i === actual ? 'actual' : ''}>{p.hecho ? '✓ ' : ''}{p.t}</li>)}</ul>
+
+      {t.estado === 'ANULADO' && <div className="alerta error">La planta anuló este trabajo: {t.motivo_anulacion}</div>}
+      {enviado && t.permiso_estado === 'SOLICITADO' && <div className="alerta aviso"><b>En revisión de prevención</b> (permiso {t.permiso_codigo}). No inicie ninguna tarea hasta que prevención autorice.</div>}
+      {t.permiso_estado === 'CORRECCION' && <div className="alerta error"><b>Prevención pide corregir:</b> {t.correccion_motivo}. Revise y vuelva a enviar.</div>}
+      {t.permiso_estado === 'RECHAZADO' && <div className="alerta error"><b>Prevención rechazó el permiso:</b> {t.motivo_rechazo}. Comuníquese con su supervisor de planta.</div>}
+      {autorizado && <div className="alerta ok"><b>Autorizado por prevención</b> hasta {fechaHora(t.autorizado_hasta)}.{t.requiere_loto ? ' Antes de intervenir, los técnicos de turno bloquean el equipo y cada trabajador registra su candado personal con su RUT.' : ''}{t.observaciones_prevencion ? ` Indicaciones: ${t.observaciones_prevencion}` : ''}</div>}
+
+      <div className="tarjeta">
+        <h2>1. Trabajo (programado por la planta)</h2>
+        <dl className="ficha">
+          <dt>Máquina</dt><dd>{t.maquina}{t.nave ? ` · ${t.nave}` : ''}{t.area ? ` · ${t.area}` : ''}</dd>
+          {t.ubicacion && <><dt>Lugar</dt><dd>{t.ubicacion}</dd></>}
+          <dt>Horario</dt><dd>{fechaHora(t.inicio_previsto)} a {fechaHora(t.fin_previsto)}</dd>
+          <dt>Permiso</dt><dd>{t.tipo_permiso}{t.requiere_loto ? ' · con bloqueo LOTO obligatorio' : ''}</dd>
+          <dt>Programó</dt><dd>{t.programado_por}</dd>
+        </dl>
+        {t.descripcion && <p style={{ whiteSpace: 'pre-wrap' }}>{t.descripcion}</p>}
+      </div>
+
+      <h2 style={{ marginTop: 20 }}>2. Seguridad: lea con su personal antes de entrar</h2>
+      <SeguridadTrabajo s={t.seguridad} rutaArchivo={(a) => `/api/portal/archivos/${a}`} />
+
+      {t.puede_enviar && (
+        <form className="tarjeta bloque-seguridad" style={{ marginTop: 16 }} onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+          <h2 style={{ marginTop: 0 }}>3. Personal y envío a prevención</h2>
+          <MensajeError error={m.error} />
+          <fieldset className="campo"><legend>¿Quiénes trabajan? (solo personal con inducción de seguridad vigente)</legend>
+            {t.personal.map((w) => (
+              <label key={w.id} className="casilla">
+                <input type="checkbox" disabled={!w.induccion_ok || t.asignados.includes(w.id)} checked={equipo.includes(w.id)}
+                  onChange={(x) => setEquipo(x.target.checked ? [...equipo, w.id] : equipo.filter((i) => i !== w.id))} />
+                <span>{w.nombres} {w.apellidos} · <span className="mono">{rutConPuntos(w.rut)}</span>{w.cargo ? ` · ${w.cargo}` : ''}
+                  {!w.induccion_ok && <span className="estado rojo" style={{ marginLeft: 6 }}>{w.induccion_vigente_hasta ? 'Inducción vencida' : 'Sin inducción'}</span>}</span>
+              </label>
+            ))}
+            {e.trabajadores_ids && <span className="error">{e.trabajadores_ids}</span>}
+          </fieldset>
+          {t.requisitos_tipo.length > 0 && (
+            <fieldset className="campo"><legend>Requisitos del permiso de {t.tipo_permiso.toLowerCase()} (marque los que cumple)</legend>
+              {t.requisitos_tipo.map((r) => <label key={r} className="casilla"><input type="checkbox" checked={!!cumple[r]} onChange={(x) => setCumple({ ...cumple, [r]: x.target.checked })} /> <span>{r}</span></label>)}
+            </fieldset>
+          )}
+          <div className="campo"><label htmlFor="ex-obs">Observaciones para prevención</label><textarea id="ex-obs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+          <label className="casilla" style={{ fontWeight: 600 }}>
+            <input type="checkbox" checked={leido} onChange={(x) => setLeido(x.target.checked)} />
+            <span>Declaro que leí la matriz de riesgo y el procedimiento con todo mi personal, que conocen los controles y el EPP obligatorio, y que no iniciaremos sin la autorización de prevención.</span>
+          </label>
+          {e.instruccion_declarada && <span className="error">{e.instruccion_declarada}</span>}
+          <div className="acciones"><button type="submit" className="btn grande" disabled={m.isPending || !leido || equipo.length === 0}>{m.isPending ? 'Enviando…' : t.permiso_estado === 'CORRECCION' ? 'Reenviar corregido a prevención' : 'Enviar a prevención'}</button></div>
+        </form>
+      )}
+      {!t.puede_enviar && t.asignados.length > 0 && (
+        <div className="tarjeta" style={{ marginTop: 16 }}>
+          <h2 style={{ marginTop: 0 }}>3. Personal enviado</h2>
+          <ul>{t.personal.filter((w) => t.asignados.includes(w.id)).map((w) => <li key={w.id}>{w.nombres} {w.apellidos} · <span className="mono">{rutConPuntos(w.rut)}</span></li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}

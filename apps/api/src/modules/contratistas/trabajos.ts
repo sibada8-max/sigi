@@ -1,0 +1,154 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { sql } from 'kysely';
+import { z } from 'zod';
+import { esquemaAnularTrabajoContratista, esquemaTrabajoContratista } from '@sigi/shared';
+import { exigirPermiso, type UsuarioSesion } from '../../core/acceso';
+import { enTransaccion, type Db, type Trx } from '../../core/db';
+import { ErrorSigi, noEncontrado } from '../../core/errores';
+import { registrarEvento } from '../../core/eventos';
+import { hashPassword } from '../../core/password';
+import { consultaMaquinas } from '../activos/consultas';
+import { crearNotificacion, publicarAviso } from '../notificaciones/servicio';
+import { codigoOrden } from '../preventivo/servicio';
+import { codigoLegible, nuevoCodigoAcceso, seguridadDelTrabajo, venceCodigo } from './servicio';
+
+const idParam = z.object({ id: z.string().uuid() });
+const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
+const fechaChile = (d: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date(d));
+
+/** Datos del trabajo con su empresa, responsable, orden, máquina y permiso de trabajo (lista y detalle). */
+export const consultaTrabajos = (db: Db | Trx) => db.selectFrom('trabajo_contratista as t')
+  .innerJoin('empresa_contratista as e', 'e.id', 't.empresa_id')
+  .innerJoin('trabajador_contratista as r', 'r.id', 't.responsable_id')
+  .innerJoin('orden_trabajo as o', 'o.id', 't.orden_id')
+  .innerJoin('maquina as m', 'm.id', 'o.maquina_id')
+  .innerJoin('tipo_permiso_trabajo as tp', 'tp.id', 't.tipo_permiso_id')
+  .leftJoin('permiso_trabajo as pt', 'pt.id', 't.permiso_trabajo_id')
+  .select(['t.id', 't.codigo', 't.estado', 't.empresa_id', 't.responsable_id', 't.tipo_permiso_id', 't.ubicacion', 't.inicio_previsto', 't.fin_previsto',
+    't.acceso_vence_en', 't.acceso_generado_en', 't.enviado_en', 't.instruccion_declarada', 't.observaciones_contratista', 't.permiso_trabajo_id', 't.motivo_anulacion',
+    't.creado_en', 't.orden_id', 'e.razon_social as empresa', 'e.rut as empresa_rut', 'e.estado as empresa_estado', 'r.rut as responsable_rut',
+    sql<string>`r.nombres || ' ' || r.apellidos`.as('responsable'), 'o.codigo as orden_codigo', 'o.titulo', 'o.descripcion', 'o.estado as orden_estado',
+    'o.requiere_loto', 'o.maquina_id', 'o.matriz_familia_id', 'o.procedimiento_familia_id', 'm.nombre as maquina', 'tp.nombre as tipo_permiso', 'tp.exige_loto',
+    'tp.requisitos as requisitos_tipo', 'pt.codigo as permiso_codigo', 'pt.estado as permiso_estado', 'pt.correccion_motivo', 'pt.motivo_rechazo',
+    'pt.observaciones_prevencion', 'pt.autorizado_hasta',
+    sql<string>`(SELECT u.nombres || ' ' || u.apellidos FROM usuario u WHERE u.id = t.creado_por)`.as('programado_por')]);
+
+/**
+ * Etapa 6 parte 2 · Trabajos de contratistas programados por la planta (11.1). Cada trabajo es una orden de trabajo de
+ * tipo CONTRATISTA (comparte máquina, matriz, procedimiento, LOTO y permisos) y tiene un código temporal de acceso
+ * al portal que el supervisor entrega al responsable de la empresa, junto con el QR.
+ */
+export const rutasTrabajosContratistas: FastifyPluginAsync = async (app) => {
+  const { db } = app;
+  const ver = exigirPermiso('contratistas.trabajos.programar', 'admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel');
+  const programar = exigirPermiso('contratistas.trabajos.programar');
+
+  async function trabajoVisible(dbx: Db | Trx, u: UsuarioSesion, id: string) {
+    const t = await consultaTrabajos(dbx).where('t.id', '=', id).executeTakeFirst();
+    if (!t || !(await consultaMaquinas(dbx as Db, u, true).where('m.id', '=', t.maquina_id).executeTakeFirst())) throw noEncontrado('Trabajo de contratista');
+    return t;
+  }
+
+  app.get('/contratistas/trabajos', { preHandler: ver }, async (req) => {
+    const u = req.usuario!;
+    const { abiertos } = z.object({ abiertos: z.enum(['true', 'false']).optional() }).parse(req.query);
+    const visibles = (await consultaMaquinas(db, u, true).execute()).map((m) => m.id);
+    if (!visibles.length) return [];
+    let q = consultaTrabajos(db).where('o.maquina_id', 'in', visibles);
+    if (abiertos === 'true') q = q.where('t.estado', 'not in', ['CERRADO', 'ANULADO']);
+    return q.orderBy('t.inicio_previsto', 'desc').limit(300).execute();
+  });
+
+  app.get('/contratistas/trabajos/:id', { preHandler: ver }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    const t = await trabajoVisible(db, u, id);
+    const personal = await db.selectFrom('trabajo_contratista_trabajador as x').innerJoin('trabajador_contratista as w', 'w.id', 'x.trabajador_id')
+      .select(['w.id', 'w.rut', 'w.nombres', 'w.apellidos', 'w.cargo', 'w.induccion_vigente_hasta']).where('x.trabajo_id', '=', id).orderBy('w.apellidos').execute();
+    const eventos = await db.selectFrom('evento as ev').leftJoin('usuario as us', 'us.id', 'ev.usuario_id')
+      .select(['ev.id', 'ev.tipo', 'ev.ocurrido_en', 'ev.observaciones', sql<string | null>`us.nombres || ' ' || us.apellidos`.as('usuario')])
+      .where('ev.entidad', '=', 'trabajo_contratista').where('ev.entidad_id', '=', id).orderBy('ev.ocurrido_en').execute();
+    return { ...t, personal, eventos, seguridad: await seguridadDelTrabajo(db, t),
+      yo: { puede_programar: u.permisos.has('contratistas.trabajos.programar') && !['CERRADO', 'ANULADO'].includes(t.estado) } };
+  });
+
+  /** Programar el trabajo: crea la orden de tipo CONTRATISTA y entrega el código de acceso (se muestra una sola vez). */
+  app.post('/contratistas/trabajos', { preHandler: programar }, async (req, reply) => {
+    const u = req.usuario!; const d = esquemaTrabajoContratista.parse(req.body);
+    const r = await enTransaccion(db, u.id, async (trx) => {
+      if (!(await consultaMaquinas(trx as unknown as Db, u).where('m.id', '=', d.maquina_id).executeTakeFirst())) throw noEncontrado('Máquina');
+      const e = await trx.selectFrom('empresa_contratista').selectAll().where('id', '=', d.empresa_id).executeTakeFirst();
+      if (!e) throw noEncontrado('Empresa contratista');
+      if (e.estado !== 'ACTIVA') throw new ErrorSigi(409, 'EMPRESA_NO_ACTIVA', e.estado === 'PENDIENTE' ? 'La empresa aún no está aprobada' : `La empresa está suspendida: ${e.motivo_estado ?? ''}`.trim());
+      const resp = await trx.selectFrom('trabajador_contratista').selectAll().where('id', '=', d.responsable_id).where('empresa_id', '=', e.id).executeTakeFirst();
+      if (!resp || !resp.activo) throw new ErrorSigi(400, 'VALIDACION', 'El responsable debe ser personal activo de la empresa', { campos: { responsable_id: 'Responsable inválido' } });
+      const tipo = await trx.selectFrom('tipo_permiso_trabajo').selectAll().where('id', '=', d.tipo_permiso_id).where('activo', '=', true).executeTakeFirst();
+      if (!tipo) throw new ErrorSigi(400, 'VALIDACION', 'Tipo de permiso inválido', { campos: { tipo_permiso_id: 'Tipo inválido' } });
+      for (const [campo, tabla] of [['matriz_familia_id', 'matriz_riesgo'], ['procedimiento_familia_id', 'procedimiento_trabajo']] as const) {
+        const fam = d[campo];
+        if (fam && !(await trx.selectFrom(tabla).select('id').where('familia_id', '=', fam).where('estado', '=', 'VIGENTE').executeTakeFirst())) {
+          throw new ErrorSigi(400, 'VALIDACION', 'Elija una matriz o un procedimiento con versión vigente', { campos: { [campo]: 'Sin versión vigente' } });
+        }
+      }
+      const minutos = Math.min(10080, Math.max(1, Math.round((new Date(d.fin_previsto).getTime() - new Date(d.inicio_previsto).getTime()) / 60_000)));
+      const o = await trx.insertInto('orden_trabajo').values({ codigo: await codigoOrden(trx), maquina_id: d.maquina_id, tipo: 'CONTRATISTA', titulo: d.titulo,
+        descripcion: d.descripcion ?? null, especialidad_id: d.especialidad_id ?? null, responsable_id: null, fecha_programada: fechaChile(d.inicio_previsto),
+        duracion_estimada_min: minutos, requiere_loto: tipo.exige_loto || d.requiere_loto, creada_por: u.id,
+        matriz_familia_id: d.matriz_familia_id ?? null, procedimiento_familia_id: d.procedimiento_familia_id ?? null }).returningAll().executeTakeFirstOrThrow();
+      const codigoAcceso = nuevoCodigoAcceso();
+      const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('CTR') AS c`.execute(trx)).rows[0]!.c;
+      const t = await trx.insertInto('trabajo_contratista').values({ codigo, orden_id: o.id, empresa_id: e.id, responsable_id: resp.id, tipo_permiso_id: tipo.id,
+        ubicacion: d.ubicacion ?? null, inicio_previsto: d.inicio_previsto, fin_previsto: d.fin_previsto, token_hash: await hashPassword(codigoAcceso),
+        acceso_vence_en: venceCodigo(d.fin_previsto), acceso_generado_por: u.id, creado_por: u.id }).returning(['id', 'codigo', 'acceso_vence_en']).executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'ORDEN_CREADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: o.id, maquinaId: o.maquina_id, observaciones: `${o.codigo} · contratista ${e.razon_social}`, ip: req.ip });
+      await registrarEvento(trx, { tipo: 'TRABAJO_CONTRATISTA_PROGRAMADO', usuarioId: u.id, entidad: 'trabajo_contratista', entidadId: t.id, maquinaId: o.maquina_id,
+        observaciones: `${e.razon_social} · ${d.titulo}`, datos: { orden: o.codigo, responsable: resp.rut }, ip: req.ip });
+      await publicarAviso(trx, { t: 'orden', id: o.id });
+      return { id: t.id, codigo: t.codigo, orden_codigo: o.codigo, codigo_acceso: codigoLegible(codigoAcceso), acceso_vence_en: t.acceso_vence_en };
+    });
+    return reply.status(201).send(r);
+  });
+
+  /** Nuevo código de acceso (el anterior deja de servir y se cierran las sesiones abiertas del portal). */
+  app.post('/contratistas/trabajos/:id/codigo', { preHandler: programar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    return enTransaccion(db, u.id, async (trx) => {
+      const t = await trabajoVisible(trx, u, id);
+      if (['CERRADO', 'ANULADO'].includes(t.estado)) throw new ErrorSigi(409, 'ESTADO', 'El trabajo está cerrado');
+      const c = nuevoCodigoAcceso();
+      const vence = venceCodigo(t.fin_previsto);
+      await trx.updateTable('trabajo_contratista').set({ token_hash: await hashPassword(c), acceso_vence_en: vence, acceso_generado_por: u.id,
+        acceso_generado_en: sql`clock_timestamp()` as never, acceso_intentos: 0, acceso_bloqueado_hasta: null }).where('id', '=', id).execute();
+      await trx.updateTable('sesion_contratista').set({ revocada_en: sql`clock_timestamp()` as never }).where('trabajo_id', '=', id).where('revocada_en', 'is', null).execute();
+      await registrarEvento(trx, { tipo: 'TRABAJO_CONTRATISTA_CODIGO', usuarioId: u.id, entidad: 'trabajo_contratista', entidadId: id, maquinaId: t.maquina_id, ip: req.ip });
+      return { codigo_acceso: codigoLegible(c), acceso_vence_en: vence };
+    });
+  });
+
+  /** Anular antes de comenzar: anula la orden y el permiso de trabajo pendiente; cierra el acceso al portal. */
+  app.post('/contratistas/trabajos/:id/anular', { preHandler: programar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const { motivo } = esquemaAnularTrabajoContratista.parse(req.body);
+    return enTransaccion(db, u.id, async (trx) => {
+      const t = await trabajoVisible(trx, u, id);
+      if (!['PROGRAMADO', 'ENVIADO'].includes(t.estado) || !['PROGRAMADA', 'ESPERA_BLOQUEO'].includes(t.orden_estado)) {
+        throw new ErrorSigi(409, 'ESTADO', 'Solo se anula un trabajo que no ha comenzado');
+      }
+      if (t.orden_estado === 'ESPERA_BLOQUEO') throw new ErrorSigi(409, 'LOTO_EN_CURSO', 'Hay bloqueos LOTO en curso: retírelos antes de anular');
+      await trx.updateTable('trabajo_contratista').set({ estado: 'ANULADO', motivo_anulacion: motivo }).where('id', '=', id).execute();
+      await trx.updateTable('orden_trabajo').set({ estado: 'ANULADA', cerrada_por: u.id, motivo_cierre: motivo }).where('id', '=', t.orden_id).execute();
+      if (t.permiso_trabajo_id && ['SOLICITADO', 'CORRECCION'].includes(t.permiso_estado ?? '')) {
+        await trx.updateTable('permiso_trabajo').set({ estado: 'ANULADO', cerrado_por: u.id, cerrado_en: sql`clock_timestamp()` as never, observaciones_cierre: motivo })
+          .where('id', '=', t.permiso_trabajo_id).execute();
+      }
+      await trx.updateTable('sesion_contratista').set({ revocada_en: sql`clock_timestamp()` as never }).where('trabajo_id', '=', id).where('revocada_en', 'is', null).execute();
+      await registrarEvento(trx, { tipo: 'TRABAJO_CONTRATISTA_ANULADO', usuarioId: u.id, entidad: 'trabajo_contratista', entidadId: id, maquinaId: t.maquina_id, observaciones: motivo, ip: req.ip });
+      if (t.permiso_trabajo_id) {
+        await crearNotificacion(trx, { tipo: 'CONTRATISTA', trabajoContratistaId: id, ordenId: t.orden_id, maquinaId: t.maquina_id, prioridad: 'BAJA',
+          titulo: `Trabajo de contratista anulado · ${t.codigo}`, cuerpo: `${nombre(u)} anuló el trabajo de ${t.empresa}: ${motivo}`,
+          destinatarios: (await sql<{ id: string }>`SELECT DISTINCT coalesce(correccion_por, autorizado_por) AS id FROM permiso_trabajo WHERE id = ${t.permiso_trabajo_id} AND coalesce(correccion_por, autorizado_por) IS NOT NULL`.execute(trx))
+            .rows.map((x) => ({ usuarioId: x.id, motivo: 'PREVENCION' as const })) });
+      }
+      await publicarAviso(trx, { t: 'orden', id: t.orden_id });
+      return { ok: true };
+    });
+  });
+};

@@ -1,0 +1,218 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { sql } from 'kysely';
+import { z } from 'zod';
+import { esquemaEnvioPortal, esquemaIngresoPortal, esquemaRegistroEmpresaPortal } from '@sigi/shared';
+import { hashToken, nuevoToken } from '../../core/acceso';
+import { enTransaccion, type Trx } from '../../core/db';
+import { ErrorSigi, noEncontrado } from '../../core/errores';
+import { registrarEvento } from '../../core/eventos';
+import { verificarPassword, verificarSenuelo } from '../../core/password';
+import { aprobadoresPermisoTrabajo, crearNotificacion, publicarAviso } from '../notificaciones/servicio';
+import { consultaTrabajos } from './trabajos';
+import { conPermisoSobreMaquina, seguridadDelTrabajo } from './servicio';
+
+export const COOKIE_PORTAL = 'sigi_portal';
+const MAX_INTENTOS = 5;
+const BLOQUEO_MIN = 15;
+const ingresoInvalido = () => new ErrorSigi(401, 'CREDENCIALES', 'RUT o código incorrectos, o el código venció. Pida un código nuevo a su supervisor de planta.');
+
+interface SesionPortal { sesionId: string; trabajoId: string; trabajadorId: string }
+
+/**
+ * Portal externo de contratistas (documento maestro 3 y 11). No usa la sesión interna: su cookie solo sirve bajo
+ * /api/portal, está ligada a UN trabajo y a su responsable, y vence con el código. Todo queda en el historial.
+ * Decisión de Luis Sibada (2026-12-11): ingreso ágil (el código trae precargado el trabajo) con los pasos de seguridad
+ * obligatorios (matriz, procedimiento, personal con inducción vigente, permiso de prevención).
+ */
+export const rutasPortal: FastifyPluginAsync = async (app) => {
+  const { db, config } = app;
+  const raiz = resolve(config.dirArchivos);
+
+  async function sesion(req: FastifyRequest): Promise<SesionPortal> {
+    const token = req.cookies[COOKIE_PORTAL];
+    if (!token) throw new ErrorSigi(401, 'NO_AUTENTICADO', 'Ingrese con su RUT y el código del trabajo');
+    const s = await db.selectFrom('sesion_contratista as s').innerJoin('trabajo_contratista as t', 't.id', 's.trabajo_id')
+      .innerJoin('empresa_contratista as e', 'e.id', 't.empresa_id').innerJoin('trabajador_contratista as w', 'w.id', 's.trabajador_id')
+      .select(['s.id', 's.trabajo_id', 's.trabajador_id', 's.expira_en', 't.estado', 'e.estado as empresa_estado', 'w.activo'])
+      .where('s.token_hash', '=', hashToken(token)).where('s.revocada_en', 'is', null).executeTakeFirst();
+    if (!s || new Date(s.expira_en).getTime() <= Date.now() || s.empresa_estado !== 'ACTIVA' || !s.activo || s.estado === 'ANULADO') {
+      if (s) await db.updateTable('sesion_contratista').set({ revocada_en: sql`clock_timestamp()` as never }).where('id', '=', s.id).execute();
+      throw new ErrorSigi(401, 'NO_AUTENTICADO', 'La sesión del portal terminó. Ingrese de nuevo con su RUT y el código del trabajo.');
+    }
+    return { sesionId: s.id, trabajoId: s.trabajo_id, trabajadorId: s.trabajador_id };
+  }
+
+  app.post('/portal/ingreso', { config: { rateLimit: { max: config.loginLimitePorMinuto, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const d = esquemaIngresoPortal.parse(req.body);
+    const candidatos = await db.selectFrom('trabajo_contratista as t').innerJoin('trabajador_contratista as w', 'w.id', 't.responsable_id')
+      .innerJoin('empresa_contratista as e', 'e.id', 't.empresa_id')
+      .select(['t.id', 't.token_hash', 't.acceso_vence_en', 't.acceso_bloqueado_hasta', 't.acceso_intentos', 't.responsable_id', 't.codigo', 'e.estado as empresa_estado', 'w.activo'])
+      .where('w.rut', '=', d.rut).where('t.estado', 'not in', ['CERRADO', 'ANULADO']).execute();
+    const vigentes = candidatos.filter((c) => new Date(c.acceso_vence_en).getTime() > Date.now());
+    let hallado: (typeof candidatos)[number] | undefined;
+    for (const c of vigentes) if (await verificarPassword(c.token_hash, d.codigo)) { hallado = c; break; }
+    if (!vigentes.length) await verificarSenuelo(d.codigo);
+    if (!hallado) {
+      // Intentos fallidos contra los trabajos de ese RUT: 5 seguidos bloquean el código 15 minutos.
+      await enTransaccion(db, null, async (trx) => {
+        for (const c of vigentes) {
+          const n = c.acceso_intentos + 1;
+          await trx.updateTable('trabajo_contratista').set(n >= MAX_INTENTOS
+            ? { acceso_intentos: 0, acceso_bloqueado_hasta: sql`clock_timestamp() + make_interval(mins => ${BLOQUEO_MIN})` as never }
+            : { acceso_intentos: n }).where('id', '=', c.id).execute();
+        }
+        await registrarEvento(trx, { tipo: 'PORTAL_INGRESO_FALLIDO', usuarioId: null, entidad: 'trabajo_contratista', datos: { rut: d.rut }, ip: req.ip });
+      });
+      throw ingresoInvalido();
+    }
+    if (hallado.acceso_bloqueado_hasta && new Date(hallado.acceso_bloqueado_hasta).getTime() > Date.now()) {
+      throw new ErrorSigi(423, 'BLOQUEADO', 'Demasiados intentos fallidos. Espere 15 minutos o pida un código nuevo a su supervisor.');
+    }
+    if (hallado.empresa_estado !== 'ACTIVA' || !hallado.activo) throw new ErrorSigi(403, 'EMPRESA_NO_ACTIVA', 'La empresa o el responsable no están habilitados para ingresar. Consulte con prevención.');
+    const token = nuevoToken();
+    const expira = new Date(Math.min(new Date(hallado.acceso_vence_en).getTime(), Date.now() + config.sesionHoras * 3600_000));
+    await enTransaccion(db, null, async (trx) => {
+      await trx.updateTable('trabajo_contratista').set({ acceso_intentos: 0, acceso_bloqueado_hasta: null }).where('id', '=', hallado!.id).execute();
+      const s = await trx.insertInto('sesion_contratista').values({ trabajo_id: hallado!.id, trabajador_id: hallado!.responsable_id, token_hash: hashToken(token), expira_en: expira,
+        ip: req.ip, user_agent: (req.headers['user-agent'] ?? '').slice(0, 300) }).returning('id').executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: 'PORTAL_INGRESO', usuarioId: null, entidad: 'trabajo_contratista', entidadId: hallado!.id, datos: { rut: d.rut, sesion: s.id }, ip: req.ip });
+    });
+    reply.setCookie(COOKIE_PORTAL, token, { httpOnly: true, sameSite: 'strict', secure: config.cookieSecure, path: '/api/portal', expires: expira });
+    return { ok: true, trabajo: hallado.codigo };
+  });
+
+  app.post('/portal/salir', async (req, reply) => {
+    const token = req.cookies[COOKIE_PORTAL];
+    if (token) await db.updateTable('sesion_contratista').set({ revocada_en: sql`clock_timestamp()` as never }).where('token_hash', '=', hashToken(token)).where('revocada_en', 'is', null).execute();
+    reply.clearCookie(COOKIE_PORTAL, { path: '/api/portal' });
+    return { ok: true };
+  });
+
+  /** Todo lo que el contratista necesita del trabajo: datos precargados, seguridad, su personal y el estado de la autorización. */
+  app.get('/portal/trabajo', async (req) => {
+    const s = await sesion(req);
+    const t = await consultaTrabajos(db).where('t.id', '=', s.trabajoId).executeTakeFirstOrThrow();
+    const [personal, asignados, area] = await Promise.all([
+      db.selectFrom('trabajador_contratista').select(['id', 'rut', 'nombres', 'apellidos', 'cargo', 'induccion_vigente_hasta',
+        sql<boolean>`(induccion_vigente_hasta IS NOT NULL AND induccion_vigente_hasta >= (${t.inicio_previsto}::timestamptz AT TIME ZONE 'America/Santiago')::date)`.as('induccion_ok')])
+        .where('empresa_id', '=', t.empresa_id).where('activo', '=', true).orderBy('apellidos').execute(),
+      db.selectFrom('trabajo_contratista_trabajador').select('trabajador_id').where('trabajo_id', '=', s.trabajoId).execute(),
+      db.selectFrom('maquina as m').innerJoin('area as a', 'a.id', 'm.area_id').innerJoin('nave as n', 'n.id', 'a.nave_id')
+        .select(['a.nombre as area', 'n.nombre as nave']).where('m.id', '=', t.maquina_id).executeTakeFirst(),
+    ]);
+    const { token_hash: _omit, ...resto } = t as typeof t & { token_hash?: string };
+    void _omit;
+    return {
+      ...resto, area: area?.area ?? null, nave: area?.nave ?? null,
+      personal, asignados: asignados.map((a) => a.trabajador_id),
+      seguridad: await seguridadDelTrabajo(db, t),
+      puede_enviar: t.estado === 'PROGRAMADO' || (t.estado === 'ENVIADO' && t.permiso_estado === 'CORRECCION'),
+    };
+  });
+
+  /** Archivos del procedimiento vigente del trabajo (solo esos). */
+  app.get('/portal/archivos/:id', async (req, reply) => {
+    const s = await sesion(req);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const t = await consultaTrabajos(db).where('t.id', '=', s.trabajoId).executeTakeFirstOrThrow();
+    const seg = await seguridadDelTrabajo(db, t);
+    if (!seg.procedimientos.some((p) => p.archivo_id === id)) throw noEncontrado('Archivo');
+    const a = await db.selectFrom('archivo').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+    const contenido = await readFile(join(raiz, a.ruta));
+    if (createHash('sha256').update(contenido).digest('hex') !== a.sha256) throw new ErrorSigi(500, 'INTEGRIDAD', 'El archivo no supera la verificación de integridad');
+    return reply.header('Content-Type', a.tipo_mime).header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(a.nombre_original)}`)
+      .header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'private, max-age=600').send(contenido);
+  });
+
+  /**
+   * Envío de la solicitud de trabajo (11.1): personal (de la empresa, activo y con inducción vigente), declaración de que
+   * conocen la matriz y el procedimiento, requisitos del tipo y observaciones. Genera (o reenvía corregido) el permiso de
+   * trabajo para que prevención lo revise (11.3); lo solicita a nombre de la planta el supervisor que programó el trabajo.
+   */
+  app.post('/portal/trabajo/enviar', async (req) => {
+    const s = await sesion(req);
+    const d = esquemaEnvioPortal.parse(req.body);
+    return enTransaccion(db, null, async (trx) => {
+      const t = await consultaTrabajos(trx).where('t.id', '=', s.trabajoId).executeTakeFirstOrThrow();
+      await trx.selectFrom('trabajo_contratista').select('id').where('id', '=', t.id).forUpdate().execute();
+      const correccion = t.estado === 'ENVIADO' && t.permiso_estado === 'CORRECCION';
+      if (t.estado !== 'PROGRAMADO' && !correccion) throw new ErrorSigi(409, 'ESTADO', 'La solicitud ya fue enviada y está en revisión de prevención');
+      if (!['PROGRAMADA'].includes(t.orden_estado) && !correccion) throw new ErrorSigi(409, 'ESTADO', 'El trabajo ya no admite cambios');
+      // Personal: se reemplaza mientras no haya sido autorizado (el disparador valida empresa, estado e inducción).
+      const ids = [...new Set(d.trabajadores_ids)];
+      const actuales = await trx.selectFrom('trabajo_contratista_trabajador').select('trabajador_id').where('trabajo_id', '=', t.id).execute();
+      const sobran = actuales.filter((a) => !ids.includes(a.trabajador_id));
+      if (sobran.length) throw new ErrorSigi(409, 'PERSONAL', 'El personal ya enviado no se quita desde el portal: pida a la planta que anule y reprograme el trabajo');
+      for (const w of ids.filter((x) => !actuales.some((a) => a.trabajador_id === x))) {
+        try {
+          await trx.insertInto('trabajo_contratista_trabajador').values({ trabajo_id: t.id, trabajador_id: w }).execute();
+        } catch {
+          throw new ErrorSigi(400, 'VALIDACION', 'Hay personas que no son de la empresa, no están activas o no tienen la inducción de seguridad vigente', { campos: { trabajadores_ids: 'Personal no habilitado' } });
+        }
+      }
+      const tipo = await trx.selectFrom('tipo_permiso_trabajo').selectAll().where('id', '=', t.tipo_permiso_id).executeTakeFirstOrThrow();
+      const mapa = new Map(d.requisitos.map((r) => [r.requisito, r.cumple]));
+      const requisitos = JSON.stringify(tipo.requisitos.map((requisito) => ({ requisito, cumple: mapa.get(requisito) === true })));
+      const nombres = (await trx.selectFrom('trabajador_contratista').select(['nombres', 'apellidos', 'rut']).where('id', 'in', ids).execute())
+        .map((w) => `${w.nombres} ${w.apellidos} (${w.rut})`).join(', ');
+      const descripcion = `Contratista ${t.empresa}: ${t.titulo}. Personal: ${nombres}.${d.observaciones ? ` Observaciones: ${d.observaciones}` : ''}`.slice(0, 2000);
+      let permisoId = t.permiso_trabajo_id;
+      let permisoCodigo = t.permiso_codigo;
+      if (correccion) {
+        await trx.updateTable('permiso_trabajo').set({ descripcion, requisitos, estado: 'SOLICITADO' }).where('id', '=', permisoId!).execute();
+      } else {
+        const p = await trx.insertInto('permiso_trabajo').values({ codigo: (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('PTR') AS c`.execute(trx)).rows[0]!.c,
+          tipo_id: tipo.id, maquina_id: t.maquina_id, orden_id: t.orden_id, descripcion, ubicacion: t.ubicacion, inicio_previsto: t.inicio_previsto, fin_previsto: t.fin_previsto,
+          requisitos, solicitado_por: (await trx.selectFrom('trabajo_contratista').select('creado_por').where('id', '=', t.id).executeTakeFirstOrThrow()).creado_por })
+          .returning(['id', 'codigo']).executeTakeFirstOrThrow();
+        permisoId = p.id; permisoCodigo = p.codigo;
+        if (tipo.exige_loto && !t.requiere_loto) await trx.updateTable('orden_trabajo').set({ requiere_loto: true }).where('id', '=', t.orden_id).execute();
+      }
+      await trx.updateTable('trabajo_contratista').set({ estado: 'ENVIADO', enviado_en: sql`clock_timestamp()` as never, instruccion_declarada: true,
+        observaciones_contratista: d.observaciones ?? null, permiso_trabajo_id: permisoId }).where('id', '=', t.id).execute();
+      const responsable = await trx.selectFrom('trabajador_contratista').select(['nombres', 'apellidos', 'rut']).where('id', '=', s.trabajadorId).executeTakeFirstOrThrow();
+      await registrarEvento(trx, { tipo: correccion ? 'TRABAJO_CONTRATISTA_CORREGIDO' : 'TRABAJO_CONTRATISTA_ENVIADO', usuarioId: null, entidad: 'trabajo_contratista', entidadId: t.id,
+        maquinaId: t.maquina_id, observaciones: `${responsable.nombres} ${responsable.apellidos} (${responsable.rut}) · ${ids.length} persona(s)`, datos: { permiso: permisoCodigo, personal: ids }, ip: req.ip });
+      await registrarEvento(trx, { tipo: correccion ? 'PERMISO_TRABAJO_CORREGIDO' : 'PERMISO_TRABAJO_SOLICITADO', usuarioId: null, entidad: 'permiso_trabajo', entidadId: permisoId!,
+        maquinaId: t.maquina_id, observaciones: `Desde el portal de contratistas · ${t.empresa}`, ip: req.ip });
+      const prev = await aprobadoresPermisoTrabajo(trx, t.maquina_id);
+      const sup = (await trx.selectFrom('trabajo_contratista').select('creado_por').where('id', '=', t.id).executeTakeFirstOrThrow()).creado_por;
+      await crearNotificacion(trx, { tipo: 'CONTRATISTA', trabajoContratistaId: t.id, permisoTrabajoId: permisoId, ordenId: t.orden_id, maquinaId: t.maquina_id, prioridad: 'ALTA',
+        titulo: `${correccion ? 'Contratista corrigió su solicitud' : 'Contratista solicita autorización'} · ${t.empresa} · ${permisoCodigo}`,
+        cuerpo: `${t.titulo} en ${t.maquina}: ${ids.length} persona(s). Revise el personal, la documentación y las condiciones para autorizar el permiso de ${tipo.nombre.toLowerCase()}.`,
+        destinatarios: [...prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })), { usuarioId: sup, motivo: 'RESPONSABLE' as const }] });
+      await publicarAviso(trx, { t: 'orden', id: t.orden_id });
+      return { ok: true, permiso: permisoCodigo };
+    });
+  });
+
+  /** Una empresa nueva pide su registro; queda "Por aprobar" y se avisa a quienes gestionan contratistas. */
+  app.post('/portal/registro', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const d = esquemaRegistroEmpresaPortal.parse(req.body);
+    const r = await enTransaccion(db, null, async (trx: Trx) => {
+      const existe = await trx.selectFrom('empresa_contratista').select(['id', 'estado']).where('rut', '=', d.empresa.rut).executeTakeFirst();
+      if (existe) {
+        throw new ErrorSigi(409, 'DUPLICADO', existe.estado === 'PENDIENTE' ? 'La solicitud de esta empresa ya está en revisión' : 'La empresa ya está registrada: pida el código del trabajo a su supervisor de planta',
+          { campos: { 'empresa.rut': 'RUT ya registrado' } });
+      }
+      const e = await trx.insertInto('empresa_contratista').values({ ...d.empresa, estado: 'PENDIENTE', creada_por: null, observaciones: `Solicitud desde el portal: ${d.motivo}` })
+        .returning(['id', 'razon_social', 'rut']).executeTakeFirstOrThrow();
+      // El responsable queda registrado inactivo: la planta lo habilita al aprobar (inducción de seguridad).
+      const otra = await trx.selectFrom('trabajador_contratista').select('id').where('rut', '=', d.responsable.rut).where('activo', '=', true).executeTakeFirst();
+      await trx.insertInto('trabajador_contratista').values({ empresa_id: e.id, ...d.responsable, activo: false, creado_por: null,
+        observaciones: otra ? 'Figura activo en otra empresa' : null }).execute();
+      await registrarEvento(trx, { tipo: 'EMPRESA_CONTRATISTA_SOLICITADA', usuarioId: null, entidad: 'empresa_contratista', entidadId: e.id, observaciones: `${e.razon_social} (${e.rut})`, ip: req.ip });
+      const gestores = await conPermisoSobreMaquina(trx, 'admin.contratistas.gestionar', null);
+      if (gestores.length) {
+        await crearNotificacion(trx, { tipo: 'CONTRATISTA', prioridad: 'MEDIA', titulo: `Empresa contratista pide registro · ${e.razon_social}`,
+          cuerpo: `${e.razon_social} (${e.rut}) pidió su registro desde el portal. Responsable: ${d.responsable.nombres} ${d.responsable.apellidos}. Motivo: ${d.motivo}`,
+          destinatarios: gestores.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })) });
+      }
+      return { ok: true, empresa: e.razon_social };
+    });
+    return reply.status(201).send(r);
+  });
+};

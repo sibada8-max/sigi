@@ -68,6 +68,7 @@ export const PERMISOS = [
 
   // Contratistas (etapa 6)
   { codigo: 'contratistas.revisar', modulo: 'Contratistas', descripcion: 'Revisar y autorizar trabajos de contratistas', etapa: 6 },
+  { codigo: 'contratistas.trabajos.programar', modulo: 'Contratistas', descripcion: 'Programar trabajos de contratistas y entregar su código de acceso al portal', etapa: 6 },
 ] as const satisfies readonly DefinicionPermiso[];
 
 export type CodigoPermiso = (typeof PERMISOS)[number]['codigo'];
@@ -94,6 +95,7 @@ const SUPERVISOR_TURNO: CodigoPermiso[] = [
 const SUPERVISOR_ESPECIALIDAD: CodigoPermiso[] = [
   ...SUPERVISOR_TURNO, 'solicitud.asignar', 'solicitud.atender', 'orden.ejecutar', 'preventivo.gestionar', 'loto.ver',
   'loto.ejecutar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor',
+  'contratistas.trabajos.programar',
 ];
 
 const TECNICO: CodigoPermiso[] = [

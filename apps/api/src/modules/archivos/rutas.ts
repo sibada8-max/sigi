@@ -88,7 +88,13 @@ export const rutasArchivos: FastifyPluginAsync = async (app) => {
           -- Procedimientos de trabajo publicados: los ve todo el personal de planta; los borradores, solo quien los gestiona.
           OR EXISTS (SELECT 1 FROM procedimiento_trabajo pt WHERE pt.archivo_id = ${id}
               AND (pt.estado <> 'BORRADOR' OR ${u.permisos.has('prevencion.procedimientos.gestionar')})
-              AND ${['maquinas.ver', 'maquinas.ver_todas'].some((c) => u.permisos.has(c))}) AS ok`.execute(db);
+              AND ${['maquinas.ver', 'maquinas.ver_todas'].some((c) => u.permisos.has(c))})
+          -- Documentos de un permiso de trabajo: quien lo solicita, lo autoriza o supervisa.
+          OR (EXISTS (SELECT 1 FROM permiso_trabajo_archivo pa WHERE pa.archivo_id = ${id})
+              AND ${['permiso_trabajo.solicitar', 'permiso_trabajo.aprobar', 'supervision.panel'].some((c) => u.permisos.has(c))})
+          -- Documentos de empresas contratistas (seguros, inducciones): quien gestiona o revisa contratistas.
+          OR (EXISTS (SELECT 1 FROM empresa_contratista_documento ed WHERE ed.archivo_id = ${id})
+              AND ${['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel'].some((c) => u.permisos.has(c))}) AS ok`.execute(db);
       if (!visible.rows[0]?.ok) throw noEncontrado('Archivo');
     }
     const contenido = await readFile(join(raiz, a.ruta));

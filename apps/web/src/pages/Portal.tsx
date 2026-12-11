@@ -12,11 +12,11 @@ export function Portal() {
           Personal de planta
           <small>Ingreso con usuario y contraseña</small>
         </Link>
-        <div className="acceso" aria-disabled="true" role="link" title="Disponible en la etapa 6">
+        <Link to="/externo" className="acceso">
           <span className="icono" aria-hidden>🦺</span>
           Personal externo
-          <small>Portal de contratistas (código temporal, QR o N.º de solicitud). En construcción: disponible en la etapa 6.</small>
-        </div>
+          <small>Portal de contratistas: RUT del responsable y código del trabajo (o QR). Empresas nuevas pueden solicitar su registro.</small>
+        </Link>
       </div>
       <div className="pie-portal">Acceso restringido. Toda actividad queda registrada.</div>
     </div>

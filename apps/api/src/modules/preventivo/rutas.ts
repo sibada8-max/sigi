@@ -276,6 +276,8 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       documentos_maquina: { matrices: relacionados[0].filter((m) => m.id !== matriz?.id), procedimientos: relacionados[1].filter((p) => p.id !== procedimiento?.id) },
       soy_responsable: o.responsable_id === u.id, soy_ejecutor: ejecutores.some((e) => e.id === u.id), inicio_loto_mio: !!activo && activo.iniciado_por === u.id,
       soy_tecnico_turno: esTecnicoTurno(u),
+      trabajo_contratista: o.tipo === 'CONTRATISTA' ? (await db.selectFrom('trabajo_contratista as t').innerJoin('empresa_contratista as e', 'e.id', 't.empresa_id')
+        .select(['t.id', 't.codigo', 't.estado', 'e.razon_social as empresa']).where('t.orden_id', '=', o.id).executeTakeFirst()) ?? null : null,
       mi_candado_activo: !!activo && !!(await db.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', activo.id).where('usuario_id', '=', u.id)
         .where('retirado_en', 'is', null).executeTakeFirst()) };
   });
@@ -422,6 +424,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     const u = req.usuario!; const { id } = idParam.parse(req.params);
     return enTransaccion(db, u.id, async (trx) => {
       const o = await ordenParaAccion(trx, u, id);
+      if (o.tipo === 'CONTRATISTA') throw new ErrorSigi(409, 'ORDEN_CONTRATISTA', 'Este trabajo lo inicia y finaliza la empresa contratista desde el portal');
       if (o.estado !== 'PROGRAMADA') throw new ErrorSigi(409, 'ESTADO', 'La orden no está pendiente de inicio');
       const p = await permisoActivoOrden(trx, id);
       if (o.requiere_loto || p) throw new ErrorSigi(409, 'LOTO_REQUERIDO', 'Esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe firmar antes de iniciar');
@@ -438,6 +441,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     await verificarCredencial(db, config, u.id, d.credencial, req.ip);
     return enTransaccion(db, u.id, async (trx) => {
       const o = await ordenParaAccion(trx, u, id);
+      if (o.tipo === 'CONTRATISTA') throw new ErrorSigi(409, 'ORDEN_CONTRATISTA', 'Este trabajo lo finaliza la empresa contratista desde el portal');
       if (o.estado !== 'EN_EJECUCION') throw new ErrorSigi(409, 'ESTADO', 'La orden no está en ejecución');
       const plan = o.plan_id ? await trx.selectFrom('plan_preventivo').select(['frecuencia']).where('id', '=', o.plan_id).executeTakeFirst() : null;
       const porContador = !!plan && esContador(plan.frecuencia);

@@ -18,11 +18,22 @@ Referencia: SIGI_DOCUMENTO_MAESTRO, sección 3 (acceso de personal externo) y se
 | Documentos de la empresa o del trabajador con vencimiento | Hecho | Ficha de la empresa → Documentos |
 | Aprobar empresa pendiente, suspender con motivo, reactivar | Hecho | `POST /api/contratistas/empresas/:id/estado` |
 | La revisión de trabajos contratistas es una función de seguridad | Hecho | `contratistas.revisar` fuera del perfil administrador (migración 013) |
-| Portal externo con RUT y código del trabajo (QR) | Pendiente | Parte 2 |
-| Solicitud de trabajo con matriz y procedimiento (11.1) | Pendiente | Parte 2 |
+| Portal externo con RUT y código del trabajo (QR) | Hecho en 0.6.1 | `/externo`; `/api/portal/*` |
+| Solicitud de trabajo con matriz y procedimiento (11.1) | Hecho en 0.6.1 | Portal → trabajo |
 | Bloqueo LOTO con candado del contratista por RUT (11.2) | Pendiente | Parte 3 |
-| Autorización de prevención (11.3) y FINALIZAR TRABAJO (11.4) | Pendiente | Parte 3 |
+| Autorización de prevención (11.3) | Hecho en 0.6.1 | Permiso de trabajo del tipo programado |
+| Inicio, FINALIZAR TRABAJO, inspección y entrega del área (11.4) | Pendiente | Parte 3 |
 
 Permisos: prevención y administración gestionan el registro (`admin.contratistas.gestionar`); los supervisores lo consultan.
 
 Pruebas: `apps/api/test/contratistas.test.ts`, recorrido `e2e/recorrido-contratistas.mjs`.
+
+## Parte 2 (versión 0.6.1, 2026-12-11): entregada
+
+Flujo: el supervisor programa el trabajo en Contratistas → Trabajos y entrega al responsable el código (o el QR, que se puede imprimir). El responsable entra al portal desde su teléfono con su RUT y el código; el trabajo viene precargado. Lee con su personal la matriz y el procedimiento, elige quiénes trabajan (solo con inducción vigente), marca los requisitos del permiso, declara la instrucción y envía. Prevención revisa el permiso de trabajo generado y autoriza con su firma, o pide corregir (el portal lo muestra para reenviar).
+
+Diseño: un trabajo de contratista es una orden de trabajo de tipo CONTRATISTA, para que use la misma máquina, matriz, procedimiento, LOTO por técnicos de turno, candado del supervisor y permisos de prevención que el resto de la planta.
+
+Seguridad del acceso: el código no se guarda en claro (Argon2id), vence 12 h después del término previsto, se bloquea con 5 intentos fallidos y la sesión del portal solo sirve bajo `/api/portal` para ese trabajo.
+
+Pruebas: `apps/api/test/portal-contratistas.test.ts`; recorrido `e2e/recorrido-contratistas.mjs`.

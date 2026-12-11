@@ -2,6 +2,25 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.6.1] Etapa 6 parte 2: portal externo de contratistas y solicitud de trabajo · 2026-12-11
+
+Decisiones de Luis Sibada (2026-12-11): acceso con RUT del responsable + código temporal por trabajo con QR, y registro de empresas nuevas desde el portal ("Ambos"); ingreso ágil con énfasis en los procesos de seguridad.
+
+### Agregado
+- **Trabajos de contratistas** (Contratistas → Trabajos): el supervisor eléctrico o mecánico programa el trabajo (empresa, responsable en terreno, máquina, tipo de permiso de trabajo, lugar, horario, LOTO). SIGI crea la orden de trabajo de tipo contratista y un **código de acceso de 8 caracteres con su QR**, que se muestra una sola vez (se guarda solo su hash Argon2id), vence 12 horas después del término previsto y se puede regenerar (el anterior deja de servir y se cierran las sesiones abiertas). Se puede anular antes de comenzar, con motivo.
+- **Portal externo** (`/externo`, botón "Personal externo" de la portada): ingreso con el RUT del responsable y el código (o el QR). Sesión propia, que no abre la aplicación interna, ligada a un trabajo y que vence con el código. Cinco intentos fallidos bloquean el código 15 minutos. Una empresa suspendida o un responsable inactivo no entran.
+- **Solicitud de trabajo (11.1)** en el portal: el trabajo viene precargado; la contratista ve la matriz de riesgo, el procedimiento vigente (con su PDF) y los puntos de aislamiento de la máquina; elige su personal (solo activo y con inducción de seguridad vigente, también controlado en la base de datos), marca los requisitos del permiso, declara que su personal conoce la matriz y el procedimiento, y envía.
+- El envío crea el **permiso de trabajo** del tipo programado, solicitado a nombre de la planta por el supervisor que programó; prevención lo revisa, pide corrección (la contratista la ve y reenvía desde el portal), rechaza o autoriza con su firma (11.3). Avisos a prevención y al supervisor.
+- **Registro de empresa nueva** desde el portal: queda "Por aprobar" con su responsable inactivo y se avisa a quienes gestionan contratistas.
+- Permiso nuevo `contratistas.trabajos.programar` (supervisores eléctrico y mecánico). Los documentos de permisos de trabajo y de empresas contratistas se pueden abrir por quienes los revisan.
+- Migración `014_trabajos_contratistas.sql`.
+
+### Cambiado
+- Una orden de tipo contratista no la inician ni finalizan los técnicos (409 `ORDEN_CONTRATISTA`): lo hace la empresa desde el portal (parte 3). La orden muestra el enlace al trabajo de contratista.
+
+### Pruebas
+- 105 pruebas de API (2 nuevas en `test/portal-contratistas.test.ts`). `e2e/recorrido-contratistas.mjs` ampliado con el portal (celular); todos los recorridos pasan sin errores de consola. Migración 014 probada sobre una base 0.6.0.
+
 ## [0.6.0] Etapa 6 parte 1: registro de empresas contratistas y su personal · 2026-12-11
 
 Decisiones de Luis Sibada (2026-12-11) para el portal: acceso con RUT del responsable y código temporal por trabajo (con QR) más solicitud de registro de empresas nuevas ("Ambos"); cada trabajador contratista registra su candado personal desde el portal con su RUT; ingreso ágil con énfasis en seguridad. Ver `docs/etapas/etapa-6.md`.

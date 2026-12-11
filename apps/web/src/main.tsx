@@ -21,6 +21,8 @@ import { DetallePrograma, Preventivo } from './pages/Preventivo';
 import { DetalleOrden } from './pages/Ordenes';
 import { DetallePermisoTrabajo, PermisosTrabajo } from './pages/PermisosTrabajo';
 import { Contratistas, DetalleContratista } from './pages/Contratistas';
+import { DetalleTrabajoContratista } from './pages/TrabajosContratistas';
+import { IngresoExterno, TrabajoExterno } from './pages/Externo';
 import { Notificaciones } from './pages/Notificaciones';
 import { CalendarioTurnos } from './pages/Turnos';
 import { PoliticaAlertas } from './pages/admin/PoliticaAlertas';
@@ -45,6 +47,8 @@ createRoot(document.getElementById('root')!).render(
           <Routes>
             <Route path="/" element={<Portal />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/externo" element={<IngresoExterno />} />
+            <Route path="/externo/trabajo" element={<TrabajoExterno />} />
             <Route path="/app" element={<Disposicion />}>
               <Route index element={<Inicio />} />
               <Route path="maquinas" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><Maquinas /></Requiere>} />
@@ -63,8 +67,9 @@ createRoot(document.getElementById('root')!).render(
               <Route path="prevencion/procedimientos/:id" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><DetalleProcedimiento /></Requiere>} />
               <Route path="permisos-trabajo" element={<Requiere permisos={['permiso_trabajo.solicitar', 'permiso_trabajo.aprobar', 'supervision.panel']}><PermisosTrabajo /></Requiere>} />
               <Route path="permisos-trabajo/:id" element={<Requiere permisos={['permiso_trabajo.solicitar', 'permiso_trabajo.aprobar', 'supervision.panel']}><DetallePermisoTrabajo /></Requiere>} />
-              <Route path="contratistas" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel']}><Contratistas /></Requiere>} />
-              <Route path="contratistas/:id" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel']}><DetalleContratista /></Requiere>} />
+              <Route path="contratistas" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar']}><Contratistas /></Requiere>} />
+              <Route path="contratistas/trabajos/:id" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar']}><DetalleTrabajoContratista /></Requiere>} />
+              <Route path="contratistas/:id" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar']}><DetalleContratista /></Requiere>} />
               <Route path="loto" element={<Requiere permisos={['loto.autorizar', 'loto.ver']}><Loto /></Requiere>} />
               <Route path="notificaciones" element={<Notificaciones />} />
               <Route path="turnos" element={<CalendarioTurnos />} />

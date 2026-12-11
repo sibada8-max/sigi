@@ -13,6 +13,7 @@ export const NOMBRES_ESTADO_ORDEN: Record<string, string> = {
   PROGRAMADA: 'Programada', ESPERA_BLOQUEO: 'Esperando LOTO', EN_EJECUCION: 'En ejecución', EJECUTADA: 'Ejecutada', INCUMPLIDA: 'Incumplida', ANULADA: 'Anulada',
 };
 export interface FilaOrden {
+  trabajo_contratista: { id: string; codigo: string; estado: string; empresa: string } | null;
   id: string; codigo: string; tipo: string; titulo: string; descripcion: string | null; estado: string; fecha_programada: string; duracion_estimada_min: number;
   requiere_loto: boolean; plan_id: string | null; maquina_id: string; responsable_id: string | null; especialidad_id: string | null; maquina: string; area: string; nave: string;
   especialidad: string | null; plan_codigo: string | null; frecuencia: string | null; responsable: string | null; dias: number; loto: string | null;
@@ -112,7 +113,9 @@ export function DetalleOrden() {
   const gestor = puede('preventivo.gestionar');
   const botones: ReactNode[] = [];
   const b = (k: string, t: string, f: () => void, c = 'btn') => botones.push(<button key={k} className={c} disabled={simple.isPending} onClick={() => { setAviso(null); f(); }}>{t}</button>);
-  if (ejecutor && o.estado === 'PROGRAMADA' && !loto) {
+  // Trabajo de contratista: lo inicia y finaliza la empresa desde el portal; la planta mantiene el LOTO y la autorización.
+  const contratista = o.tipo === 'CONTRATISTA';
+  if (ejecutor && o.estado === 'PROGRAMADA' && !loto && !contratista) {
     if (o.requiere_loto) b('lini', o.soy_tecnico_turno ? 'Comenzar bloqueos LOTO' : 'Pedir bloqueo LOTO a técnicos de turno', () => setDialogo('loto-iniciar'), 'btn peligro grande');
     else {
       b('ini', 'Iniciar trabajo', () => simple.mutate({ ruta: 'iniciar', ok: 'Trabajo iniciado.' }), 'btn exito grande');
@@ -121,7 +124,7 @@ export function DetalleOrden() {
   }
   // Los bloqueos los hace y declara el técnico eléctrico o mecánico de turno (decisión de planta).
   if (o.soy_tecnico_turno && loto && !loto.firmado_en && !loto.terminado_en) b('lter', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
-  if (ejecutor && o.estado === 'EN_EJECUCION') b('fin', 'Trabajo finalizado', () => setDialogo('terminar'), 'btn exito grande');
+  if (ejecutor && o.estado === 'EN_EJECUCION' && !contratista) b('fin', 'Trabajo finalizado', () => setDialogo('terminar'), 'btn exito grande');
   if (puede('loto.autorizar') && loto && !loto.firmado_en) {
     if (!loto.en_camino_en) b('pcam', 'Voy en camino (prevención)', () => simple.mutate({ ruta: 'loto/en-camino', ok: 'Registrado: prevención en camino.' }));
     if (loto.terminado_en) {
@@ -129,7 +132,7 @@ export function DetalleOrden() {
       b('pcorr', 'Pedir corrección de bloqueos', () => setDialogo('loto-rechazar'), 'btn secundario');
     }
   }
-  if (gestor && o.estado === 'PROGRAMADA') {
+  if (gestor && o.estado === 'PROGRAMADA' && !contratista) {
     b('asig', o.responsable ? 'Cambiar responsable' : 'Asignar responsable', () => setDialogo('asignar'), 'btn secundario');
     b('ejec', 'Ejecutores', () => setDialogo('ejecutores'), 'btn secundario');
     b('docs', 'Matriz y procedimiento', () => setDialogo('documentos'), 'btn secundario');
@@ -137,7 +140,7 @@ export function DetalleOrden() {
     b('inc', 'Registrar incumplimiento', () => setDialogo('incumplir'), 'btn secundario');
     b('anu', 'Anular', () => setDialogo('anular'), 'btn secundario');
   }
-  const paso = o.estado === 'PROGRAMADA' ? (o.requiere_loto ? 'esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe revisar y firmar antes de iniciar.' : 'cuando comience, presione "Iniciar trabajo".')
+  const paso = contratista && o.estado !== 'ESPERA_BLOQUEO' ? null : o.estado === 'PROGRAMADA' ? (o.requiere_loto ? 'esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe revisar y firmar antes de iniciar.' : 'cuando comience, presione "Iniciar trabajo".')
     : o.estado === 'ESPERA_BLOQUEO' ? (!loto?.terminado_en
       ? (o.soy_tecnico_turno ? 'bloquee los puntos de su especialidad (eléctrico o mecánico de turno), deje las llaves en la caja y declare los bloqueos.' : 'los técnicos de turno están bloqueando la máquina. Cuando terminen, ponga su candado personal en la caja.')
       : 'cada ejecutor pone su candado personal en la caja y el supervisor el suyo; luego prevención revisa y firma.')
@@ -152,6 +155,7 @@ export function DetalleOrden() {
         <h2 style={{ marginTop: 0 }}>Acciones</h2>
         {aviso && <div className="alerta ok">{aviso}</div>}
         <MensajeError error={simple.error} />
+        {o.trabajo_contratista && <div className="alerta aviso">Trabajo de la empresa contratista {o.trabajo_contratista.empresa} (<Link to={`/app/contratistas/trabajos/${o.trabajo_contratista.id}`}>{o.trabajo_contratista.codigo}</Link>): lo inicia y lo finaliza la empresa desde el portal de contratistas, con la autorización de prevención.</div>}
         {paso && <p style={{ margin: '0 0 8px' }}><b>Siguiente paso:</b> {paso}</p>}
         {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
       </div>

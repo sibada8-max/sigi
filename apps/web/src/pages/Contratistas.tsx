@@ -5,6 +5,8 @@ import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
 import { subirDocumento } from './Preventivo';
+import { rutConPuntos } from '../lib/rut';
+import { TrabajosContratistas } from './TrabajosContratistas';
 
 type EstadoEmpresa = 'PENDIENTE' | 'ACTIVA' | 'SUSPENDIDA';
 interface FilaEmpresa {
@@ -26,8 +28,6 @@ interface DetalleEmpresa extends Omit<Empresa, 'trabajadores'> {
 
 const NOMBRE_ESTADO: Record<EstadoEmpresa, string> = { PENDIENTE: 'Por aprobar', ACTIVA: 'Activa', SUSPENDIDA: 'Suspendida' };
 const COLOR_ESTADO: Record<EstadoEmpresa, string> = { PENDIENTE: 'amarillo', ACTIVA: 'verde', SUSPENDIDA: 'rojo' };
-/** 76086428-5 → 76.086.428-5 (solo para mostrar; se guarda sin puntos). */
-export const rutConPuntos = (r: string) => r.replace(/^(\d+)-/, (_, c: string) => `${c.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}-`);
 const dia = (v: string | null) => (v ? v.slice(0, 10).split('-').reverse().join('-') : '—');
 
 /** Registro de empresas contratistas y su personal (sección 11, etapa 6). */
@@ -35,11 +35,17 @@ export function Contratistas() {
   const { puede } = useSesion();
   const gestiona = puede('admin.contratistas.gestionar');
   const [nueva, setNueva] = useState(false);
+  const [pestana, setPestana] = useState<'trabajos' | 'empresas'>('trabajos');
   const q = useQuery({ queryKey: ['contratistas'], queryFn: () => api.get<FilaEmpresa[]>('/contratistas/empresas') });
   return (
     <div>
       <h1>Contratistas</h1>
-      <p style={{ color: 'var(--gris-3)' }}>Empresas contratistas, su personal autorizado, inducciones y documentos con vencimiento. Solo una empresa activa puede ingresar a planta.</p>
+      <p style={{ color: 'var(--gris-3)' }}>Trabajos de empresas contratistas con su acceso al portal, y el registro de empresas, personal autorizado, inducciones y documentos. Solo una empresa activa puede ingresar a planta.</p>
+      <div className="pestanas">
+        <button className={pestana === 'trabajos' ? 'activa' : ''} onClick={() => setPestana('trabajos')}>Trabajos</button>
+        <button className={pestana === 'empresas' ? 'activa' : ''} onClick={() => setPestana('empresas')}>Empresas{q.data?.some((e) => e.estado === 'PENDIENTE') ? ' (por aprobar)' : ''}</button>
+      </div>
+      {pestana === 'trabajos' ? <TrabajosContratistas empresas={q.data ?? []} /> : <>
       {gestiona && <div className="acciones" style={{ marginBottom: 12 }}><button className="btn" onClick={() => setNueva(true)}>Registrar empresa</button></div>}
       {q.isLoading ? <Cargando /> : <MensajeError error={q.error} />}
       {q.data && (
@@ -60,6 +66,7 @@ export function Contratistas() {
           </tbody>
         </table></div>
       )}
+      </>}
       {nueva && <DialogoEmpresa alCerrar={() => setNueva(false)} />}
     </div>
   );

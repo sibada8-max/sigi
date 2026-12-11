@@ -548,3 +548,30 @@ export const esquemaDocumentoContratista = z.object({
   archivo_id: uuid, descripcion: textoReq(2, 200), trabajador_id: uuidOpcional,
   vence_en: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato AAAA-MM-DD').nullable().optional(),
 });
+
+/** Trabajo de contratista programado por la planta (etapa 6, 11.1). El código de acceso lo genera SIGI. */
+export const esquemaTrabajoContratista = z.object({
+  empresa_id: uuid, responsable_id: uuid, maquina_id: uuid, tipo_permiso_id: uuid,
+  titulo: z.string().trim().min(3, 'Mínimo 3 caracteres').max(200), descripcion: textoOpcional(4000), ubicacion: textoOpcional(300),
+  inicio_previsto: z.string().datetime({ offset: true, message: 'Fecha y hora inválidas' }), fin_previsto: z.string().datetime({ offset: true, message: 'Fecha y hora inválidas' }),
+  requiere_loto: z.boolean().default(false), especialidad_id: uuidOpcional, matriz_familia_id: uuidOpcional, procedimiento_familia_id: uuidOpcional,
+}).refine((d) => new Date(d.fin_previsto) > new Date(d.inicio_previsto), { message: 'El término debe ser posterior al inicio', path: ['fin_previsto'] });
+export const esquemaAnularTrabajoContratista = z.object({ motivo: z.string().trim().min(3, 'Indique el motivo').max(500) });
+
+/** Portal externo: ingreso con RUT del responsable y código temporal del trabajo. */
+export const esquemaIngresoPortal = z.object({
+  rut: esquemaRut, codigo: z.string().trim().toUpperCase().transform((c) => c.replace(/[^A-Z0-9]/g, '')).pipe(z.string().length(8, 'Código de 8 caracteres')),
+});
+/** Envío de la solicitud de trabajo desde el portal (11.1): personal, declaración de instrucción y observaciones. */
+export const esquemaEnvioPortal = z.object({
+  trabajadores_ids: z.array(uuid).min(1, 'Indique quiénes trabajan').max(50),
+  instruccion_declarada: z.literal(true, { errorMap: () => ({ message: 'Declare que el personal conoce la matriz de riesgo y el procedimiento' }) }),
+  requisitos: z.array(z.object({ requisito: z.string().max(300), cumple: z.boolean() })).max(50).default([]),
+  observaciones: textoOpcional(2000),
+});
+/** Una empresa nueva pide su registro desde el portal; la planta la revisa y aprueba. */
+export const esquemaRegistroEmpresaPortal = z.object({
+  empresa: esquemaEmpresaContratista.omit({ observaciones: true }),
+  responsable: z.object({ rut: esquemaRut, nombres: textoReq(1, 120), apellidos: textoReq(1, 120), cargo: textoOpcional(120), telefono: textoOpcional(40) }),
+  motivo: textoReq(3, 1000),
+});

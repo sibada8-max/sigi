@@ -118,6 +118,7 @@ export interface DB {
   loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
   tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
   empresa_contratista: EmpresaContratistaT; trabajador_contratista: TrabajadorContratistaT; empresa_contratista_documento: EmpresaContratistaDocumentoT;
+  trabajo_contratista: TrabajoContratistaT; trabajo_contratista_trabajador: TrabajoContratistaTrabajadorT; sesion_contratista: SesionContratistaT;
 }
 
 export interface TramoT {
@@ -151,7 +152,7 @@ export interface ConfiguracionLotoT { id: Generated<boolean>; autoverificacion_a
 export interface PoliticaAlertaT { prioridad: string; repetir_seg: number; escalar_seg: number; max_repeticiones: number; actualizado_en: Auto<Date> }
 export interface NotificacionT {
   id: Auto<string>; tipo: string; solicitud_id: string | null; orden_id: string | null; maquina_id: string | null; prioridad: string; titulo: string; cuerpo: string;
-  requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>; permiso_trabajo_id: Generated<string | null>;
+  requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>; permiso_trabajo_id: Generated<string | null>; trabajo_contratista_id: Generated<string | null>;
 }
 export interface NotificacionDestinatarioT {
   id: Generated<string>; notificacion_id: string; usuario_id: string; motivo: string; enviada_en: Auto<Date>; push_enviado_en: TsNull; push_error: string | null;
@@ -177,7 +178,7 @@ export interface PlanPreventivoT {
 }
 export type EstadoOrden = 'PROGRAMADA' | 'ESPERA_BLOQUEO' | 'EN_EJECUCION' | 'EJECUTADA' | 'INCUMPLIDA' | 'ANULADA';
 export interface OrdenTrabajoT {
-  id: Auto<string>; codigo: string; plan_id: string | null; maquina_id: string; tipo: Generated<'PREVENTIVA' | 'PROGRAMADA'>; titulo: string; descripcion: string | null;
+  id: Auto<string>; codigo: string; plan_id: string | null; maquina_id: string; tipo: Generated<'PREVENTIVA' | 'PROGRAMADA' | 'CONTRATISTA'>; titulo: string; descripcion: string | null;
   especialidad_id: string | null; responsable_id: string | null; fecha_programada: ColumnType<string, string, string>; duracion_estimada_min: number; requiere_loto: boolean;
   estado: Generated<EstadoOrden>; iniciada_por: string | null; iniciada_en: TsNull; ejecutada_por: string | null; ejecutada_en: TsNull;
   trabajo_realizado: string | null; observaciones: string | null; contador_valor: NumeroNull; motivo_cierre: string | null; cerrada_por: string | null;
@@ -265,4 +266,16 @@ export interface TrabajadorContratistaT {
 export interface EmpresaContratistaDocumentoT {
   id: Generated<string>; empresa_id: string; trabajador_id: string | null; archivo_id: string; descripcion: string;
   vence_en: ColumnType<string | null, string | null | undefined, string | null>; agregado_por: string | null; agregado_en: Auto<Date>;
+}
+export type EstadoTrabajoContratista = 'PROGRAMADO' | 'ENVIADO' | 'EN_EJECUCION' | 'FINALIZADO' | 'CERRADO' | 'ANULADO';
+export interface TrabajoContratistaT {
+  id: Generated<string>; codigo: string; orden_id: string; empresa_id: string; responsable_id: string; tipo_permiso_id: string; ubicacion: string | null;
+  inicio_previsto: Ts; fin_previsto: Ts; estado: Generated<EstadoTrabajoContratista>; token_hash: string; acceso_vence_en: Ts; acceso_generado_por: string;
+  acceso_generado_en: Auto<Date>; acceso_intentos: Generated<number>; acceso_bloqueado_hasta: TsNull; enviado_en: TsNull; instruccion_declarada: Generated<boolean>;
+  observaciones_contratista: string | null; permiso_trabajo_id: string | null; motivo_anulacion: string | null; creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface TrabajoContratistaTrabajadorT { trabajo_id: string; trabajador_id: string; agregado_en: Auto<Date> }
+export interface SesionContratistaT {
+  id: Generated<string>; trabajo_id: string; trabajador_id: string; token_hash: string; expira_en: Ts; revocada_en: TsNull; ip: string | null; user_agent: string | null;
+  creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
