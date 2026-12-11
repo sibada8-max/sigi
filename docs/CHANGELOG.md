@@ -2,6 +2,13 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.3.3] Informar y finalizar una reparación más simple · 2026-12-11
+
+### Cambiado
+- El técnico puede **informar la reparación y finalizar apenas registra su llegada** (por ejemplo, un rearme o ajuste sin intervenir el equipo, que no requiere LOTO); SIGI registra el tramo de diagnóstico. Antes había que pasar primero por "Diagnóstico".
+- El botón se llama "Informar reparación y finalizar" y el detalle de la solicitud muestra siempre el **siguiente paso** (aceptar, registrar llegada, bloqueos, finalizar, entregar).
+- Las tarjetas del panel del técnico muestran "Abrir y atender".
+
 ## [0.3.2] LOTO autoverificado sin prevencionista activo · 2026-12-11
 
 Decisión de Luis Sibada: los prevencionistas trabajan de lunes a viernes de 08:30 a 17:30; fuera de ese horario el técnico de turno debe poder trabajar registrando solo el bloqueo LOTO.

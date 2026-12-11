@@ -39,6 +39,7 @@ export function Mantenimiento() {
       <div style={{ fontSize: '0.85rem' }}>{NOMBRES_ESTADO_REPORTE[s.estado_maquina]} · {s.estado_nombre}{extra ? ` · ${extra}` : ''}</div>
       <div style={{ fontSize: '0.85rem' }}>Espera desde el reporte: <b className="mono">{duracion(espera(s.segundos_desde_reporte))}</b> ({fechaHora(s.creada_en)})</div>
       {s.alerta_pendiente && <div className="estado rojo" style={{ marginTop: 6 }}>Alerta sin reconocer</div>}
+      <div style={{ marginTop: 8 }}><span className="btn chico">Abrir y atender</span></div>
     </Link>
   );
   return (

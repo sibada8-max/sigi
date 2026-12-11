@@ -117,7 +117,7 @@ await prev.context().close();
 await tec.goto(B + '/app/notificaciones'); await tec.getByText(/Trabajo autorizado|autoriz/i).first().waitFor();
 await shot(tec, '39-notificaciones-tecnico'); paso('los ejecutores reciben la notificación de inicio del trabajo');
 await tec.goto(B + `/app/solicitudes/${sol}`);
-await tec.getByRole('button', { name: 'Finalizar reparación' }).click();
+await tec.getByRole('button', { name: 'Informar reparación y finalizar' }).click();
 await tec.fill('#fin-diagnostico', 'Contactor principal con contactos fundidos');
 await tec.fill('#fin-causa', 'Desgaste por arranques frecuentes');
 await tec.fill('#fin-trabajo_realizado', 'Reemplazo del contactor y prueba en vacío');

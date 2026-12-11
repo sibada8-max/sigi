@@ -252,6 +252,21 @@ describe('Permiso LOTO por trabajo (flujo definido por el cliente)', () => {
   });
 });
 
+describe('Resuelta al llegar', () => {
+  it('el técnico informa y cierra la reparación apenas llega, sin LOTO, cuando no intervino el equipo', async () => {
+    const x = await escenario();
+    const id = await notificar(x);
+    await x.tec.c.post(`/api/solicitudes/${id}/aceptar`);
+    expect((await finalizar(x.tec.c, id)).json().error.codigo).toBe('SIN_LLEGADA');
+    await x.tec.c.post(`/api/solicitudes/${id}/llegada`, { credencial: cred, maquina_id: x.maquina.id, confirma_ubicacion: true });
+    const r = await finalizar(x.tec.c, id, { diagnostico: 'Protección térmica disparada', causa: 'Sobrecarga momentánea', trabajo_realizado: 'Rearme de la protección' });
+    expect(r.statusCode).toBe(200);
+    expect((await estado(id)).estado).toBe('REPARACION_TERMINADA');
+    const tramos = (await x.tec.c.get(`/api/solicitudes/${id}`)).json().tramos.map((t: { estado: string }) => t.estado);
+    expect(tramos).toEqual(expect.arrayContaining(['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'REPARACION_TERMINADA']));
+  });
+});
+
 describe('LOTO autoverificado sin prevencionista activo (decisión de planta)', () => {
   const fuera = { autoverificacion_activa: true, prevencion_dias: [], prevencion_desde: '08:30', prevencion_hasta: '17:30' };
   const dentro = { autoverificacion_activa: true, prevencion_dias: [1, 2, 3, 4, 5, 6, 7], prevencion_desde: '00:00', prevencion_hasta: '23:59' };

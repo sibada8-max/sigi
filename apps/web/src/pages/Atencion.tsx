@@ -92,7 +92,7 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
     if (loto && !loto.firmado_en && loto.terminado_en && loto.autoverificacion_disponible && puede('loto.ejecutar')) {
       b('auto', 'Autorizar el trabajo sin prevencionista', () => setDialogo('autoverificar'), 'btn peligro');
     }
-    if (mia.llegada_en && (principal ? ['DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado) : true)) b('fin', principal ? 'Finalizar reparación' : 'Finalizar mi parte', () => setDialogo('finalizar'), 'btn exito');
+    if (mia.llegada_en && (principal ? ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado) : true)) b('fin', principal ? 'Informar reparación y finalizar' : 'Finalizar mi parte', () => setDialogo('finalizar'), 'btn exito');
   }
   if (principal && s.estado === 'REPARACION_TERMINADA') b('ent', 'Entregar a producción', () => setDialogo('entregar'), 'btn exito');
   if (loto && !loto.firmado_en && puede('loto.autorizar')) {
@@ -120,6 +120,7 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       {mia && principal && !loto && ['TECNICO_EN_LUGAR', 'DIAGNOSTICO'].includes(s.estado) && (
         <p style={{ fontSize: '0.9rem' }}>Para iniciar el trabajo, comience los bloqueos LOTO: prevención recibe el aviso de inmediato y debe firmar antes de ejecutar.</p>
       )}
+      {siguientePaso(s, atiende, puede) && <p style={{ margin: '0 0 8px' }}><b>Siguiente paso:</b> {siguientePaso(s, atiende, puede)}</p>}
       {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
 
       {dialogo === 'autoverificar' && loto && <DialogoAutoverificar id={s.id} loto={loto} nombre={nombreYo} alListo={() => hecho('Trabajo autorizado con LOTO autoverificado. Prevención lo revisará después.')} alCerrar={() => setDialogo(null)} />}
@@ -140,6 +141,22 @@ export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
       {dialogo === 'puesta' && <DialogoPuesta id={s.id} alListo={(det) => hecho(`Puesta en marcha confirmada. Solicitud cerrada.${det ? ` Detención ${det} terminada.` : ''}`)} alCerrar={() => setDialogo(null)} />}
     </div>
   );
+}
+
+/** Explicación breve de qué hacer ahora, para que el flujo sea evidente en terreno. */
+function siguientePaso(s: DatosAtencion, atiende: boolean, puede: (...p: string[]) => boolean): string | null {
+  const mia = s.mi_intervencion;
+  const loto = s.loto.find((p) => !p.retiro_declarado_en) ?? null;
+  if (s.estado === 'PENDIENTE_PUESTA_EN_MARCHA') return puede('puesta_marcha.confirmar') ? 'confirme la puesta en marcha cuando la máquina esté produciendo.' : 'producción debe confirmar la puesta en marcha.';
+  if (!atiende) return null;
+  if (!mia) return ANTES_DE_ASIGNAR.includes(s.estado) ? (s.rechazada_por_mi ? null : 'acepte la solicitud para quedar como responsable.') : null;
+  if (mia.finalizada_en) return null;
+  if (!mia.llegada_en) return 'cuando esté en la máquina, registre su llegada.';
+  if (mia.rol === 'APOYO') return 'al terminar su parte, presione "Finalizar mi parte".';
+  if (s.estado === 'REPARACION_TERMINADA') return 'entregue la máquina a producción.';
+  if (s.estado === 'ESPERA_BLOQUEO' && loto) return !loto.terminado_en ? 'termine de colocar los candados y declare los bloqueos.' : loto.autoverificacion_disponible ? 'autorice el trabajo (no hay prevencionista activo) o espere la firma.' : 'espere la firma de prevención.';
+  if (s.estado === 'TRABAJO_EN_EJECUCION') return 'al terminar, presione "Informar reparación y finalizar".';
+  return 'si lo resolvió sin intervenir el equipo, presione "Informar reparación y finalizar"; si debe intervenir, comience los bloqueos LOTO.';
 }
 
 function usePost<T = unknown>(ruta: string, alListo: (r: T) => void) {

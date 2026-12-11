@@ -224,7 +224,7 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
       if (!i.llegada_en) throw new ErrorSigi(409, 'SIN_LLEGADA', 'Registre su llegada al lugar antes de finalizar');
       if (i.finalizada_en) throw new ErrorSigi(409, 'YA_FINALIZADA', 'Su intervención ya está finalizada');
       if (i.rol === 'PRINCIPAL') {
-        if (!['TRABAJO_EN_EJECUCION', 'DIAGNOSTICO'].includes(s.estado)) throw new ErrorSigi(409, 'ESTADO', 'Solo se finaliza desde diagnóstico o trabajo en ejecución');
+        if (!['TRABAJO_EN_EJECUCION', 'DIAGNOSTICO', 'TECNICO_EN_LUGAR'].includes(s.estado)) throw new ErrorSigi(409, 'ESTADO', 'Solo se finaliza en el lugar: desde la llegada, el diagnóstico o el trabajo en ejecución');
         const abiertos = await trx.selectFrom('intervencion').select('id').where('solicitud_id', '=', id).where('rol', '=', 'APOYO')
           .where('finalizada_en', 'is', null).execute();
         if (abiertos.length) throw new ErrorSigi(409, 'APOYOS_ABIERTOS', 'Los técnicos de apoyo deben finalizar su parte antes del cierre de la reparación');
@@ -258,6 +258,8 @@ export const rutasAtencion: FastifyPluginAsync = async (app) => {
       await registrarEvento(trx, { tipo: 'INTERVENCION_FINALIZADA', usuarioId: u.id, entidad: 'intervencion', entidadId: i.id, solicitudId: id, maquinaId: s.maquina_id,
         observaciones: d.trabajo_realizado, datos: { estado_final: d.estado_final, repuestos: d.repuestos.length, rol: i.rol }, ip: req.ip });
       if (i.rol === 'PRINCIPAL') {
+        // Resuelta al llegar (por ejemplo, un reinicio o ajuste sin intervenir el equipo): el diagnóstico queda como tramo propio.
+        if (s.estado === 'TECNICO_EN_LUGAR') await cambiarEstado(trx, id, 'DIAGNOSTICO', u.id, { observaciones: d.diagnostico, ip: req.ip });
         await cambiarEstado(trx, id, 'REPARACION_TERMINADA', u.id, { observaciones: d.estado_final === 'PROVISORIA' ? 'Reparación provisoria' : 'Reparación terminada', ip: req.ip });
         await avisarParticipantes(trx, id, 'REPARACION_FINALIZADA', 'Reparación terminada', `${nombre(u)} terminó la reparación (${d.estado_final === 'PROVISORIA' ? 'provisoria' : 'reparada'}). Falta la entrega a producción.`, { excluir: u.id, supervisores: true });
       }
