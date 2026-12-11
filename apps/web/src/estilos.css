@@ -279,3 +279,10 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-a
   .modal { max-width: 100%; min-height: 100dvh; border-radius: 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
   .contenido { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 }
+
+/* Producción bruta por golpes por minuto (v0.7.0) */
+.formato-maquina { font-size: 0.85rem; margin-top: 4px; }
+.gpm-en-curso { margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--marca-3); background: rgba(26, 122, 66, 0.06); border-radius: 4px; }
+.campo-linea { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.campo-linea input { width: auto; }
+tr.fila-total td { background: rgba(15, 81, 48, 0.06); }

@@ -27,7 +27,8 @@ export interface CalendarioCambioT {
 export interface MaquinaT extends Maestro {
   area_id: string; codigo: string; nombre: string; ubicacion: string | null; fabricante: string | null;
   modelo: string | null; numero_serie: string | null; fecha_instalacion: ColumnType<string | null, string | null | undefined, string | null>;
-  descripcion: string | null;
+  descripcion: string | null; produccion_por_gpm: Generated<boolean>;
+  piezas_por_golpe: ColumnType<string, number | string | undefined, number | string>;
 }
 export interface PermisoT { codigo: string; modulo: string; descripcion: string; etapa: number }
 export interface RolT extends Maestro { codigo: string; nombre: string; descripcion: string | null; es_sistema: Generated<boolean> }
@@ -79,6 +80,18 @@ export interface RegistroProduccionT {
   operador_id: string; hora_inicio: Ts; hora_fin: TsNull; contador_inicial: Num; contador_final: Num;
   volumen_producido: Num; unidad: Generated<string>; observaciones: string | null; origen_datos: Generated<string>;
   cerrado_por: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  golpes_brutos: Num; produccion_bruta: Num; segundos_marcha: ColumnType<number | null, number | null | undefined, number | null>;
+}
+export interface RegistroGpmT {
+  id: Auto<string>; registro_produccion_id: string; maquina_id: string; gpm: ColumnType<string, number | string, never>; piezas_por_golpe: ColumnType<string, number | string, never>; formato_id: string | null; color: string | null;
+  desde: Ts; registrado_en: Auto<Date>; informado_por: string; observaciones: string | null;
+}
+export interface FormatoFabricacionT {
+  id: Auto<string>; codigo: string; nombre: string; piezas_por_golpe: ColumnType<string | null, number | string | null | undefined, number | string | null>;
+  colores: ColumnType<string[], string[] | undefined, string[]>; descripcion: string | null; activo: Generated<boolean>; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface MaquinaFormatoT {
+  id: Auto<string>; maquina_id: string; formato_id: string; color: string | null; desde: Auto<Date>; asignado_por: string; observaciones: string | null;
 }
 export interface DetencionT {
   id: Auto<string>; codigo: string; maquina_id: string; categoria: 'TECNICA' | 'OPERACIONAL'; inicio: Auto<Date>;
@@ -101,7 +114,7 @@ export interface SolicitudEspecialidadT { solicitud_id: string; especialidad_id:
 
 export interface DB {
   planta: PlantaT; nave: NaveT; area: AreaT; departamento: DepartamentoT; puesto_trabajo: PuestoT;
-  especialidad: EspecialidadT; turno: TurnoT; maquina: MaquinaT; permiso: PermisoT; rol: RolT;
+  especialidad: EspecialidadT; turno: TurnoT; maquina: MaquinaT; registro_gpm: RegistroGpmT; formato_fabricacion: FormatoFabricacionT; maquina_formato: MaquinaFormatoT; formato_maquina: { formato_id: string; maquina_id: string }; permiso: PermisoT; rol: RolT;
   rol_permiso: RolPermisoT; usuario: UsuarioT; usuario_rol: UsuarioRolT; usuario_permiso: UsuarioPermisoT;
   usuario_alcance: UsuarioAlcanceT; responsabilidad: ResponsabilidadT; sesion: SesionT; evento: EventoT;
   auditoria: AuditoriaT;

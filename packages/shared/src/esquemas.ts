@@ -64,6 +64,11 @@ export const esquemaMaquina = z.object({
   fecha_instalacion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato AAAA-MM-DD').nullable().optional()
     .or(z.literal('').transform(() => null)),
   descripcion: textoOpcional(1000),
+  // Producción bruta por golpes por minuto (Hartmann, Keyes): el operador informa los GPM y sus cambios.
+  produccion_por_gpm: z.preprocess((v) => (v === 'true' ? true : v === 'false' || v === '' ? false : v), z.boolean()).default(false),
+  /** Moldes: bandejas (piezas) que salen en cada golpe. Producción bruta en bandejas = golpes × moldes. */
+  piezas_por_golpe: z.preprocess((v) => (v === '' || v === null || v === undefined ? 1 : v),
+    z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(10000)).default(1),
 });
 
 export const TIPOS_RESPONSABILIDAD = [
@@ -164,6 +169,38 @@ export const esquemaInicioProduccion = z.object({
   contador_inicial: numeroContador.nullable().optional(),
   unidad: z.string().trim().min(1).max(30).default('unidades'),
   observaciones: textoOpcional(1000),
+  /** Golpes por minuto al iniciar: obligatorio en máquinas con producción por GPM. */
+  gpm: z.coerce.number({ invalid_type_error: 'Ingrese los golpes por minuto' }).positive('Los golpes por minuto deben ser mayores que cero')
+    .max(1000, 'Máximo 1000 golpes por minuto').nullable().optional(),
+});
+
+/**
+ * Formato de fabricación (Tapa 20, Ovo 30, MZ calibre X, Bandeja palta...). Lo crean y asignan los jefes de turno.
+ * Bandejas por golpe vacío = rigen los moldes de cada máquina. Colores: los que se pueden elegir al asignarlo.
+ */
+export const esquemaFormatoFabricacion = z.object({
+  codigo: z.preprocess((v) => (v === '' ? undefined : v), codigo(30).optional()),
+  nombre: texto(120),
+  piezas_por_golpe: z.preprocess((v) => (v === '' ? null : v),
+    z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(10000, 'Máximo 10000').nullable().optional()),
+  colores: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+  maquinas: z.array(uuid).max(200).default([]),
+  descripcion: textoOpcional(500),
+  activo: z.boolean().default(true),
+});
+
+export const esquemaAsignarFormato = z.object({
+  formato_id: uuid,
+  color: z.string().trim().max(40).nullable().optional().transform((v) => v || null),
+  observaciones: textoOpcional(500),
+});
+
+/** Cambio de golpes por minuto durante el registro. `desde` vacío = ahora (hora del servidor). */
+export const esquemaCambioGpm = z.object({
+  gpm: z.coerce.number({ invalid_type_error: 'Ingrese los golpes por minuto' }).positive('Los golpes por minuto deben ser mayores que cero')
+    .max(1000, 'Máximo 1000 golpes por minuto'),
+  desde: z.string().datetime({ offset: true, message: 'Fecha y hora inválida' }).optional(),
+  observaciones: textoOpcional(500),
 });
 
 export const esquemaCierreProduccion = z.object({

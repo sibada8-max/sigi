@@ -38,3 +38,32 @@ export function columnasTiempos() {
     sql<number>`round(sigi_segundos_detenido(r.maquina_id, r.hora_inicio, coalesce(r.hora_fin, now())))::integer`.as('segundos_detenido'),
   ] as const;
 }
+
+/** GPM vigente, golpes y bandejas brutas acumuladas (hasta ahora) de un registro de producción `r`. */
+export function columnasGpm() {
+  return [
+    sql<string | null>`(SELECT g.gpm FROM registro_gpm g WHERE g.registro_produccion_id = r.id ORDER BY g.desde DESC LIMIT 1)`.as('gpm_actual'),
+    sql<string | null>`(SELECT g.piezas_por_golpe FROM registro_gpm g WHERE g.registro_produccion_id = r.id ORDER BY g.desde DESC LIMIT 1)`.as('piezas_actual'),
+    sql<string | null>`(SELECT g.desde FROM registro_gpm g WHERE g.registro_produccion_id = r.id ORDER BY g.desde DESC LIMIT 1)`.as('gpm_desde'),
+    sql<string | null>`CASE WHEN EXISTS (SELECT 1 FROM registro_gpm g WHERE g.registro_produccion_id = r.id)
+                         THEN (SELECT golpes FROM sigi_produccion_bruta(r.id)) END`.as('golpes_en_curso'),
+    sql<string | null>`CASE WHEN EXISTS (SELECT 1 FROM registro_gpm g WHERE g.registro_produccion_id = r.id)
+                         THEN (SELECT piezas FROM sigi_produccion_bruta(r.id)) END`.as('piezas_en_curso'),
+  ] as const;
+}
+
+/** Formato vigente de una máquina (el último asignado por el jefe de turno) o undefined. */
+export async function formatoVigente(db: Db | Trx, maquinaId: string) {
+  return (db as Db).selectFrom('maquina_formato as mf').innerJoin('formato_fabricacion as f', 'f.id', 'mf.formato_id')
+    .select(['f.id', 'f.codigo', 'f.nombre', 'f.piezas_por_golpe', 'mf.color', 'mf.desde'])
+    .where('mf.maquina_id', '=', maquinaId).orderBy('mf.desde', 'desc').limit(1).executeTakeFirst();
+}
+
+/**
+ * Bandejas por golpe vigentes: las del formato asignado si las define; si no, los moldes de la máquina.
+ * Devuelve también el formato y color vigentes para dejarlos en el tramo.
+ */
+export async function bandejasVigentes(db: Db | Trx, maquina: { id: string; piezas_por_golpe: string }) {
+  const f = await formatoVigente(db, maquina.id);
+  return { piezas: Number(f?.piezas_por_golpe ?? maquina.piezas_por_golpe), formato_id: f?.id ?? null, color: f?.color ?? null };
+}

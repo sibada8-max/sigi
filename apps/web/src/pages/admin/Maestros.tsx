@@ -112,12 +112,18 @@ export function MaquinasAdmin() {
       descripcion="El código identifica a la máquina de forma única dentro de la planta. Las máquinas no se eliminan: se desactivan y conservan su historial."
       columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
         { titulo: 'Ubicación', valor: (f, c) => rutaArea(c, f.area_id) }, { titulo: 'Fabricante / modelo', valor: (f) => [f.fabricante, f.modelo].filter(Boolean).join(' · ') || '—' },
-        { titulo: 'N.º serie', valor: (f) => t(f.numero_serie) }]}
+        { titulo: 'N.º serie', valor: (f) => t(f.numero_serie) },
+        { titulo: 'Producción', valor: (f) => (f.produccion_por_gpm ? `Golpes por minuto · ${Number(f.piezas_por_golpe)} moldes` : 'Volumen / contador') }]}
       campos={[
         { nombre: 'area_id', etiqueta: 'Área', tipo: 'select', obligatorio: true, opciones: (c) => c.areas.map((a) => ({ valor: a.id, texto: rutaArea(c, a.id) })) },
         { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
         { nombre: 'ubicacion', etiqueta: 'Ubicación física' }, { nombre: 'fabricante', etiqueta: 'Fabricante' }, { nombre: 'modelo', etiqueta: 'Modelo' },
         { nombre: 'numero_serie', etiqueta: 'Número de serie' }, { nombre: 'fecha_instalacion', etiqueta: 'Fecha de instalación', tipo: 'fecha' },
+        { nombre: 'produccion_por_gpm', etiqueta: 'Registro de producción', tipo: 'select', obligatorio: true, porDefecto: 'false',
+          opciones: () => [{ valor: 'false', texto: 'Volumen o contador' }, { valor: 'true', texto: 'Golpes por minuto (producción bruta)' }],
+          ayuda: 'Con golpes por minuto, el operador informa los GPM y sus cambios, y SIGI calcula golpes y bandejas.' },
+        { nombre: 'piezas_por_golpe', etiqueta: 'Moldes (bandejas por golpe)', porDefecto: '1',
+          ayuda: 'Rige cuando el formato asignado no define sus propias bandejas por golpe.' },
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'textarea' },
       ]} />
     </>

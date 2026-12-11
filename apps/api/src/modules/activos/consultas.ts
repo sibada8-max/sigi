@@ -34,7 +34,7 @@ export function consultaMaquinas(db: Db, u: UsuarioSesion, incluirInactivas = fa
     .innerJoin('nave as nv', 'nv.id', 'ar.nave_id')
     .innerJoin('planta as pl', 'pl.id', 'nv.planta_id')
     .select(['m.id', 'm.codigo', 'm.nombre', 'm.ubicacion', 'm.fabricante', 'm.modelo', 'm.numero_serie', 'm.fecha_instalacion',
-      'm.descripcion', 'm.activo', 'm.area_id', 'ar.nombre as area', 'nv.id as nave_id', 'nv.nombre as nave',
+      'm.descripcion', 'm.activo', 'm.produccion_por_gpm', 'm.piezas_por_golpe', 'm.area_id', 'ar.nombre as area', 'nv.id as nave_id', 'nv.nombre as nave',
       'pl.id as planta_id', 'pl.nombre as planta']);
   if (!incluirInactivas) q = q.where('m.activo', '=', true);
   if (!u.permisos.has('maquinas.ver_todas')) q = q.where(filtroAlcance(u.id));
