@@ -1,3 +1,4 @@
+import { SeguridadMaquina } from '../components/SeguridadMaquina';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -91,6 +92,7 @@ export function FichaMaquina() {
           )}
         </div>
       </div>
+      <SeguridadMaquina maquinaId={m.id} />
       <h2>Tiempo detenido (sin doble conteo)</h2>
       <div className="resumen">
         <div className="tarjeta"><div className="valor mono">{duracion(resumen.detenido_24h)}</div>últimas 24 h</div>
@@ -131,7 +133,7 @@ export function FichaMaquina() {
         </div>
       </div>
       <div className="alerta aviso">
-        Intervenciones técnicas, puntos LOTO, matrices de riesgo, repuestos y documentos se incorporan a esta ficha en las etapas 3 a 5.
+        El historial de intervenciones técnicas y repuestos por máquina se incorporará a esta ficha más adelante.
       </div>
       <div className="tarjeta">
         <h2>Bitácora de la máquina</h2>

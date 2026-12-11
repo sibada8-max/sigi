@@ -50,6 +50,21 @@ await pv.getByRole('button', { name: 'Guardar y publicar' }).click();
 await pv.locator('.modal').getByRole('button', { name: 'Publicar' }).click();
 await pv.getByText('Versión publicada: ahora es la vigente.').waitFor();
 await shot(pv, '81-procedimiento-publicado'); paso('prevención publica el procedimiento de trabajo');
+// Prevención registra la ficha de energías y un punto de aislamiento de Hartmann 1.
+await pv.click('nav >> text=Máquinas'); await pv.getByRole('link', { name: 'Hartmann 1' }).first().click();
+await pv.getByText('Seguridad: energías y puntos de aislamiento').waitFor();
+await pv.getByRole('button', { name: 'Agregar punto de aislamiento' }).click();
+await pv.fill('#pa-descripcion', 'Interruptor principal del tablero de fuerza'); await pv.fill('#pa-ubicacion', 'Sala eléctrica Nave 1, tablero TF-1');
+await pv.fill('#pa-dispositivo', 'Interruptor general Q1'); await pv.fill('#pa-instrucciones', 'Abrir Q1, colocar pinza multicandado y candado personal');
+await pv.fill('#pa-metodo_verificacion', 'Medir ausencia de tensión con detector y probar partida local');
+await pv.locator('.modal button[type=submit]').click(); await pv.locator('.modal').waitFor({ state: 'detached' });
+await pv.getByRole('button', { name: 'Editar energías' }).click();
+await pv.locator('.modal label', { hasText: 'Eléctrica' }).locator('input').check();
+await pv.locator('.modal label', { hasText: 'Neumática' }).locator('input').check();
+await pv.locator('.modal label', { hasText: 'Obligatoria' }).locator('input').check();
+await pv.locator('.modal button[type=submit]').click(); await pv.locator('.modal').waitFor({ state: 'detached' });
+await pv.getByText('Ficha obligatoria en el LOTO').waitFor(); await pv.getByText(/Revisada por prevención/).waitFor();
+await shot(pv, '84-ficha-energias-maquina'); paso('prevención registra energías y punto de aislamiento de la máquina');
 await pv.context().close();
 
 // El supervisor asocia matriz, procedimiento y la ejecutora a una orden programada.
