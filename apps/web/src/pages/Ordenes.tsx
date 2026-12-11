@@ -87,7 +87,7 @@ export function DetalleOrden() {
   if (q.error) return <MensajeError error={q.error} />;
   const o = q.data!;
   const loto = o.loto.find((p) => !p.retiro_declarado_en) ?? null;
-  const ejecutor = puede('solicitud.atender');
+  const ejecutor = puede('orden.ejecutar');
   const gestor = puede('preventivo.gestionar');
   const botones: ReactNode[] = [];
   const b = (k: string, t: string, f: () => void, c = 'btn') => botones.push(<button key={k} className={c} disabled={simple.isPending} onClick={() => { setAviso(null); f(); }}>{t}</button>);

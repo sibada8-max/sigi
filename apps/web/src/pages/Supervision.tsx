@@ -49,7 +49,7 @@ function PanelPlanta() {
   const q = useQuery({ queryKey: ['panel-supervision'], queryFn: () => api.get<PanelSup>('/supervision/panel'), refetchInterval: 15_000 });
   const hoy = hoyLocal();
   const ordenes = useQuery({ queryKey: ['ordenes', 'hoy', hoy], queryFn: () => api.get<FilaOrden[]>(`/ordenes?desde=${hoy}&hasta=${hoy}&estado=PROGRAMADA,ESPERA_BLOQUEO,EN_EJECUCION`),
-    enabled: puede('preventivo.gestionar', 'solicitud.atender', 'supervision.panel') });
+    enabled: puede('preventivo.gestionar', 'orden.ejecutar', 'supervision.panel') });
   const espera = useEspera(q.dataUpdatedAt);
   const [asignar, setAsignar] = useState<FilaSol | null>(null);
   const [prioridad, setPrioridad] = useState<FilaSol | null>(null);

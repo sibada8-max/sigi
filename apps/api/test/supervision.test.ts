@@ -143,6 +143,36 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     expect(sig.fecha_programada > f).toBe(true);
   });
 
+  it('técnico de horario administrativo: no recibe llamados por fallas, ve fallas, llamados y bloqueos, y ejecuta su preventivo con LOTO', async () => {
+    const x = await escenario();
+    const f = await hoy();
+    const adm = await clienteCon(app, ['TECNICO_ELECTRICO_ADM'], { alcances: [{ planta_id: x.planta.id }], especialidad: 'ELEC' });
+    const id = await notificar(x);
+    // No recibe la alerta de la falla ni puede aceptarla, pero la ve.
+    const notifs = await app.db.selectFrom('notificacion_destinatario as nd').innerJoin('notificacion as n', 'n.id', 'nd.notificacion_id')
+      .select('n.tipo').where('n.solicitud_id', '=', id).where('nd.usuario_id', '=', adm.id).execute();
+    expect(notifs).toHaveLength(0);
+    expect((await adm.c.post(`/api/solicitudes/${id}/aceptar`, { iniciar: true })).statusCode).toBe(403);
+    expect((await adm.c.get(`/api/solicitudes/${id}`)).statusCode).toBe(200);
+    expect((await adm.c.get('/api/mantenimiento/panel')).statusCode).toBe(403);
+    // No figura entre los técnicos que atienden fallas, sí entre los que ejecutan órdenes.
+    expect((await x.sup.c.get(`/api/solicitudes/${id}/candidatos`)).json().map((t: { id: string }) => t.id)).not.toContain(adm.id);
+    expect((await x.sup.c.get(`/api/maquinas/${x.maquina.id}/tecnicos`)).json().map((t: { id: string }) => t.id)).toContain(adm.id);
+    // Ejecuta su orden preventiva con el flujo LOTO completo.
+    const r = await x.sup.c.post('/api/preventivo/planes', plan(x, { proxima_fecha: f, responsable_id: adm.id }));
+    expect(r.statusCode).toBe(201);
+    const [o] = (await adm.c.get(`/api/ordenes?maquina_id=${x.maquina.id}&mias=true`)).json();
+    expect(o.responsable_id).toBe(adm.id);
+    expect((await adm.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).statusCode).toBe(201);
+    expect((await adm.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-50', llaves_en_caja: true })).statusCode).toBe(200);
+    // Ve los bloqueos activos (solo lectura): no puede firmar ni marcar "en camino".
+    expect((await adm.c.get('/api/loto/pendientes')).json().some((p: { orden_id: string }) => p.orden_id === o.id)).toBe(true);
+    expect((await adm.c.post(`/api/ordenes/${o.id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(403);
+    expect((await x.prev.c.post(`/api/ordenes/${o.id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
+    const ok = await adm.c.post(`/api/ordenes/${o.id}/terminar`, { credencial: cred, trabajo_realizado: 'Revisión de tablero completa', retiro_candados: true });
+    expect(ok.statusCode).toBe(200);
+  });
+
   it('una orden sin LOTO se inicia directo; reprogramar una atrasada deja el incumplimiento registrado', async () => {
     const x = await escenario();
     const f = await hoy();

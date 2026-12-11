@@ -38,9 +38,11 @@ const sup = await api(adm, 'POST', '/admin/usuarios', { username: 'supervisor1',
 await api(adm, 'POST', '/admin/responsabilidades', { usuario_id: sup.id, tipo: 'SUPERVISOR_ELECTRICO', planta_id: cat.plantas[0].id });
 await api(adm, 'POST', '/admin/usuarios', { username: 'tecnico2', nombres: 'Tomás', apellidos: 'Vera', password: 'Tecnico-2026',
   roles: [roles.find((r) => r.codigo === 'TECNICO_ELECTRICO').id], especialidad_id: elec, alcances: alc });
+await api(adm, 'POST', '/admin/usuarios', { username: 'tecnicoadm1', nombres: 'Marcela', apellidos: 'Díaz', password: 'Tecnico-2026',
+  roles: [roles.find((r) => r.codigo === 'TECNICO_ELECTRICO_ADM').id], especialidad_id: elec, alcances: alc });
 await adm.goto(B + '/app/solicitudes'); // el administrador no tiene el botón de aceptar
 await adm.context().close();
-paso('el administrador crea un supervisor eléctrico y un segundo técnico');
+paso('el administrador crea un supervisor eléctrico, un segundo técnico y una técnica de horario administrativo');
 
 // Operador notifica una falla en Hartmann 2.
 const op = await sesion('operador1', 'Operador-2027');

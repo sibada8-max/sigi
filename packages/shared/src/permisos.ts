@@ -44,6 +44,7 @@ export const PERMISOS = [
   { codigo: 'solicitud.atender', modulo: 'Mantenimiento', descripcion: 'Aceptar, rechazar, derivar y ejecutar intervenciones', etapa: 3 },
   { codigo: 'solicitud.asignar', modulo: 'Mantenimiento', descripcion: 'Asignar técnicos y priorizar intervenciones', etapa: 4 },
   { codigo: 'preventivo.gestionar', modulo: 'Mantenimiento', descripcion: 'Programar mantenimiento preventivo', etapa: 4 },
+  { codigo: 'orden.ejecutar', modulo: 'Mantenimiento', descripcion: 'Ejecutar órdenes de trabajo preventivas y programadas', etapa: 4 },
   { codigo: 'repuestos.gestionar', modulo: 'Mantenimiento', descripcion: 'Gestionar repuestos e inventario', etapa: 3 },
 
   // Supervisión e indicadores
@@ -60,6 +61,7 @@ export const PERMISOS = [
   { codigo: 'loto.puntos.gestionar', modulo: 'LOTO', descripcion: 'Gestionar fichas de energía y puntos de aislamiento', etapa: 5 },
   { codigo: 'loto.ejecutar', modulo: 'LOTO', descripcion: 'Ejecutar y verificar bloqueos físicos', etapa: 5 },
   { codigo: 'loto.autorizar', modulo: 'LOTO', descripcion: 'Autorizar bloqueos y su retiro', etapa: 5 },
+  { codigo: 'loto.ver', modulo: 'LOTO', descripcion: 'Consultar los bloqueos LOTO activos (solo lectura)', etapa: 4 },
 
   // Contratistas (etapa 6)
   { codigo: 'contratistas.revisar', modulo: 'Contratistas', descripcion: 'Revisar y autorizar trabajos de contratistas', etapa: 6 },
@@ -79,7 +81,7 @@ const SEGURIDAD = PERMISOS_SEGURIDAD;
  * Permisos que el administrador no tiene por separación de funciones pero que puede entregar a OTRAS personas mediante perfiles:
  * los de seguridad y la atención de solicitudes (el administrador no acepta reparaciones; decisión de Luis Sibada, 0.4.0).
  */
-export const PERMISOS_FUNCION_SEPARADA: readonly CodigoPermiso[] = [...PERMISOS_SEGURIDAD, 'solicitud.atender'];
+export const PERMISOS_FUNCION_SEPARADA: readonly CodigoPermiso[] = [...PERMISOS_SEGURIDAD, 'solicitud.atender', 'orden.ejecutar'];
 
 const SUPERVISOR_TURNO: CodigoPermiso[] = [
   'maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver',
@@ -87,12 +89,20 @@ const SUPERVISOR_TURNO: CodigoPermiso[] = [
 ];
 
 const SUPERVISOR_ESPECIALIDAD: CodigoPermiso[] = [
-  ...SUPERVISOR_TURNO, 'solicitud.asignar', 'solicitud.atender', 'preventivo.gestionar',
+  ...SUPERVISOR_TURNO, 'solicitud.asignar', 'solicitud.atender', 'orden.ejecutar', 'preventivo.gestionar', 'loto.ver',
   'loto.ejecutar', 'loto.autorizar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar',
 ];
 
 const TECNICO: CodigoPermiso[] = [
-  'maquinas.ver', 'solicitud.ver', 'solicitud.atender', 'loto.ejecutar', 'permiso_trabajo.solicitar', 'repuestos.gestionar',
+  'maquinas.ver', 'solicitud.ver', 'solicitud.atender', 'orden.ejecutar', 'loto.ejecutar', 'loto.ver', 'permiso_trabajo.solicitar', 'repuestos.gestionar',
+];
+
+/**
+ * Técnico de horario administrativo (decisión de Luis Sibada, 0.4.1): ejecuta mantenimiento preventivo y apoyo en horario administrativo.
+ * No recibe ni responde llamados por fallas (sin solicitud.atender); ve fallas, llamados y bloqueos activos.
+ */
+const TECNICO_ADMINISTRATIVO: CodigoPermiso[] = [
+  'maquinas.ver', 'maquinas.ver_todas', 'solicitud.ver', 'orden.ejecutar', 'loto.ejecutar', 'loto.ver', 'permiso_trabajo.solicitar',
 ];
 
 export interface DefinicionRol {
@@ -108,7 +118,7 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
     codigo: 'ADMIN', nombre: 'Administrador general',
     descripcion: 'Administra usuarios, perfiles, estructura de planta, turnos y máquinas.',
     // Sin permisos de seguridad ni atención de solicitudes: el administrador no acepta reparaciones (decisión de Luis Sibada, 0.4.0).
-    permisos: CODIGOS_PERMISO.filter((c) => !SEGURIDAD.includes(c) && c !== 'solicitud.atender'),
+    permisos: CODIGOS_PERMISO.filter((c) => !SEGURIDAD.includes(c) && c !== 'solicitud.atender' && c !== 'orden.ejecutar'),
   },
   {
     codigo: 'GERENTE', nombre: 'Gerente', descripcion: 'Consulta general, dashboards y reportes.',
@@ -124,9 +134,19 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
   { codigo: 'TECNICO_ELECTRICO', nombre: 'Técnico eléctrico', descripcion: 'Atiende solicitudes eléctricas.', permisos: TECNICO },
   { codigo: 'TECNICO_MECANICO', nombre: 'Técnico mecánico', descripcion: 'Atiende solicitudes mecánicas.', permisos: TECNICO },
   {
+    codigo: 'TECNICO_ELECTRICO_ADM', nombre: 'Técnico eléctrico (horario administrativo)',
+    descripcion: 'Ejecuta mantenimiento preventivo y apoyo en horario administrativo. No recibe llamados por fallas; ve fallas, llamados y bloqueos activos.',
+    permisos: TECNICO_ADMINISTRATIVO,
+  },
+  {
+    codigo: 'TECNICO_MECANICO_ADM', nombre: 'Técnico mecánico (horario administrativo)',
+    descripcion: 'Ejecuta mantenimiento preventivo y apoyo en horario administrativo. No recibe llamados por fallas; ve fallas, llamados y bloqueos activos.',
+    permisos: TECNICO_ADMINISTRATIVO,
+  },
+  {
     codigo: 'PREVENCIONISTA', nombre: 'Prevencionista de riesgos', descripcion: 'Gestiona matrices, procedimientos, permisos de trabajo y LOTO.',
     permisos: ['maquinas.ver', 'maquinas.ver_todas', 'solicitud.ver', 'prevencion.matrices.gestionar', 'prevencion.procedimientos.gestionar',
-      'permiso_trabajo.aprobar', 'inspeccion.registrar', 'loto.puntos.gestionar', 'loto.autorizar', 'contratistas.revisar', 'indicadores.ver'],
+      'permiso_trabajo.aprobar', 'inspeccion.registrar', 'loto.puntos.gestionar', 'loto.autorizar', 'loto.ver', 'contratistas.revisar', 'indicadores.ver'],
   },
   {
     codigo: 'CONTRATISTA', nombre: 'Personal contratista',

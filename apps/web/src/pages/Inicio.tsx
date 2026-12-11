@@ -23,6 +23,13 @@ export function Inicio() {
       </div>
       {puede('solicitud.atender') && <Link to="/app/mantenimiento" className="btn" style={{ display: 'inline-block', marginBottom: 12 }}>Ir a mi panel de mantenimiento</Link>}
       {puede('loto.autorizar') && <Link to="/app/loto" className="btn" style={{ display: 'inline-block', margin: '0 0 12px 8px' }}>Permisos LOTO</Link>}
+      {puede('orden.ejecutar') && !puede('solicitud.atender') && (
+        <div className="acciones" style={{ marginBottom: 12 }}>
+          <Link to="/app/preventivo" className="btn">Mis órdenes de trabajo</Link>
+          <Link to="/app/solicitudes" className="btn secundario">Llamados activos</Link>
+          {puede('loto.ver') && <Link to="/app/loto" className="btn secundario">Bloqueos activos</Link>}
+        </div>
+      )}
       {verMaquinas && (
         <>
           <h2>{puede('maquinas.ver_todas') ? 'Máquinas de la planta' : 'Mis máquinas'}</h2>

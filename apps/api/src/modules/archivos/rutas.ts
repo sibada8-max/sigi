@@ -83,7 +83,7 @@ export const rutasArchivos: FastifyPluginAsync = async (app) => {
                   SELECT 1 FROM usuario_alcance ua WHERE ua.usuario_id = ${u.id} AND ua.planta_id = nv.planta_id
                      AND (ua.nave_id IS NULL OR ua.nave_id = nv.id) AND (ua.area_id IS NULL OR ua.area_id = ar.id))
         ) OR (EXISTS (SELECT 1 FROM programa_mantencion pm WHERE pm.archivo_id = ${id})
-              AND ${['preventivo.gestionar', 'solicitud.atender', 'supervision.panel'].some((c) => u.permisos.has(c))}) AS ok`.execute(db);
+              AND ${['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel'].some((c) => u.permisos.has(c))}) AS ok`.execute(db);
       if (!visible.rows[0]?.ok) throw noEncontrado('Archivo');
     }
     const contenido = await readFile(join(raiz, a.ruta));

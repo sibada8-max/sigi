@@ -233,7 +233,7 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
   });
 
   /** Permisos LOTO pendientes de firma o activos, dentro del alcance del prevencionista. */
-  app.get('/loto/pendientes', { preHandler: prevencion }, async (req) => {
+  app.get('/loto/pendientes', { preHandler: exigirPermiso('loto.autorizar', 'loto.ver') }, async (req) => {
     const u = req.usuario!;
     const visibles = consultaMaquinas(db, u, true).clearSelect().select('m.id');
     return db.selectFrom('permiso_loto as p').leftJoin('solicitud_mantenimiento as s', 's.id', 'p.solicitud_id').leftJoin('orden_trabajo as o', 'o.id', 'p.orden_id')

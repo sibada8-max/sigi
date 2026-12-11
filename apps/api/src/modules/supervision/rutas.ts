@@ -19,7 +19,7 @@ const ordenPrioridad = sql`CASE s.prioridad WHEN 'CRITICA' THEN 1 WHEN 'ALTA' TH
  * Técnicos que pueden atender en las plantas indicadas, con su turno, si están en turno ahora y su trabajo abierto.
  * "Disponible" = en turno (o sin restricción de turno) y sin una intervención abierta.
  */
-export async function tecnicosPlanta(db: Db | Trx, plantas: string[], maquinaId?: string) {
+export async function tecnicosPlanta(db: Db | Trx, plantas: string[], maquinaId?: string, permiso: 'solicitud.atender' | 'orden.ejecutar' = 'solicitud.atender') {
   if (!plantas.length) return [];
   const r = await sql<{
     id: string; nombres: string; apellidos: string; especialidad_id: string | null; especialidad: string | null; turnos: string | null; en_turno: boolean;
@@ -37,7 +37,7 @@ export async function tecnicosPlanta(db: Db | Trx, plantas: string[], maquinaId?
       JOIN usuario_alcance ua ON ua.usuario_id = u.id
       LEFT JOIN turno t ON t.id = ua.turno_id
       LEFT JOIN especialidad es ON es.id = u.especialidad_id
-     WHERE u.activo AND u.especialidad_id IS NOT NULL AND sigi_tiene_permiso(u.id, 'solicitud.atender') AND ua.planta_id = ANY(${plantas}::uuid[])
+     WHERE u.activo AND u.especialidad_id IS NOT NULL AND sigi_tiene_permiso(u.id, ${permiso}) AND ua.planta_id = ANY(${plantas}::uuid[])
      GROUP BY u.id, es.nombre
      ORDER BY es.nombre, u.apellidos, u.nombres`.execute(db);
   return r.rows.map((x) => ({ ...x, trabajo: x.trabajo ?? [], disponible: x.en_turno && !(x.trabajo ?? []).length }));

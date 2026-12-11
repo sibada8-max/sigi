@@ -41,7 +41,7 @@ export function Preventivo() {
         <button className={pestana === 'agenda' ? 'activa' : ''} onClick={() => setPestana('agenda')}>Agenda</button>
         <button className={pestana === 'planes' ? 'activa' : ''} onClick={() => setPestana('planes')}>Planes preventivos</button>
         <button className={pestana === 'programas' ? 'activa' : ''} onClick={() => setPestana('programas')}>Programas de mantención</button>
-        {puede('preventivo.gestionar', 'solicitud.atender', 'produccion.registrar') && <button className={pestana === 'lecturas' ? 'activa' : ''} onClick={() => setPestana('lecturas')}>Horómetros y ciclos</button>}
+        {puede('preventivo.gestionar', 'orden.ejecutar', 'produccion.registrar') && <button className={pestana === 'lecturas' ? 'activa' : ''} onClick={() => setPestana('lecturas')}>Horómetros y ciclos</button>}
       </div>
       {pestana === 'agenda' && <Agenda />}
       {pestana === 'planes' && <Planes />}
@@ -55,7 +55,7 @@ function Agenda() {
   const { puede, yo } = useSesion();
   const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
   const [desde, setDesde] = useState(() => lunes(hoyLocal()));
-  const [f, setF] = useState({ especialidad_id: '', turno_id: '', mias: !puede('preventivo.gestionar') && puede('solicitud.atender') });
+  const [f, setF] = useState({ especialidad_id: '', turno_id: '', mias: !puede('preventivo.gestionar') && puede('orden.ejecutar') });
   const hasta = sumar(desde, 6);
   const params = new URLSearchParams({ desde, hasta, ...(f.especialidad_id ? { especialidad_id: f.especialidad_id } : {}), ...(f.turno_id ? { turno_id: f.turno_id } : {}), ...(f.mias ? { mias: 'true' } : {}) });
   const q = useQuery({ queryKey: ['ordenes', params.toString()], queryFn: () => api.get<FilaOrden[]>(`/ordenes?${params}`) });
@@ -82,7 +82,7 @@ function Agenda() {
           <select id="ag-esp" value={f.especialidad_id} onChange={(x) => setF({ ...f, especialidad_id: x.target.value })}><option value="">Todas</option>{cat.data?.especialidades.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}</select></div>
         <div className="campo"><label htmlFor="ag-tur">Turno del responsable</label>
           <select id="ag-tur" value={f.turno_id} onChange={(x) => setF({ ...f, turno_id: x.target.value })}><option value="">Todos</option>{cat.data?.turnos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select></div>
-        {puede('solicitud.atender') && <label className="casilla"><input type="checkbox" checked={f.mias} onChange={(x) => setF({ ...f, mias: x.target.checked })} /> Solo mis órdenes{yo ? '' : ''}</label>}
+        {puede('orden.ejecutar') && <label className="casilla"><input type="checkbox" checked={f.mias} onChange={(x) => setF({ ...f, mias: x.target.checked })} /> Solo mis órdenes{yo ? '' : ''}</label>}
         {puede('preventivo.gestionar') && <button className="btn" onClick={() => setNueva(true)}>Nueva orden programada</button>}
       </div>
       <MensajeError error={q.error} />

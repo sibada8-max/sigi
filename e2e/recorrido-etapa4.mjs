@@ -9,11 +9,15 @@ const shot = (p, n) => p.screenshot({ path: `./capturas/${n}.png`, fullPage: tru
 const paso = (t) => console.log('✓', t);
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 const errores = [];
-async function sesion(usuario, clave) {
+async function sesion(usuario, clave, nueva) {
   const p = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   p.on('pageerror', (e) => errores.push(`${usuario}: ${String(e)}`));
   p.on('console', (m) => { if (m.type() === 'error' && !/status of 40[019]/.test(m.text())) errores.push(`${usuario}: ${m.text()}`); });
   await p.goto(B + '/login'); await p.fill('#l-user', usuario); await p.fill('#l-pass', clave); await p.click('button[type=submit]');
+  if (nueva) {
+    await p.getByText('Cambie su contraseña').waitFor();
+    await p.fill('#p-act', clave); await p.fill('#p-new', nueva); await p.fill('#p-rep', nueva); await p.click('button[type=submit]');
+  }
   await p.getByText('Hola,').waitFor();
   return p;
 }
@@ -98,5 +102,23 @@ await sp.click('nav >> text=Supervisión'); await sp.getByRole('button', { name:
 await sp.getByText(/Cumplimiento/).first().waitFor();
 await shot(sp, '67-indicadores'); paso('indicadores de solicitudes, técnicos y cumplimiento preventivo');
 await sp.context().close();
+// Técnica de horario administrativo: ve fallas, llamados y bloqueos activos; no atiende llamados por fallas.
+const ta = await sesion('tecnicoadm1', 'Tecnico-2026', 'Tecnico-2027');
+await ta.getByRole('link', { name: 'Mis órdenes de trabajo' }).waitFor();
+if (await ta.locator('nav >> text=Mantenimiento (técnico)').count()) throw new Error('no debe tener el panel de atención de fallas');
+await shot(ta, '68-tecnico-administrativo-inicio');
+await ta.getByRole('link', { name: 'Llamados activos' }).click(); await ta.locator('table').first().waitFor();
+const enlace = ta.locator('table a').first();
+if (await enlace.count()) {
+  await enlace.click(); await ta.getByText(/Solicitud SOL-/).first().waitFor();
+  for (const b of ['Aceptar e iniciar reparación', 'Solo aceptar (aún no estoy en la máquina)', 'Tomar la solicitud e iniciar reparación']) {
+    if (await ta.getByRole('button', { name: b }).count()) throw new Error(`no debe ver "${b}"`);
+  }
+}
+await ta.click('nav >> text=Permisos LOTO'); await ta.getByRole('heading', { name: 'Bloqueos LOTO activos' }).waitFor();
+if (await ta.getByRole('button', { name: 'Voy en camino' }).count()) throw new Error('solo lectura en bloqueos');
+await shot(ta, '69-tecnico-administrativo-bloqueos');
+await ta.context().close();
+paso('la técnica de horario administrativo ve llamados y bloqueos activos, sin atender llamados ni firmar');
 console.log('errores de consola:', errores.length ? errores : 'ninguno');
 await browser.close();

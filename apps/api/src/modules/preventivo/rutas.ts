@@ -22,7 +22,7 @@ const fechaQ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Valida que el usuario sea un técnico activo con alcance sobre la máquina (sin importar su turno). */
 async function exigirTecnico(trx: Trx, tecnicoId: string, maquinaId: string, campo = 'responsable_id') {
   const r = (await sql<{ ok: boolean }>`
-    SELECT (u.activo AND sigi_tiene_permiso(u.id, 'solicitud.atender') AND EXISTS (
+    SELECT (u.activo AND sigi_tiene_permiso(u.id, 'orden.ejecutar') AND EXISTS (
       SELECT 1 FROM usuario_alcance ua JOIN maquina m ON m.id = ${maquinaId}::uuid JOIN area ar ON ar.id = m.area_id JOIN nave nv ON nv.id = ar.nave_id
        WHERE ua.usuario_id = u.id AND ua.planta_id = nv.planta_id AND (ua.nave_id IS NULL OR ua.nave_id = nv.id) AND (ua.area_id IS NULL OR ua.area_id = ar.id))) AS ok
       FROM usuario u WHERE u.id = ${tecnicoId}::uuid`.execute(trx)).rows[0];
@@ -76,8 +76,8 @@ const columnasOrden = (db: Db) => db.selectFrom('orden_trabajo as o')
 export const rutasPreventivo: FastifyPluginAsync = async (app) => {
   const { db, config } = app;
   const gestionar = exigirPermiso('preventivo.gestionar');
-  const ver = exigirPermiso('preventivo.gestionar', 'solicitud.atender', 'supervision.panel', 'loto.autorizar');
-  const ejecutar = exigirPermiso('solicitud.atender');
+  const ver = exigirPermiso('preventivo.gestionar', 'orden.ejecutar', 'supervision.panel', 'loto.autorizar');
+  const ejecutar = exigirPermiso('orden.ejecutar');
   const prevencion = exigirPermiso('loto.autorizar');
 
   // ------------------------------------------------------------- Planes
@@ -144,7 +144,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
   });
 
   // ------------------------------------------------------------- Lecturas de horómetro / ciclos
-  app.post('/preventivo/lecturas', { preHandler: exigirPermiso('preventivo.gestionar', 'solicitud.atender', 'produccion.registrar') }, async (req, reply) => {
+  app.post('/preventivo/lecturas', { preHandler: exigirPermiso('preventivo.gestionar', 'orden.ejecutar', 'produccion.registrar') }, async (req, reply) => {
     const u = req.usuario!; const d = esquemaLectura.parse(req.body);
     const r = await enTransaccion(db, u.id, async (trx) => {
       await maquinaVisible(trx, u, d.maquina_id);
@@ -164,7 +164,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
   app.get('/maquinas/:id/tecnicos', { preHandler: ver }, async (req) => {
     const { id } = idParam.parse(req.params);
     const m = await maquinaVisible(db, req.usuario!, id);
-    return (await tecnicosPlanta(db, [m.planta_id], id)).filter((t) => t.alcance_maquina);
+    return (await tecnicosPlanta(db, [m.planta_id], id, 'orden.ejecutar')).filter((t) => t.alcance_maquina);
   });
 
   app.get('/maquinas/:id/lecturas', { preHandler: ver }, async (req) => {

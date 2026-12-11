@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_PRIORIDAD } from '@sigi/shared';
 import { api, fechaHora } from '../lib/api';
+import { useSesion } from '../lib/sesion';
 import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
 
 interface Pendiente {
@@ -18,6 +19,8 @@ function enlace(p: { solicitud_id: string | null; orden_id?: string | null }) {
 /** Bandeja del prevencionista: bloqueos en curso, listos para firmar y trabajos con permiso vigente. */
 export function Loto() {
   const qc = useQueryClient();
+  const { puede } = useSesion();
+  const prevencion = puede('loto.autorizar');
   const q = useQuery({ queryKey: ['loto-pendientes'], queryFn: () => api.get<Pendiente[]>('/loto/pendientes'), refetchInterval: 30_000 });
   const enCamino = useMutation({
     mutationFn: (p: Pendiente) => api.post(p.orden_id ? `/ordenes/${p.orden_id}/loto/en-camino` : `/solicitudes/${p.solicitud_id}/loto/en-camino`),
@@ -29,10 +32,12 @@ export function Loto() {
   const vigentes = lista.filter((p) => p.firmado_en);
   return (
     <div>
-      <h1>Permisos LOTO</h1>
-      <p style={{ color: 'var(--gris-3)' }}>Cada trabajo exige su permiso LOTO. Recibe el aviso cuando el técnico comienza los bloqueos; revise en terreno y firme desde la solicitud.</p>
+      <h1>{prevencion ? "Permisos LOTO" : "Bloqueos LOTO activos"}</h1>
+      <p style={{ color: 'var(--gris-3)' }}>{prevencion
+        ? 'Cada trabajo exige su permiso LOTO. Recibe el aviso cuando el técnico comienza los bloqueos; revise en terreno y firme desde la solicitud.'
+        : 'Bloqueos LOTO activos en sus máquinas (solo consulta). Cada trabajo exige su propio permiso LOTO firmado por prevención.'}</p>
       <MensajeError error={q.error ?? enCamino.error} />
-      <h2>Por revisar y firmar ({porFirmar.length})</h2>
+      <h2>{prevencion ? 'Por revisar y firmar' : 'Bloqueos en curso, esperando firma de prevención'} ({porFirmar.length})</h2>
       {porFirmar.length === 0 && <p className="vacio">No hay bloqueos pendientes.</p>}
       <div className="rejilla-maquinas">
         {porFirmar.map((p) => (
@@ -45,8 +50,8 @@ export function Loto() {
             {p.rechazado_en && !p.terminado_en && <div style={{ fontSize: '0.85rem' }}>Corrección pedida: {p.motivo_rechazo}</div>}
             <div style={{ fontSize: '0.85rem' }}>{p.en_camino_en ? `En camino: ${p.en_camino} (${fechaHora(p.en_camino_en)})` : 'Nadie de prevención confirmó que va en camino'}</div>
             <div className="acciones" style={{ marginTop: 8 }}>
-              {!p.en_camino_en && <button className="btn" disabled={enCamino.isPending} onClick={() => enCamino.mutate(p)}>Voy en camino</button>}
-              <Link className="btn secundario" to={enlace(p)}>{p.terminado_en ? 'Revisar y firmar' : p.orden_id ? 'Ver orden' : 'Ver solicitud'}</Link>
+              {prevencion && !p.en_camino_en && <button className="btn" disabled={enCamino.isPending} onClick={() => enCamino.mutate(p)}>Voy en camino</button>}
+              <Link className="btn secundario" to={enlace(p)}>{prevencion && p.terminado_en ? 'Revisar y firmar' : p.orden_id ? 'Ver orden' : 'Ver solicitud'}</Link>
             </div>
           </div>
         ))}
@@ -60,8 +65,7 @@ export function Loto() {
           ))}</tbody>
         </table></div>
       )}
-      <Autoverificados />
-      <ConfiguracionLoto />
+      {prevencion && <><Autoverificados /><ConfiguracionLoto /></>}
     </div>
   );
 }

@@ -2,6 +2,20 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.4.1] Técnicos de horario administrativo · 2026-12-11
+
+Pedido de Luis Sibada: la planta tiene técnicos eléctricos y mecánicos que solo trabajan en horario administrativo, para mantenimiento preventivo y apoyo. Tienen usuario, pero no responden llamados por fallas; sí ven las fallas, los llamados y los bloqueos activos.
+
+### Agregado
+- Perfiles **Técnico eléctrico (horario administrativo)** y **Técnico mecánico (horario administrativo)**: ejecutan órdenes de trabajo preventivas y programadas con el flujo LOTO completo, ven todas las máquinas con sus fallas, los llamados (solicitudes) y los bloqueos LOTO activos. **No reciben alertas de falla** ni pueden aceptar, tomar o atender solicitudes, y no aparecen como candidatos para asignar fallas (sí para órdenes de trabajo).
+- Permiso `orden.ejecutar` (ejecutar órdenes de trabajo), separado de `solicitud.atender` (atender llamados por fallas). Los técnicos de turno y supervisores de especialidad tienen ambos.
+- Permiso `loto.ver`: consulta de bloqueos activos en solo lectura ("Bloqueos LOTO activos"), sin "Voy en camino" ni firma.
+- En el inicio, estos técnicos tienen accesos a "Mis órdenes de trabajo", "Llamados activos" y "Bloqueos activos".
+- Migración `008_tecnico_administrativo.sql`: crea los permisos y los perfiles en instalaciones existentes y entrega `orden.ejecutar` a todo perfil que ya atendía solicitudes, para no cambiar lo que podían hacer.
+
+### Pruebas
+- 1 prueba de API nueva (86 en total). Recorrido de etapa 4 con la técnica de horario administrativo (9 pasos).
+
 ## [0.4.0] Etapa 4: supervisión, asignación, mantenimiento preventivo e indicadores · 2026-12-11
 
 Informe completo en `docs/etapas/etapa-4.md`.

@@ -155,7 +155,7 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
   });
 
   /** Catálogo de repuestos para registrar consumos. */
-  app.get('/repuestos', { preHandler: exigirPermiso('solicitud.atender', 'repuestos.gestionar') }, async () =>
+  app.get('/repuestos', { preHandler: exigirPermiso('solicitud.atender', 'orden.ejecutar', 'repuestos.gestionar') }, async () =>
     db.selectFrom('repuesto').select(['id', 'codigo', 'nombre', 'unidad']).where('activo', '=', true).orderBy('nombre').execute());
 };
 

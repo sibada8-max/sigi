@@ -24,6 +24,10 @@ Formato según la sección 23 del documento maestro. Alcance del documento maest
 - **Preventivos con LOTO completo.** Los preventivos se hacen en horario administrativo, por lo que siempre exigen la firma de prevención; la autoverificación de 0.3.2 aplica solo a fallas fuera del horario de prevención.
 - **Carta Gantt.** Hoy la carta existe solo en PDF. En esta etapa el supervisor registra el programa, adjunta el PDF y carga los trabajos. Queda planificado un importador que lea el PDF y proponga los trabajos para que el supervisor los revise y confirme antes de crearlos (nunca se crean órdenes sin confirmación).
 
+## Técnicos de horario administrativo (0.4.1)
+
+Pedido de Luis Sibada: los técnicos eléctricos y mecánicos que solo trabajan en horario administrativo (preventivo y apoyo) tienen usuario con los perfiles "Técnico eléctrico (horario administrativo)" y "Técnico mecánico (horario administrativo)". Ejecutan órdenes de trabajo con LOTO completo y ven fallas, llamados y bloqueos activos, pero no reciben alertas de falla ni pueden aceptar o tomar solicitudes. Para esto se separó el permiso `orden.ejecutar` de `solicitud.atender` y se agregó `loto.ver` (consulta de bloqueos). Migración `008_tecnico_administrativo.sql`.
+
 ## Archivos creados o modificados
 
 - `db/migrations/007_supervision.sql`.
@@ -38,9 +42,9 @@ Tablas nuevas: `maquina_lectura` (lecturas que nunca disminuyen), `plan_preventi
 
 ## Pruebas realizadas
 
-**Automáticas (Vitest contra PostgreSQL 16): 85 de 85 pasan.** `supervision.test.ts` (8): panel y permisos; asignar, reasignar con motivo e iniciar; cambio de prioridad; el administrador no puede aceptar (403); preventivo con LOTO (sin firma no inicia ni por API ni por SQL, firma de prevención, el técnico ejecutor no puede firmar, ejecución con clave, siguiente orden generada); orden sin LOTO, reprogramación de orden atrasada con incumplimiento, avisos próximos y atrasados e indicadores; plan por horas; programa de mantención con PDF adjunto visible para el técnico y no para el operador.
+**Automáticas (Vitest contra PostgreSQL 16): 86 de 86 pasan** (incluye la prueba del técnico de horario administrativo). `supervision.test.ts` (8): panel y permisos; asignar, reasignar con motivo e iniciar; cambio de prioridad; el administrador no puede aceptar (403); preventivo con LOTO (sin firma no inicia ni por API ni por SQL, firma de prevención, el técnico ejecutor no puede firmar, ejecución con clave, siguiente orden generada); orden sin LOTO, reprogramación de orden atrasada con incumplimiento, avisos próximos y atrasados e indicadores; plan por horas; programa de mantención con PDF adjunto visible para el técnico y no para el operador.
 
-**Navegador real (Chrome), sin errores de consola:** etapas 1, 2 y 3, LOTO autoverificado, toma de solicitud (el supervisor asigna a un técnico que no llega y otro técnico la toma con motivo) y etapa 4 (8 de 8): panel de planta → plan preventivo mensual con PDF y LOTO → orden generada en la agenda → programa "Detención H2-H3" con carta Gantt y un trabajo → la técnica comienza y declara bloqueos (no puede iniciar sin firma) → la prevencionista firma desde su bandeja → la técnica finaliza con PIN y se genera la orden del mes siguiente → indicadores.
+**Navegador real (Chrome), sin errores de consola:** etapas 1, 2 y 3, LOTO autoverificado, toma de solicitud (el supervisor asigna a un técnico que no llega y otro técnico la toma con motivo) y etapa 4 (9 de 9, incluida la técnica de horario administrativo): panel de planta → plan preventivo mensual con PDF y LOTO → orden generada en la agenda → programa "Detención H2-H3" con carta Gantt y un trabajo → la técnica comienza y declara bloqueos (no puede iniciar sin firma) → la prevencionista firma desde su bandeja → la técnica finaliza con PIN y se genera la orden del mes siguiente → indicadores.
 
 ## Errores encontrados y corregidos
 
@@ -59,7 +63,8 @@ Tablas nuevas: `maquina_lectura` (lecturas que nunca disminuyen), `plan_preventi
 
 ## Instrucciones para probar
 
-1. `git pull`, `npm install`, `npm run build`, `npm run db:migrate` (aplica la 007) y reiniciar SIGI.
+1. `git pull`, `npm install`, `npm run build`, `npm run db:migrate` (aplica la 007 y la 008) y reiniciar SIGI.
+   Para un técnico de horario administrativo: Usuarios → nuevo usuario con el perfil "Técnico eléctrico (horario administrativo)" o "mecánico", su especialidad y alcance en la planta.
 2. Como administrador: cree un supervisor (perfil Supervisor eléctrico o mecánico, con especialidad) y asígnelo en Responsabilidades.
 3. Supervisor: "Supervisión" para el panel; desde una solicitud nueva, "Asignar técnico (supervisión)".
 4. Supervisor: "Preventivo y órdenes → Planes preventivos → Nuevo plan" con primera ejecución hoy; la orden aparece en la agenda y en el panel del técnico.

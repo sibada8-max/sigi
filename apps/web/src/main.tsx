@@ -50,10 +50,10 @@ createRoot(document.getElementById('root')!).render(
               <Route path="solicitudes/:id" element={<Requiere permisos={['solicitud.ver']}><DetalleSolicitud /></Requiere>} />
               <Route path="mantenimiento" element={<Requiere permisos={['solicitud.atender']}><Mantenimiento /></Requiere>} />
               <Route path="supervision" element={<Requiere permisos={['supervision.panel']}><Supervision /></Requiere>} />
-              <Route path="preventivo" element={<Requiere permisos={['preventivo.gestionar', 'solicitud.atender', 'supervision.panel']}><Preventivo /></Requiere>} />
-              <Route path="ordenes/:id" element={<Requiere permisos={['preventivo.gestionar', 'solicitud.atender', 'supervision.panel', 'loto.autorizar']}><DetalleOrden /></Requiere>} />
-              <Route path="programas/:id" element={<Requiere permisos={['preventivo.gestionar', 'solicitud.atender', 'supervision.panel']}><DetallePrograma /></Requiere>} />
-              <Route path="loto" element={<Requiere permisos={['loto.autorizar']}><Loto /></Requiere>} />
+              <Route path="preventivo" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel']}><Preventivo /></Requiere>} />
+              <Route path="ordenes/:id" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel', 'loto.autorizar']}><DetalleOrden /></Requiere>} />
+              <Route path="programas/:id" element={<Requiere permisos={['preventivo.gestionar', 'orden.ejecutar', 'supervision.panel']}><DetallePrograma /></Requiere>} />
+              <Route path="loto" element={<Requiere permisos={['loto.autorizar', 'loto.ver']}><Loto /></Requiere>} />
               <Route path="notificaciones" element={<Notificaciones />} />
               <Route path="turnos" element={<CalendarioTurnos />} />
               <Route path="admin/alertas" element={<Requiere permisos={['admin.notificaciones.configurar']}><PoliticaAlertas /></Requiere>} />

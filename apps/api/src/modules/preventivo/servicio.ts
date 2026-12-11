@@ -71,7 +71,7 @@ export async function destinatariosOrden(trx: Trx | Db, o: { maquina_id: string;
   const dest: { usuarioId: string; motivo: MotivoDestino }[] = [];
   if (o.responsable_id) dest.push({ usuarioId: o.responsable_id, motivo: 'RESPONSABLE' });
   else {
-    const r = await sql<{ id: string }>`SELECT u.id FROM usuario u WHERE u.activo AND sigi_tiene_permiso(u.id, 'solicitud.atender') AND u.especialidad_id IS NOT NULL
+    const r = await sql<{ id: string }>`SELECT u.id FROM usuario u WHERE u.activo AND sigi_tiene_permiso(u.id, 'orden.ejecutar') AND u.especialidad_id IS NOT NULL
         AND (${o.especialidad_id}::uuid IS NULL OR u.especialidad_id = ${o.especialidad_id}::uuid) AND sigi_alcance_vigente(u.id, ${o.maquina_id}::uuid)`.execute(trx);
     for (const x of r.rows) dest.push({ usuarioId: x.id, motivo: 'ESPECIALIDAD' });
   }
