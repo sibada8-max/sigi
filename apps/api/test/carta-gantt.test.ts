@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
 import { Cliente, clienteCon, crearEstructura, nuevaApp } from './ayudas';
-import { interpretarCartaGantt, personasEjecutores, siglasMaquina, textosPdf } from '../src/modules/preventivo/carta-gantt';
+import { especialidadPorTexto, interpretarCartaGantt, personasEjecutores, siglasMaquina, textosPdf, tokensMaquina } from '../src/modules/preventivo/carta-gantt';
 
 /** PDF mínimo con textos en posiciones fijas (como la carta Gantt de la planta), para no depender de archivos reales. */
 function pdfConTextos(textos: [number, number, string][]): Buffer {
@@ -62,6 +62,14 @@ describe('Lectura de la carta Gantt (PDF)', () => {
     expect(siglasMaquina('Hartmann 2', 'HAR-02')).toContain('H2');
     expect(personasEjecutores('J.PAIS/S. SALINAS')).toEqual([{ inicial: 'J', apellido: 'PAIS' }, { inicial: 'S', apellido: 'SALINAS' }]);
     expect(personasEjecutores('ELECTRICO TURNO')).toEqual([]);
+    expect([...tokensMaquina('LUBRICACION PLACAS H2/H3')]).toEqual(['H2', 'H3']);
+    expect([...tokensMaquina('PALANQUEO H2/3')]).toEqual(['H2', 'H3']);
+    expect([...tokensMaquina('PROGRAMA DE MANTENCION H2_11-12-2026')]).toEqual(['H2']);
+    expect([...tokensMaquina('BOMBA 1208 CAMBIO DE ACEITE')]).toEqual([]);
+    expect(tokensMaquina('REVISION HARTMANN 2').has('HARTMANN2')).toBe(true);
+    expect(especialidadPorTexto('CAMBIO DE RODAMIENTOS')).toBe('MEC');
+    expect(especialidadPorTexto('BLOQUE ELECTRICO DE BOMBAS')).toBe('ELEC');
+    expect(especialidadPorTexto('MEDICION DE GAP')).toBeNull();
   });
 });
 
@@ -138,5 +146,116 @@ describe('Importar la carta Gantt como programa de mantención', () => {
     const otro = await clienteCon(app, ['SUPERVISOR_MECANICO'], { alcances: [{ planta_id: e.planta.id }], especialidad: 'MEC' });
     const up = await subir(sup.c, pdfConTextos(carta('X')), 'c.pdf');
     expect((await otro.c.post('/api/programas/importar/analizar', { archivo_id: up.json().id })).statusCode).toBe(404);
+  });
+});
+
+/** Carta de dos máquinas, como la "PLANIFICACION TRABAJOS H2/H3" de la planta (11-12-2026). */
+const cartaDos = (bomba: string): [number, number, string][] => [
+  [56, 521, 'PLANIFICACION TRABAJOS K77/K78'], [131, 499, 'PROGRAMA DE MANTENCION K77_16-12-2026'],
+  ...encabezado.slice(2),
+  [184, 477, 'MANT VARIAS'], [572, 478, 'X'], [582, 478, 'X'], [594, 478, 'X'], [605, 478, 'X'],
+  [80, 470, 'MAQUINA K77/K78'],
+  [80, 457, 'MOLDEADORA'],
+  [80, 450, 'LUBRICACION PLACAS K77/K78'], [340, 450, 'MOLDEADORA'], [423, 451, 'G.GARRIDO'], [492, 451, '1'], [510, 451, '1'],
+  [80, 444, 'INSTALACION PRUEBA DE BOTADORES'], [340, 444, 'MOLDEADORA'], [423, 444, 'R.COLLIO'], [492, 444, '1'], [510, 444, '1'],
+  [80, 431, 'STACKER K78'],
+  [80, 424, 'BLOQUEO STACKER'], [346, 424, 'STACKER'], [411, 424, 'ELECTRICO TURNO'], [492, 424, '1'], [510, 424, '1'],
+  [80, 417, 'SOLDAR GUIA DE STACKER'], [346, 417, 'STACKER'], [423, 417, 'G.GARRIDO'], [492, 417, '1'], [510, 417, '1'],
+  [80, 391, 'PPREPARACION PASTA'],
+  [80, 384, bomba], [348, 384, 'P.PASTA'], [425, 384, 'P.ULLOA'], [492, 384, '2'], [510, 384, '2'],
+];
+
+describe('Lectura completa de la carta Gantt: SIGI organiza los trabajos por máquina y aprende lo que la carta no dice', () => {
+  it('jornada general, sección MAQUINA, filas para dos máquinas, filas ambiguas marcadas y lo aprendido en la confirmación', async () => {
+    const e = await crearEstructura(admin, 'CG3');
+    const k77 = (await admin.post('/api/admin/maquinas', { area_id: e.area.id, codigo: 'KS-77B', nombre: 'Kestrel 77' })).json();
+    const k78 = (await admin.post('/api/admin/maquinas', { area_id: e.area.id, codigo: 'KS-78B', nombre: 'Kestrel 78' })).json();
+    const alc = [{ planta_id: e.planta.id }];
+    const gatica = await clienteCon(app, ['TECNICO_MECANICO'], { alcances: alc, especialidad: 'MEC' });
+    await app.db.updateTable('usuario').set({ nombres: 'Gonzalo', apellidos: 'Garrido Rojas' }).where('id', '=', gatica.id).execute();
+    const colio = await clienteCon(app, ['TECNICO_MECANICO_ADM'], { alcances: alc, especialidad: 'MEC' });
+    await app.db.updateTable('usuario').set({ nombres: 'Rodrigo', apellidos: 'Colio' }).where('id', '=', colio.id).execute();
+    const ulloa = await clienteCon(app, ['TECNICO_MECANICO_ADM'], { alcances: alc, especialidad: 'MEC' });
+    await app.db.updateTable('usuario').set({ nombres: 'Felipe', apellidos: 'Ulloa Soto' }).where('id', '=', ulloa.id).execute();
+    const sup = await clienteCon(app, ['SUPERVISOR_MECANICO'], { alcances: alc, especialidad: 'MEC' });
+    const op = await clienteCon(app, ['OPERADOR'], { alcances: alc });
+
+    const analizar = async (bomba: string) => {
+      const up = await subir(sup.c, pdfConTextos(cartaDos(bomba)), 'H2-H3.pdf');
+      const r = await sup.c.post('/api/programas/importar/analizar', { archivo_id: up.json().id });
+      expect(r.statusCode).toBe(200);
+      return { archivo_id: up.json().id as string, p: r.json() };
+    };
+    const { archivo_id, p } = await analizar('BOMBA 1208 CAMBIO DE ACEITE');
+    expect(p.jornada).toEqual({ inicio: '09:00', fin: '13:00' });
+    expect(p.contexto.map((m: { id: string }) => m.id).sort()).toEqual([k77.id, k78.id].sort());
+    expect(p.filas_carta).toBe(5);
+    const por = (d: string) => p.lineas.filter((l: { descripcion: string }) => l.descripcion === d);
+    // "K77/K78" en la tarea: un trabajo por máquina (cada uno con su LOTO), con el horario de la jornada.
+    const lub = por('LUBRICACION PLACAS K77/K78');
+    expect(lub.map((l: { maquina_id: string }) => l.maquina_id)).toEqual([k77.id, k78.id]);
+    expect(lub[0]).toMatchObject({ fila: 1, division: { parte: 1, de: 2 }, origen_maquina: 'LINEA', grupo: 'MAQUINA K77/K78', hora_inicio: '09:00', hora_fin: '13:00',
+      horario_jornada: true, responsable_id: gatica.id, requiere_loto: true, revisar: [] });
+    // Sin siglas en la tarea ni en el equipo, y la carta es de dos máquinas: queda para revisión, sin máquina inventada.
+    const bot = por('INSTALACION PRUEBA DE BOTADORES')[0];
+    expect(bot).toMatchObject({ maquina_id: null, responsable_id: colio.id });
+    expect(bot.revisar.join(' ')).toMatch(/no indica si es Kestrel 77 \/ Kestrel 78/);
+    expect(bot.revisar.join(' ')).toMatch(/R\. COLLIO.*nombre parecido/);
+    expect(por('SOLDAR GUIA DE STACKER')[0]).toMatchObject({ maquina_id: k78.id, origen_maquina: 'EQUIPO', revisar: [] });
+    expect(por('BLOQUEO STACKER')[0]).toMatchObject({ maquina_id: k78.id, incluir: false, especialidad_id: expect.any(String) });
+    const bom = por('BOMBA 1208 CAMBIO DE ACEITE')[0];
+    expect(bom).toMatchObject({ maquina_id: null, sin_usuario: ['P. ULLOA'], duracion_estimada_min: 120 });
+    expect(bom.revisar).toHaveLength(1);
+
+    // El supervisor elige una vez lo que faltaba y confirma; SIGI lo recuerda.
+    const elegida: Record<string, string> = { 'INSTALACION PRUEBA DE BOTADORES': k78.id, 'BOMBA 1208 CAMBIO DE ACEITE': k77.id };
+    const incluidas = p.lineas.filter((l: { incluir: boolean }) => l.incluir);
+    const ordenes = incluidas.map((l: Record<string, any>) => ({
+      maquina_id: l.maquina_id ?? elegida[l.descripcion], titulo: l.descripcion, descripcion: l.descripcion_orden, especialidad_id: l.especialidad_id,
+      responsable_id: l.descripcion.startsWith('BOMBA') ? ulloa.id : l.responsable_id, fecha_programada: p.fecha, duracion_estimada_min: l.duracion_estimada_min,
+      requiere_loto: true, equipo: l.equipo, ejecutores: l.ejecutores, hora_inicio: l.hora_inicio, hora_fin: l.hora_fin, carta_fila: l.fila,
+    }));
+    const aprendizaje = {
+      contexto: p.contexto.map((m: { id: string }) => m.id),
+      tareas: incluidas.filter((l: { origen_maquina: string | null }) => !l.origen_maquina).map((l: Record<string, any>) => ({ equipo: l.equipo, descripcion: l.descripcion, maquina_id: elegida[l.descripcion] })),
+      personas: [{ texto: 'P. ULLOA', usuario_id: ulloa.id }],
+    };
+    // Un usuario que no es técnico no se puede "aprender" como ejecutor.
+    const malo = await sup.c.post('/api/programas/importar/confirmar', { programa: { titulo: 'Detención K77/K78', fecha: p.fecha, archivo_id }, ordenes,
+      aprendizaje: { ...aprendizaje, personas: [{ texto: 'P. ULLOA', usuario_id: op.id }] } });
+    expect(malo.statusCode).toBe(400);
+    const ok = await sup.c.post('/api/programas/importar/confirmar', { programa: { titulo: 'Detención K77/K78', fecha: p.fecha, archivo_id }, ordenes, aprendizaje });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json().ordenes).toBe(5);
+    const filas = await app.db.selectFrom('orden_trabajo').select(['titulo', 'carta_fila', 'maquina_id']).where('programa_id', '=', ok.json().id).execute();
+    expect(filas.filter((f) => f.titulo.startsWith('LUBRICACION')).map((f) => f.carta_fila)).toEqual([1, 1]);
+    const ev = await app.db.selectFrom('evento').select('tipo').where('entidad_id', '=', ok.json().id).execute();
+    expect(ev.map((x) => x.tipo)).toContain('CARTA_CONOCIMIENTO');
+
+    // La misma carta otra vez: sale sola, sin filas para revisar (salvo el nombre parecido).
+    const dos = (await analizar('BOMBA 1208 CAMBIO DE ACEITE')).p;
+    const bot2 = dos.lineas.find((l: { descripcion: string }) => l.descripcion === 'INSTALACION PRUEBA DE BOTADORES');
+    expect(bot2).toMatchObject({ maquina_id: k78.id, origen_maquina: 'APRENDIDO_TAREA' });
+    const bom2 = dos.lineas.find((l: { descripcion: string }) => l.descripcion.startsWith('BOMBA'));
+    expect(bom2).toMatchObject({ maquina_id: k77.id, origen_maquina: 'APRENDIDO_TAREA', responsable_id: ulloa.id, sin_usuario: [], revisar: [] });
+    expect(bom2.personas[0]).toMatchObject({ origen: 'APRENDIDO', usuario_id: ulloa.id });
+
+    // Otra tarea del mismo equipo: se sugiere la máquina aprendida para el equipo, pero se marca para revisión.
+    const tres = (await analizar('BOMBA 1209 CAMBIO DE EMPAQUETADURA')).p;
+    const bom3 = tres.lineas.find((l: { descripcion: string }) => l.descripcion.startsWith('BOMBA'));
+    expect(bom3).toMatchObject({ maquina_id: k77.id, origen_maquina: 'APRENDIDO_EQUIPO' });
+    expect(bom3.revisar.join(' ')).toMatch(/cartas anteriores/);
+
+    // Lo aprendido se puede revisar y olvidar (sin borrar: queda en la auditoría).
+    const con = (await sup.c.get('/api/programas/conocimiento')).json();
+    const eq = con.find((c: { tipo: string; clave: string }) => c.tipo === 'EQUIPO' && c.clave === 'PPREPARACION PASTA');
+    expect(eq).toMatchObject({ maquina: 'Kestrel 77', contexto: expect.stringContaining('Kestrel 78') });
+    expect(con.find((c: { tipo: string }) => c.tipo === 'PERSONA')).toMatchObject({ clave: 'P ULLOA', usuario: 'Felipe Ulloa Soto' });
+    expect(con.find((c: { tipo: string; clave: string }) => c.tipo === 'EQUIPO' && c.clave === 'MOLDEADORA')).toBeUndefined();
+    expect((await op.c.post(`/api/programas/conocimiento/${eq.id}/olvidar`, {})).statusCode).toBe(403);
+    expect((await sup.c.post(`/api/programas/conocimiento/${eq.id}/olvidar`, {})).statusCode).toBe(200);
+    const cuatro = (await analizar('BOMBA 1209 CAMBIO DE EMPAQUETADURA')).p;
+    expect(cuatro.lineas.find((l: { descripcion: string }) => l.descripcion.startsWith('BOMBA'))).toMatchObject({ maquina_id: null });
+    expect((await app.db.selectFrom('carta_conocimiento').select('activo').where('id', '=', eq.id).executeTakeFirstOrThrow()).activo).toBe(false);
   });
 });

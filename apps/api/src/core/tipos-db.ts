@@ -125,7 +125,7 @@ export interface DB {
   repuesto: RepuestoT; repuesto_usado: RepuestoUsadoT; permiso_loto: PermisoLotoT; configuracion_loto: ConfiguracionLotoT; politica_alerta: PoliticaAlertaT;
   notificacion: NotificacionT; notificacion_destinatario: NotificacionDestinatarioT; suscripcion_push: SuscripcionPushT;
   horario_turno: HorarioTurnoT; rotacion_turno: RotacionTurnoT; rotacion_dia: RotacionDiaT; calendario_cambio: CalendarioCambioT;
-  maquina_lectura: MaquinaLecturaT; plan_preventivo: PlanPreventivoT; orden_trabajo: OrdenTrabajoT; orden_repuesto: OrdenRepuestoT; programa_mantencion: ProgramaMantencionT;
+  maquina_lectura: MaquinaLecturaT; plan_preventivo: PlanPreventivoT; orden_trabajo: OrdenTrabajoT; orden_repuesto: OrdenRepuestoT; programa_mantencion: ProgramaMantencionT; carta_conocimiento: CartaConocimientoT;
   matriz_riesgo: MatrizRiesgoT; matriz_peligro: MatrizPeligroT; matriz_maquina: MatrizMaquinaT; procedimiento_trabajo: ProcedimientoTrabajoT;
   procedimiento_maquina: ProcedimientoMaquinaT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
   loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
@@ -198,6 +198,7 @@ export interface OrdenTrabajoT {
   reprogramada_desde: string | null; aviso_proximo_en: TsNull; aviso_atraso_en: TsNull; creada_por: string | null; creada_en: Auto<Date>; actualizado_en: Auto<Date>;
   programa_id: string | null; equipo: string | null; ejecutores: string | null; hora_inicio: string | null; hora_fin: string | null;
   matriz_familia_id: string | null; procedimiento_familia_id: string | null; matriz_aplicada_id: string | null; procedimiento_aplicado_id: string | null;
+  carta_fila: number | null;
 }
 export interface OrdenRepuestoT {
   id: Auto<string>; orden_id: string; repuesto_id: string | null; descripcion: string; cantidad: Numero; unidad: string; registrado_en: Auto<Date>;
@@ -205,6 +206,12 @@ export interface OrdenRepuestoT {
 export interface ProgramaMantencionT {
   id: Auto<string>; codigo: string; titulo: string; fecha: string; descripcion: string | null; requisitos_produccion: Generated<string[]>; archivo_id: string | null;
   creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+
+export interface CartaConocimientoT {
+  id: Auto<string>; planta_id: string; tipo: 'TAREA' | 'EQUIPO' | 'PERSONA'; contexto: Generated<string>; clave: string; maquina_id: string | null; usuario_id: string | null;
+  veces: Generated<number>; activo: Generated<boolean>; aprendido_por: string; aprendido_en: Auto<Date>; actualizado_en: Auto<Date>;
+  olvidado_por: string | null; olvidado_en: TsNull; ultimo_programa_id: string | null;
 }
 
 export type EstadoDocumento = 'BORRADOR' | 'VIGENTE' | 'OBSOLETA';

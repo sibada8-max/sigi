@@ -259,6 +259,7 @@ function Programas() {
       <MensajeError error={q.error} />
       {puede('preventivo.gestionar') && <div className="acciones" style={{ marginBottom: 12 }}>
         <Link className="btn" to="/app/programas/importar">Importar carta Gantt (PDF)</Link>
+        <Link className="btn secundario" to="/app/programas/aprendido">Lo que SIGI aprendió de las cartas</Link>
         <button className="btn secundario" onClick={() => setNuevo(true)}>Nuevo programa manual</button></div>}
       <div className="tarjeta tabla-caja" style={{ padding: 0 }}><table>
         <thead><tr><th>Programa</th><th>Fecha</th><th>Título</th><th>Trabajos</th><th>Carta Gantt</th><th>Creado por</th></tr></thead>

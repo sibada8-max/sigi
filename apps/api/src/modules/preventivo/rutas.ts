@@ -17,7 +17,7 @@ import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
 import { crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino, type MotivoDestino } from '../notificaciones/servicio';
 import { tecnicosPlanta } from '../supervision/rutas';
-import { interpretarCartaGantt, personasEjecutores, siglasMaquina, sinTildes, textosPdf } from './carta-gantt';
+import { claveTexto, interpretarCartaGantt, resolverCarta, textosPdf, type Conocimiento } from './carta-gantt';
 import { actualizarBaseContador, codigoOrden, codigoPlan, destinatariosOrden, esContador, generarOrdenes, ultimaLectura } from './servicio';
 
 const idParam = z.object({ id: z.string().uuid() });
@@ -671,43 +671,93 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     const plantas = [...new Set(maquinas.map((m) => m.planta_id))];
     const tecnicos = plantas.length ? (await sql<{ id: string; nombres: string; apellidos: string; especialidad_id: string | null }>`
       SELECT DISTINCT u.id, u.nombres, u.apellidos, u.especialidad_id FROM usuario u JOIN usuario_alcance ua ON ua.usuario_id = u.id
-       WHERE u.activo AND sigi_tiene_permiso(u.id, 'orden.ejecutar') AND ua.planta_id = ANY(${plantas}::uuid[])`.execute(db)).rows : [];
+       WHERE u.activo AND sigi_tiene_permiso(u.id, 'orden.ejecutar') AND ua.planta_id = ANY(${plantas}::uuid[])
+       ORDER BY u.apellidos, u.nombres`.execute(db)).rows : [];
+    const conocimiento: Conocimiento[] = plantas.length ? await db.selectFrom('carta_conocimiento')
+      .select(['tipo', 'contexto', 'clave', 'maquina_id', 'usuario_id']).where('activo', '=', true).where('planta_id', 'in', plantas).execute() : [];
     const esp = await db.selectFrom('especialidad').select(['id', 'codigo']).execute();
-    const espCodigo = (c: string) => esp.find((e) => e.codigo === c)?.id ?? null;
-    const siglas = maquinas.map((m) => ({ id: m.id, siglas: siglasMaquina(m.nombre, m.codigo) }));
-    const maquinasEn = (texto: string | null) => {
-      const plano = (texto ?? '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const tokens = new Set(plano.match(/(?<![A-Z0-9])[A-Z]+\d+(?![0-9])/g) ?? []);
-      return [...new Set(siglas.filter((m) => m.siglas.some((x) => tokens.has(x))).map((m) => m.id))];
-    };
-    const delTitulo = maquinasEn(carta.titulo);
-    const lineas = carta.lineas.map((l, i) => {
-      const enLinea = maquinasEn(l.descripcion); const enEquipo = maquinasEn(l.equipo);
-      const maquina_id = enLinea.length === 1 ? enLinea[0]! : enEquipo.length === 1 ? enEquipo[0]! : delTitulo.length === 1 ? delTitulo[0]! : null;
-      const personas = personasEjecutores(l.ejecutores).map((p) => {
-        const cand = tecnicos.filter((t) => sinTildes(t.apellidos).split(' ')[0] === sinTildes(p.apellido).split(' ')[0]
-          && (!p.inicial || sinTildes(t.nombres).startsWith(p.inicial)));
-        return { texto: `${p.inicial ? `${p.inicial}. ` : ''}${p.apellido}`, usuario: cand.length === 1 ? cand[0]! : null };
-      });
-      const responsable = personas.find((p) => p.usuario)?.usuario ?? null;
-      const especialidad_id = responsable?.especialidad_id
-        ?? (/ELECTRIC/i.test(l.ejecutores ?? '') ? espCodigo('ELEC') : /MECANIC/i.test(l.ejecutores ?? '') ? espCodigo('MEC') : null);
-      const bloqueoPrevio = carta.lineas.find((b) => b.es_bloqueo && b.equipo === l.equipo && b !== l);
+    const espCodigo = (c: string | null) => (c ? esp.find((e) => e.codigo === c)?.id ?? null : null);
+    const { contexto, lineas: resueltas } = resolverCarta(carta, maquinas, tecnicos, conocimiento);
+    const lineas = resueltas.map((l, i) => {
+      const conUsuario = l.personas.filter((p) => p.usuario);
+      const responsable = conUsuario[0]?.usuario ?? null;
+      const especialidad_id = responsable?.especialidad_id ?? espCodigo(l.especialidad);
+      const bloqueoPrevio = carta.lineas.find((b) => b.es_bloqueo && b.equipo === l.equipo && b.grupo === l.grupo && b.descripcion !== l.descripcion);
       const detalle = [l.seccion ? `Sección: ${l.seccion}` : null, l.n_ejecutores ? `Ejecutores: ${l.n_ejecutores}` : null,
-        l.orden_servicio ? `Nº OS: ${l.orden_servicio}` : null,
+        l.orden_servicio ? `Nº OS: ${l.orden_servicio}` : null, `Fila ${l.fila} de la carta Gantt`,
+        l.division ? `La carta la indica para ${l.division.de} máquinas; esta es la parte ${l.division.parte} de ${l.division.de}` : null,
         bloqueoPrevio && !l.es_bloqueo ? `Bloqueo previo en la carta: ${bloqueoPrevio.descripcion} (${bloqueoPrevio.ejecutores ?? 'sin ejecutor'})` : null].filter(Boolean).join(' · ');
       return {
-        n: i + 1, ...l, incluir: !l.es_bloqueo, maquina_id, responsable_id: responsable?.id ?? null, especialidad_id,
-        ejecutores_ids: [...new Set(personas.filter((p) => p.usuario && p.usuario.id !== responsable?.id).map((p) => p.usuario!.id))],
-        sin_usuario: personas.filter((p) => !p.usuario).map((p) => p.texto),
+        n: i + 1, ...l, incluir: !l.es_bloqueo, responsable_id: responsable?.id ?? null, especialidad_id,
+        especialidad_supuesta: !responsable?.especialidad_id && l.especialidad_supuesta,
+        ejecutores_ids: [...new Set(conUsuario.filter((p) => p.usuario!.id !== responsable?.id).map((p) => p.usuario!.id))],
+        sin_usuario: l.personas.filter((p) => !p.usuario).map((p) => p.texto),
         duracion_estimada_min: l.horas ? Math.round(l.horas * 60) : 60, duracion_supuesta: !l.horas, requiere_loto: true,
         descripcion_orden: detalle || null,
-        personas: personas.map((p) => ({ texto: p.texto, usuario: p.usuario ? `${p.usuario.nombres} ${p.usuario.apellidos}` : null })),
+        personas: l.personas.map((p) => ({ texto: p.texto, usuario_id: p.usuario?.id ?? null, usuario: p.usuario ? `${p.usuario.nombres} ${p.usuario.apellidos}` : null, origen: p.origen })),
       };
     });
     return { archivo: { id: a.id, nombre: a.nombre_original }, titulo: carta.titulo, fecha: carta.fecha, encabezados: carta.encabezados,
-      requisitos_produccion: carta.requisitos_produccion, advertencias: carta.advertencias, lineas };
+      requisitos_produccion: carta.requisitos_produccion, advertencias: carta.advertencias, jornada: carta.jornada,
+      contexto: contexto.map((id) => ({ id, nombre: maquinas.find((m) => m.id === id)!.nombre })),
+      tecnicos: tecnicos.map((t) => ({ id: t.id, nombre: `${t.nombres} ${t.apellidos}` })),
+      filas_carta: carta.lineas.length, lineas };
   });
+
+  /**
+   * Guarda lo que el supervisor decidió donde la carta no alcanzaba, para que la próxima carta salga sola.
+   * Solo máquinas visibles para el supervisor y técnicos que pueden ejecutar órdenes en esa planta.
+   */
+  async function aprenderDeCarta(trx: Trx, u: UsuarioSesion, programaId: string, d: z.infer<typeof esquemaConfirmarCarta>, ip: string) {
+    const a = d.aprendizaje!;
+    const contexto = [...new Set(a.contexto)].sort().join(',');
+    const maqs = await consultaMaquinas(trx as unknown as Db, u).clearSelect().select(['m.id', 'nv.planta_id']).execute();
+    const plantaDe = (id: string) => maqs.find((m) => m.id === id)?.planta_id;
+    const guardar = async (tipo: Conocimiento['tipo'], planta_id: string, ctx: string, clave: string, valor: { maquina_id?: string; usuario_id?: string }) => {
+      const prev = await trx.selectFrom('carta_conocimiento').select(['id', 'maquina_id', 'usuario_id']).where('activo', '=', true)
+        .where('planta_id', '=', planta_id).where('tipo', '=', tipo).where('contexto', '=', ctx).where('clave', '=', clave).executeTakeFirst();
+      if (prev && (prev.maquina_id ?? null) === (valor.maquina_id ?? null) && (prev.usuario_id ?? null) === (valor.usuario_id ?? null)) {
+        await trx.updateTable('carta_conocimiento').set({ veces: sql`veces + 1`, actualizado_en: sql`now()`, ultimo_programa_id: programaId }).where('id', '=', prev.id).execute();
+        return;
+      }
+      if (prev) {
+        // El supervisor corrigió lo aprendido: la entrada anterior se desactiva (queda su historia) y rige la nueva.
+        await trx.updateTable('carta_conocimiento').set({ activo: false, olvidado_por: u.id, olvidado_en: sql`now()` }).where('id', '=', prev.id).execute();
+      }
+      await trx.insertInto('carta_conocimiento').values({ planta_id, tipo, contexto: ctx, clave, maquina_id: valor.maquina_id ?? null, usuario_id: valor.usuario_id ?? null,
+        aprendido_por: u.id, ultimo_programa_id: programaId }).execute();
+    };
+    let n = 0;
+    const porEquipo = new Map<string, Set<string>>();
+    for (const t of a.tareas) {
+      const planta = plantaDe(t.maquina_id);
+      if (!planta) throw new ErrorSigi(400, 'VALIDACION', 'Máquina inválida en lo aprendido de la carta');
+      await guardar('TAREA', planta, contexto, `${claveTexto(t.equipo)}|${claveTexto(t.descripcion)}`, { maquina_id: t.maquina_id }); n++;
+      if (t.equipo && claveTexto(t.equipo)) {
+        const k = claveTexto(t.equipo);
+        porEquipo.set(k, (porEquipo.get(k) ?? new Set()).add(t.maquina_id));
+      }
+    }
+    // Un equipo se recuerda solo si todas sus tareas de esta carta (también las que la carta sí decía) fueron a la misma máquina.
+    for (const o of d.ordenes) {
+      const k = claveTexto(o.equipo);
+      if (k && porEquipo.has(k)) porEquipo.get(k)!.add(o.maquina_id);
+    }
+    for (const [equipo, ids] of porEquipo) {
+      if (ids.size !== 1) continue;
+      const id = [...ids][0]!;
+      await guardar('EQUIPO', plantaDe(id)!, contexto, equipo, { maquina_id: id }); n++;
+    }
+    const plantas = [...new Set(maqs.map((m) => m.planta_id))];
+    for (const p of a.personas) {
+      const t = await sql<{ planta_id: string }>`SELECT ua.planta_id FROM usuario u JOIN usuario_alcance ua ON ua.usuario_id = u.id
+        WHERE u.id = ${p.usuario_id} AND u.activo AND sigi_tiene_permiso(u.id, 'orden.ejecutar') AND ua.planta_id = ANY(${plantas}::uuid[])`.execute(trx);
+      if (!t.rows.length) throw new ErrorSigi(400, 'VALIDACION', `"${p.texto}": el usuario elegido no es un técnico de la planta`);
+      for (const planta of new Set(t.rows.map((r) => r.planta_id))) { await guardar('PERSONA', planta, '', claveTexto(p.texto), { usuario_id: p.usuario_id }); n++; }
+    }
+    if (n) await registrarEvento(trx, { tipo: 'CARTA_CONOCIMIENTO', usuarioId: u.id, entidad: 'programa_mantencion', entidadId: programaId,
+      observaciones: `SIGI recordará ${a.tareas.length} tarea(s) y ${a.personas.length} nombre(s) para las próximas cartas`, datos: { tareas: a.tareas.length, personas: a.personas.length, contexto }, ip });
+  }
 
   /** Crea el programa y las órdenes que el supervisor revisó y confirmó, todo o nada. */
   app.post('/programas/importar/confirmar', { preHandler: gestionar }, async (req, reply) => {
@@ -717,7 +767,10 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const ordenes = [];
       for (const [i, o] of d.ordenes.entries()) {
         try {
-          ordenes.push(await crearOrden(trx, u, { ...o, programa_id: p.id, fecha_programada: p.fecha }, req.ip, p.fecha));
+          const { carta_fila, ...datosOrden } = o;
+          const creada = await crearOrden(trx, u, { ...datosOrden, programa_id: p.id, fecha_programada: p.fecha }, req.ip, p.fecha);
+          if (carta_fila) await trx.updateTable('orden_trabajo').set({ carta_fila }).where('id', '=', creada.id).execute();
+          ordenes.push(creada);
         } catch (e) {
           if (e instanceof ErrorSigi && e.detalles && typeof e.detalles === 'object' && 'campos' in e.detalles) {
             const campos = Object.fromEntries(Object.entries((e.detalles as { campos: Record<string, string> }).campos).map(([k, v]) => [`ordenes.${i}.${k}`, v]));
@@ -726,9 +779,37 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
           throw e;
         }
       }
+      if (d.aprendizaje) await aprenderDeCarta(trx, u, p.id, d, req.ip);
       return { ...p, ordenes: ordenes.length };
     });
     return reply.status(201).send(r);
+  });
+
+  /** Lo que SIGI aprendió de las cartas Gantt (para revisarlo y olvidar lo que esté mal). */
+  app.get('/programas/conocimiento', { preHandler: gestionar }, async (req) => {
+    const u = req.usuario!;
+    const plantas = (await consultaMaquinas(db, u).clearSelect().select('nv.planta_id').execute()).map((m) => m.planta_id);
+    if (!plantas.length) return [];
+    const filas = await db.selectFrom('carta_conocimiento as c').innerJoin('usuario as a', 'a.id', 'c.aprendido_por')
+      .leftJoin('maquina as m', 'm.id', 'c.maquina_id').leftJoin('usuario as t', 't.id', 'c.usuario_id')
+      .select(['c.id', 'c.tipo', 'c.contexto', 'c.clave', 'c.veces', 'c.aprendido_en', 'c.actualizado_en', 'm.nombre as maquina',
+        sql<string | null>`t.nombres || ' ' || t.apellidos`.as('usuario'), sql<string>`a.nombres || ' ' || a.apellidos`.as('aprendido_por')])
+      .where('c.activo', '=', true).where('c.planta_id', 'in', [...new Set(plantas)]).orderBy('c.tipo').orderBy('c.clave').limit(1000).execute();
+    const ids = [...new Set(filas.flatMap((f) => (f.contexto ? f.contexto.split(',') : [])))];
+    const nombres = ids.length ? await db.selectFrom('maquina').select(['id', 'nombre']).where('id', 'in', ids).execute() : [];
+    return filas.map((f) => ({ ...f, contexto: f.contexto ? f.contexto.split(',').map((id) => nombres.find((n) => n.id === id)?.nombre ?? '?').join(' / ') : '' }));
+  });
+
+  app.post('/programas/conocimiento/:id/olvidar', { preHandler: gestionar }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    return enTransaccion(db, u.id, async (trx) => {
+      const plantas = (await consultaMaquinas(trx as unknown as Db, u).clearSelect().select('nv.planta_id').execute()).map((m) => m.planta_id);
+      const c = await trx.selectFrom('carta_conocimiento').select(['id', 'tipo', 'clave', 'planta_id']).where('id', '=', id).where('activo', '=', true).executeTakeFirst();
+      if (!c || !plantas.includes(c.planta_id)) throw noEncontrado('Dato aprendido');
+      await trx.updateTable('carta_conocimiento').set({ activo: false, olvidado_por: u.id, olvidado_en: sql`now()` }).where('id', '=', id).execute();
+      await registrarEvento(trx, { tipo: 'CARTA_CONOCIMIENTO_OLVIDADO', usuarioId: u.id, entidad: 'carta_conocimiento', entidadId: id, observaciones: `${c.tipo} · ${c.clave}`, ip: req.ip });
+      return { ok: true };
+    });
   });
 
   app.get('/programas/:id', { preHandler: ver }, async (req) => {
