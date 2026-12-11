@@ -1,0 +1,10 @@
+{
+  "name": "SIGI · Sistema Integral de Gestión Industrial",
+  "short_name": "SIGI",
+  "lang": "es",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b2545",
+  "theme_color": "#0b2545",
+  "icons": [{ "src": "/icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

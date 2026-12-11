@@ -2,6 +2,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
+import estaticos from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cargarConfig, type Config } from './core/config';
 import { crearDb, type Db } from './core/db';
 import { cargarSesion, COOKIE_SESION } from './core/acceso';
@@ -33,7 +36,15 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rateLimit, { global: false });
 
   app.setErrorHandler(manejarError);
-  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { codigo: 'NO_ENCONTRADO', mensaje: 'Ruta no encontrada' } }));
+  // En producción la API sirve también la aplicación web compilada (apps/web/dist), en el mismo origen.
+  const dirWeb = process.env.WEB_DIST ? resolve(process.env.WEB_DIST) : null;
+  const sirveWeb = !!dirWeb && existsSync(dirWeb);
+  if (sirveWeb) await app.register(estaticos, { root: dirWeb! });
+
+  app.setNotFoundHandler((req, reply) => {
+    if (sirveWeb && req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/assets/')) return reply.sendFile('index.html');
+    return reply.status(404).send({ error: { codigo: 'NO_ENCONTRADO', mensaje: 'Ruta no encontrada' } });
+  });
 
   // Protección CSRF: toda petición que modifica datos debe incluir la cabecera X-SIGI.
   // Un formulario de otro sitio no puede enviar cabeceras personalizadas sin pasar por CORS.

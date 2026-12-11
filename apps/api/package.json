@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "build": "tsup src/server.ts src/cli/migrate.ts src/cli/seed.ts --format esm --out-dir dist --clean --noExternal @sigi/shared",
+    "build": "tsup",
     "migrate": "tsx src/cli/migrate.ts",
     "seed": "tsx src/cli/seed.ts",
     "test": "vitest run",
@@ -16,6 +16,7 @@
     "@fastify/cookie": "^11.0.0",
     "@fastify/helmet": "^13.0.0",
     "@fastify/rate-limit": "^10.0.0",
+    "@fastify/static": "^8.3.0",
     "@node-rs/argon2": "^2.0.0",
     "@sigi/shared": "*",
     "fastify": "^5.2.0",

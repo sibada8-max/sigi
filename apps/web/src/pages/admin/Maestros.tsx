@@ -1,0 +1,152 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { NOMBRES_RESPONSABILIDAD, TIPOS_RESPONSABILIDAD } from '@sigi/shared';
+import { TablaMaestra, type CampoDef } from '../../components/TablaMaestra';
+import { api } from '../../lib/api';
+import type { Catalogo } from '../../lib/tipos';
+import { useSesion } from '../../lib/sesion';
+
+type ConNombre = { id: string; nombre: string };
+const nombre = (lista: ConNombre[], id: unknown) => lista.find((x) => x.id === id)?.nombre ?? '—';
+const opc = (lista: ConNombre[]) => lista.map((x) => ({ valor: x.id, texto: x.nombre }));
+const t = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v));
+
+const campoPlanta: CampoDef = { nombre: 'planta_id', etiqueta: 'Planta', tipo: 'select', obligatorio: true, opciones: (c) => opc(c.plantas) };
+
+function Pestanas({ items }: { items: { id: string; texto: string; contenido: JSX.Element }[] }) {
+  const [activa, setActiva] = useState(items[0]!.id);
+  return (
+    <>
+      <div className="pestanas" role="tablist">
+        {items.map((i) => (
+          <button key={i.id} role="tab" aria-selected={activa === i.id} className={activa === i.id ? 'activa' : ''} onClick={() => setActiva(i.id)}>{i.texto}</button>
+        ))}
+      </div>
+      {items.find((i) => i.id === activa)!.contenido}
+    </>
+  );
+}
+
+export function Estructura() {
+  const { puede } = useSesion();
+  const edita = puede('admin.estructura.gestionar');
+  return (
+    <Pestanas items={[
+      { id: 'plantas', texto: 'Plantas', contenido: (
+        <TablaMaestra titulo="Plantas" singular="Planta" femenino endpoint="/admin/plantas" puedeEditar={edita}
+          columnas={[{ titulo: 'Código', valor: (f) => t(f.codigo) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
+            { titulo: 'Zona horaria', valor: (f) => t(f.zona_horaria) }, { titulo: 'Dirección', valor: (f) => t(f.direccion) }]}
+          campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
+            { nombre: 'zona_horaria', etiqueta: 'Zona horaria', obligatorio: true, porDefecto: 'America/Santiago', ayuda: 'Ej.: America/Santiago. Define el turno vigente.' },
+            { nombre: 'direccion', etiqueta: 'Dirección' }]} />) },
+      { id: 'naves', texto: 'Naves', contenido: (
+        <TablaMaestra titulo="Naves" singular="Nave" femenino endpoint="/admin/naves" puedeEditar={edita}
+          columnas={[{ titulo: 'Planta', valor: (f, c) => nombre(c.plantas, f.planta_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
+            { titulo: 'Nombre', valor: (f) => t(f.nombre) }]}
+          campos={[campoPlanta, { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }]} />) },
+      { id: 'areas', texto: 'Áreas', contenido: (
+        <TablaMaestra titulo="Áreas" singular="Área" femenino endpoint="/admin/areas" puedeEditar={edita}
+          columnas={[{ titulo: 'Nave', valor: (f, c) => nombre(c.naves, f.nave_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
+            { titulo: 'Nombre', valor: (f) => t(f.nombre) }]}
+          campos={[{ nombre: 'nave_id', etiqueta: 'Nave', tipo: 'select', obligatorio: true,
+            opciones: (c) => c.naves.map((n) => ({ valor: n.id, texto: `${nombre(c.plantas, n.planta_id)} · ${n.nombre}` })) },
+          { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }]} />) },
+    ]} />
+  );
+}
+
+export function Organizacion() {
+  const { puede } = useSesion();
+  const edita = puede('admin.estructura.gestionar');
+  return (
+    <Pestanas items={[
+      { id: 'dep', texto: 'Departamentos', contenido: (
+        <TablaMaestra titulo="Departamentos" singular="Departamento" endpoint="/admin/departamentos" puedeEditar={edita}
+          columnas={[{ titulo: 'Planta', valor: (f, c) => nombre(c.plantas, f.planta_id) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) }]}
+          campos={[campoPlanta, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }]} />) },
+      { id: 'puestos', texto: 'Puestos de trabajo', contenido: (
+        <TablaMaestra titulo="Puestos de trabajo" singular="Puesto" endpoint="/admin/puestos" puedeEditar={edita}
+          columnas={[{ titulo: 'Departamento', valor: (f, c) => nombre(c.departamentos, f.departamento_id) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
+            { titulo: 'Descripción', valor: (f) => t(f.descripcion) }]}
+          campos={[{ nombre: 'departamento_id', etiqueta: 'Departamento', tipo: 'select', obligatorio: true, opciones: (c) => opc(c.departamentos) },
+            { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }, { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'textarea' }]} />) },
+      { id: 'esp', texto: 'Especialidades', contenido: (
+        <TablaMaestra titulo="Especialidades" singular="Especialidad" femenino endpoint="/admin/especialidades" puedeEditar={edita}
+          columnas={[{ titulo: 'Código', valor: (f) => t(f.codigo) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) }]}
+          campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }]} />) },
+    ]} />
+  );
+}
+
+export function Turnos() {
+  const { puede } = useSesion();
+  return (
+    <TablaMaestra titulo="Turnos" singular="Turno" endpoint="/admin/turnos" puedeEditar={puede('admin.turnos.gestionar')}
+      descripcion="Un turno cuya hora de término es menor o igual a la de inicio cruza la medianoche (por ejemplo 23:00 a 07:00)."
+      columnas={[{ titulo: 'Planta', valor: (f, c) => nombre(c.plantas, f.planta_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
+        { titulo: 'Nombre', valor: (f) => t(f.nombre) },
+        { titulo: 'Horario', valor: (f) => `${String(f.hora_inicio).slice(0, 5)} a ${String(f.hora_fin).slice(0, 5)}${f.cruza_medianoche ? ' (cruza medianoche)' : ''}` }]}
+      campos={[campoPlanta, { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
+        { nombre: 'hora_inicio', etiqueta: 'Hora de inicio', tipo: 'hora', obligatorio: true }, { nombre: 'hora_fin', etiqueta: 'Hora de término', tipo: 'hora', obligatorio: true }]} />
+  );
+}
+
+function rutaArea(c: Catalogo, areaId: unknown) {
+  const a = c.areas.find((x) => x.id === areaId);
+  if (!a) return '—';
+  const n = c.naves.find((x) => x.id === a.nave_id);
+  return `${n ? `${nombre(c.plantas, n.planta_id)} · ${n.nombre} · ` : ''}${a.nombre}`;
+}
+
+export function MaquinasAdmin() {
+  const { puede } = useSesion();
+  return (
+    <TablaMaestra titulo="Máquinas" singular="Máquina" femenino endpoint="/admin/maquinas" puedeEditar={puede('admin.maquinas.gestionar')}
+      descripcion="El código identifica a la máquina de forma única dentro de la planta. Las máquinas no se eliminan: se desactivan y conservan su historial."
+      columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
+        { titulo: 'Ubicación', valor: (f, c) => rutaArea(c, f.area_id) }, { titulo: 'Fabricante / modelo', valor: (f) => [f.fabricante, f.modelo].filter(Boolean).join(' · ') || '—' },
+        { titulo: 'N.º serie', valor: (f) => t(f.numero_serie) }]}
+      campos={[
+        { nombre: 'area_id', etiqueta: 'Área', tipo: 'select', obligatorio: true, opciones: (c) => c.areas.map((a) => ({ valor: a.id, texto: rutaArea(c, a.id) })) },
+        { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
+        { nombre: 'ubicacion', etiqueta: 'Ubicación física' }, { nombre: 'fabricante', etiqueta: 'Fabricante' }, { nombre: 'modelo', etiqueta: 'Modelo' },
+        { nombre: 'numero_serie', etiqueta: 'Número de serie' }, { nombre: 'fecha_instalacion', etiqueta: 'Fecha de instalación', tipo: 'fecha' },
+        { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'textarea' },
+      ]} />
+  );
+}
+
+interface UsuarioLista { id: string; nombres: string; apellidos: string; username: string }
+interface MaquinaLista { id: string; nombre: string; area_id: string }
+
+export function Responsabilidades() {
+  const { puede } = useSesion();
+  const usuarios = useQuery({ queryKey: ['/admin/usuarios', false], queryFn: () => api.get<UsuarioLista[]>('/admin/usuarios') });
+  const maquinas = useQuery({ queryKey: ['/admin/maquinas', false], queryFn: () => api.get<MaquinaLista[]>('/admin/maquinas') });
+  const u = usuarios.data ?? [];
+  const m = maquinas.data ?? [];
+  const nomUsuario = (id: unknown) => { const x = u.find((y) => y.id === id); return x ? `${x.nombres} ${x.apellidos}` : '—'; };
+  return (
+    <TablaMaestra titulo="Responsabilidades" singular="Responsabilidad" femenino endpoint="/admin/responsabilidades" puedeEditar={puede('admin.responsabilidades.gestionar')}
+      descripcion="Define quién supervisa o atiende cada planta, nave, área o máquina. Desde la etapa 3 estas asignaciones dirigirán las notificaciones de fallas."
+      columnas={[
+        { titulo: 'Persona', valor: (f) => nomUsuario(f.usuario_id) },
+        { titulo: 'Responsabilidad', valor: (f) => NOMBRES_RESPONSABILIDAD[f.tipo as keyof typeof NOMBRES_RESPONSABILIDAD] ?? t(f.tipo) },
+        { titulo: 'Ámbito', valor: (f, c) => [nombre(c.plantas, f.planta_id), f.nave_id && nombre(c.naves, f.nave_id), f.area_id && nombre(c.areas, f.area_id),
+          f.maquina_id && (m.find((x) => x.id === f.maquina_id)?.nombre ?? '')].filter(Boolean).join(' · ') },
+        { titulo: 'Turno', valor: (f, c) => (f.turno_id ? nombre(c.turnos, f.turno_id) : 'Todos') },
+        { titulo: 'Especialidad', valor: (f, c) => (f.especialidad_id ? nombre(c.especialidades, f.especialidad_id) : '—') },
+      ]}
+      campos={[
+        { nombre: 'usuario_id', etiqueta: 'Persona', tipo: 'select', obligatorio: true, opciones: () => u.map((x) => ({ valor: x.id, texto: `${x.apellidos}, ${x.nombres} (${x.username})` })) },
+        { nombre: 'tipo', etiqueta: 'Responsabilidad', tipo: 'select', obligatorio: true, opciones: () => TIPOS_RESPONSABILIDAD.map((x) => ({ valor: x, texto: NOMBRES_RESPONSABILIDAD[x] })) },
+        { ...campoPlanta, limpia: ['nave_id', 'area_id', 'maquina_id', 'turno_id'] },
+        { nombre: 'nave_id', etiqueta: 'Nave', tipo: 'select', limpia: ['area_id', 'maquina_id'], opciones: (c, v) => opc(c.naves.filter((n) => n.planta_id === v.planta_id)) },
+        { nombre: 'area_id', etiqueta: 'Área', tipo: 'select', limpia: ['maquina_id'], opciones: (c, v) => opc(c.areas.filter((a) => a.nave_id === v.nave_id)) },
+        { nombre: 'maquina_id', etiqueta: 'Máquina', tipo: 'select', opciones: (_c, v) => opc(m.filter((x) => x.area_id === v.area_id)) },
+        { nombre: 'turno_id', etiqueta: 'Turno', tipo: 'select', opciones: (c, v) => opc(c.turnos.filter((x) => x.planta_id === v.planta_id)) },
+        { nombre: 'especialidad_id', etiqueta: 'Especialidad', tipo: 'select', opciones: (c) => opc(c.especialidades) },
+        { nombre: 'descripcion', etiqueta: 'Descripción de la responsabilidad', tipo: 'textarea' },
+      ]} />
+  );
+}

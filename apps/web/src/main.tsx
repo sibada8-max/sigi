@@ -1,0 +1,54 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ProveedorSesion, useSesion } from './lib/sesion';
+import { Disposicion } from './components/Disposicion';
+import { Portal } from './pages/Portal';
+import { Login } from './pages/Login';
+import { Inicio } from './pages/Inicio';
+import { FichaMaquina, Maquinas } from './pages/Maquinas';
+import { MiCuenta } from './pages/MiCuenta';
+import { Auditoria } from './pages/Auditoria';
+import { Usuarios } from './pages/admin/Usuarios';
+import { Perfiles } from './pages/admin/Perfiles';
+import { Estructura, MaquinasAdmin, Organizacion, Responsabilidades, Turnos } from './pages/admin/Maestros';
+import './estilos.css';
+
+const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } });
+
+/** Protege una ruta por permiso: si no lo tiene, muestra un aviso en vez de la pantalla. */
+function Requiere({ permisos, children }: { permisos: string[]; children: JSX.Element }) {
+  const { puede } = useSesion();
+  return puede(...permisos) ? children : <div className="alerta error">No tiene permiso para ver esta sección.</div>;
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={qc}>
+      <ProveedorSesion>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Portal />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/app" element={<Disposicion />}>
+              <Route index element={<Inicio />} />
+              <Route path="maquinas" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><Maquinas /></Requiere>} />
+              <Route path="maquinas/:id" element={<Requiere permisos={['maquinas.ver', 'maquinas.ver_todas']}><FichaMaquina /></Requiere>} />
+              <Route path="cuenta" element={<MiCuenta />} />
+              <Route path="auditoria" element={<Requiere permisos={['auditoria.ver']}><Auditoria /></Requiere>} />
+              <Route path="admin/usuarios" element={<Requiere permisos={['admin.usuarios.ver', 'admin.usuarios.gestionar']}><Usuarios /></Requiere>} />
+              <Route path="admin/perfiles" element={<Requiere permisos={['admin.roles.gestionar']}><Perfiles /></Requiere>} />
+              <Route path="admin/estructura" element={<Requiere permisos={['admin.estructura.gestionar']}><Estructura /></Requiere>} />
+              <Route path="admin/organizacion" element={<Requiere permisos={['admin.estructura.gestionar']}><Organizacion /></Requiere>} />
+              <Route path="admin/turnos" element={<Requiere permisos={['admin.turnos.gestionar']}><Turnos /></Requiere>} />
+              <Route path="admin/maquinas" element={<Requiere permisos={['admin.maquinas.gestionar']}><MaquinasAdmin /></Requiere>} />
+              <Route path="admin/responsabilidades" element={<Requiere permisos={['admin.responsabilidades.gestionar']}><Responsabilidades /></Requiere>} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </ProveedorSesion>
+    </QueryClientProvider>
+  </StrictMode>,
+);

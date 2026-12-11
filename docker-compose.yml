@@ -1,0 +1,32 @@
+# Despliegue de SIGI con Docker Compose (nube o servidor propio).
+# 1) cp .env.example .env y defina POSTGRES_PASSWORD
+# 2) docker compose up -d --build
+# 3) docker compose exec api node apps/api/dist/seed.js --planta   (primera vez)
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sigi
+      POSTGRES_USER: sigi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}
+    volumes:
+      - sigi_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sigi -d sigi"]
+      interval: 5s
+      retries: 10
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://sigi:${POSTGRES_PASSWORD}@db:5432/sigi
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SIGI_ADMIN_PASSWORD: ${SIGI_ADMIN_PASSWORD:-}
+    ports:
+      - "3000:3000"
+volumes:
+  sigi_db:

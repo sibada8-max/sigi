@@ -4,3 +4,4 @@ dist/
 *.log
 coverage/
 storage/
+e2e/capturas/

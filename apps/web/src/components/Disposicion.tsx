@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useSesion } from '../lib/sesion';
+import { Cargando } from './ui';
+import { FormularioCambioPassword } from '../pages/MiCuenta';
+
+interface Item { a: string; texto: string; permisos?: string[] }
+const MENU: { grupo: string; items: Item[] }[] = [
+  { grupo: 'Operación', items: [
+    { a: '/app', texto: 'Inicio' },
+    { a: '/app/maquinas', texto: 'Máquinas', permisos: ['maquinas.ver', 'maquinas.ver_todas'] },
+  ] },
+  { grupo: 'Administración', items: [
+    { a: '/app/admin/usuarios', texto: 'Usuarios', permisos: ['admin.usuarios.ver', 'admin.usuarios.gestionar'] },
+    { a: '/app/admin/perfiles', texto: 'Perfiles y permisos', permisos: ['admin.roles.gestionar'] },
+    { a: '/app/admin/estructura', texto: 'Plantas, naves y áreas', permisos: ['admin.estructura.gestionar'] },
+    { a: '/app/admin/organizacion', texto: 'Departamentos y puestos', permisos: ['admin.estructura.gestionar'] },
+    { a: '/app/admin/turnos', texto: 'Turnos', permisos: ['admin.turnos.gestionar'] },
+    { a: '/app/admin/maquinas', texto: 'Máquinas (ficha)', permisos: ['admin.maquinas.gestionar'] },
+    { a: '/app/admin/responsabilidades', texto: 'Responsabilidades', permisos: ['admin.responsabilidades.gestionar'] },
+    { a: '/app/auditoria', texto: 'Auditoría', permisos: ['auditoria.ver'] },
+  ] },
+  { grupo: 'Cuenta', items: [{ a: '/app/cuenta', texto: 'Mi cuenta' }] },
+];
+
+/** Estructura de la aplicación interna: menú según los permisos del usuario. */
+export function Disposicion() {
+  const { yo, cargando, puede, salir } = useSesion();
+  const [abierto, setAbierto] = useState(false);
+  const ubic = useLocation();
+  if (cargando) return <Cargando />;
+  if (!yo) return <Navigate to="/login" replace state={{ desde: ubic.pathname }} />;
+
+  if (yo.debe_cambiar_password) {
+    return (
+      <div className="portal">
+        <div className="tarjeta login">
+          <h2>Cambie su contraseña</h2>
+          <p>Por seguridad, debe reemplazar su contraseña temporal antes de continuar.</p>
+          <FormularioCambioPassword />
+          <button className="btn secundario bloque" style={{ marginTop: 12 }} onClick={() => void salir()}>Cerrar sesión</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <aside className={`lateral ${abierto ? 'abierto' : ''}`} onClick={() => setAbierto(false)}>
+        <div className="marca">SIG<span>I</span></div>
+        <nav>
+          {MENU.map((g) => {
+            const visibles = g.items.filter((i) => !i.permisos || puede(...i.permisos));
+            if (!visibles.length) return null;
+            return (
+              <div key={g.grupo}>
+                <div className="menu-grupo">{g.grupo}</div>
+                {visibles.map((i) => <NavLink key={i.a} to={i.a} end={i.a === '/app'}>{i.texto}</NavLink>)}
+              </div>
+            );
+          })}
+        </nav>
+      </aside>
+      <main className="contenido">
+        <div className="cabecera">
+          <button className="btn secundario chico boton-menu" onClick={() => setAbierto(true)} aria-label="Abrir menú">☰ Menú</button>
+          <div />
+          <div className="usuario-caja">
+            <div><b>{yo.nombres} {yo.apellidos}</b> · {yo.roles.map((r) => r.nombre).join(', ')}</div>
+            <button className="btn secundario chico" onClick={() => void salir()}>Cerrar sesión</button>
+          </div>
+        </div>
+        <Outlet />
+      </main>
+    </div>
+  );
+}
