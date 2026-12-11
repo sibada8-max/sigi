@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_RESPONSABILIDAD, TIPOS_RESPONSABILIDAD } from '@sigi/shared';
 import { TablaMaestra, type CampoDef } from '../../components/TablaMaestra';
 import { api } from '../../lib/api';
 import type { Catalogo } from '../../lib/tipos';
 import { useSesion } from '../../lib/sesion';
+import { MensajeError, Modal } from '../../components/ui';
 
 type ConNombre = { id: string; nombre: string };
 const nombre = (lista: ConNombre[], id: unknown) => lista.find((x) => x.id === id)?.nombre ?? '—';
@@ -82,12 +84,15 @@ export function Turnos() {
   const { puede } = useSesion();
   return (
     <TablaMaestra titulo="Turnos" singular="Turno" endpoint="/admin/turnos" puedeEditar={puede('admin.turnos.gestionar')}
-      descripcion="Un turno cuya hora de término es menor o igual a la de inicio cruza la medianoche (por ejemplo 23:00 a 07:00)."
+      descripcion={<>Los turnos rotativos (A, B, C y D) siguen el calendario de planta: su horario cambia según el día y se ve en <Link to="/app/turnos">Calendario de turnos</Link>. Un turno de horario fijo cuya hora de término es menor o igual a la de inicio cruza la medianoche.</>}
       columnas={[{ titulo: 'Planta', valor: (f, c) => nombre(c.plantas, f.planta_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
         { titulo: 'Nombre', valor: (f) => t(f.nombre) },
-        { titulo: 'Horario', valor: (f) => `${String(f.hora_inicio).slice(0, 5)} a ${String(f.hora_fin).slice(0, 5)}${f.cruza_medianoche ? ' (cruza medianoche)' : ''}` }]}
+        { titulo: 'Horario', valor: (f) => (f.rotativo ? 'Rotativo según calendario'
+          : `${String(f.hora_inicio).slice(0, 5)} a ${String(f.hora_fin).slice(0, 5)}${f.cruza_medianoche ? ' (cruza medianoche)' : ''}`) }]}
       campos={[campoPlanta, { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
-        { nombre: 'hora_inicio', etiqueta: 'Hora de inicio', tipo: 'hora', obligatorio: true }, { nombre: 'hora_fin', etiqueta: 'Hora de término', tipo: 'hora', obligatorio: true }]} />
+        { nombre: 'rotativo', etiqueta: 'Tipo de turno', tipo: 'select', obligatorio: true, porDefecto: 'true',
+          opciones: () => [{ valor: 'true', texto: 'Rotativo (según calendario de planta)' }, { valor: 'false', texto: 'Horario fijo' }] },
+        { nombre: 'hora_inicio', etiqueta: 'Hora de inicio (solo horario fijo)', tipo: 'hora' }, { nombre: 'hora_fin', etiqueta: 'Hora de término (solo horario fijo)', tipo: 'hora' }]} />
   );
 }
 
@@ -101,6 +106,8 @@ function rutaArea(c: Catalogo, areaId: unknown) {
 export function MaquinasAdmin() {
   const { puede } = useSesion();
   return (
+    <>
+    {puede('admin.maquinas.gestionar') && <MoverMaquinas />}
     <TablaMaestra titulo="Máquinas" singular="Máquina" femenino endpoint="/admin/maquinas" puedeEditar={puede('admin.maquinas.gestionar')}
       descripcion="El código identifica a la máquina de forma única dentro de la planta. Las máquinas no se eliminan: se desactivan y conservan su historial."
       columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
@@ -113,6 +120,62 @@ export function MaquinasAdmin() {
         { nombre: 'numero_serie', etiqueta: 'Número de serie' }, { nombre: 'fecha_instalacion', etiqueta: 'Fecha de instalación', tipo: 'fecha' },
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'textarea' },
       ]} />
+    </>
+  );
+}
+
+interface MaquinaAdmin { id: string; codigo: string; nombre: string; area_id: string; activo: boolean }
+
+/** Asignación por grupo: selecciona varias máquinas y las mueve a un área (y con ella a su nave) en una sola operación registrada. */
+function MoverMaquinas() {
+  const qc = useQueryClient();
+  const [abierto, setAbierto] = useState(false);
+  const [sel, setSel] = useState<string[]>([]);
+  const [destino, setDestino] = useState('');
+  const [aviso, setAviso] = useState<string | null>(null);
+  const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
+  const maq = useQuery({ queryKey: ['/admin/maquinas', 'mover'], queryFn: () => api.get<MaquinaAdmin[]>('/admin/maquinas'), enabled: abierto });
+  const mover = useMutation({
+    mutationFn: () => api.post<{ movidas: number; destino: string }>('/admin/maquinas/mover', { maquina_ids: sel, area_id: destino }),
+    onSuccess: (r) => {
+      setAviso(`${r.movidas} máquina(s) asignadas a ${r.destino}.`); setSel([]); setAbierto(false);
+      void qc.invalidateQueries({ queryKey: ['/admin/maquinas'] }); void qc.invalidateQueries({ queryKey: ['maquinas'] });
+    },
+  });
+  const c = cat.data;
+  return (
+    <div style={{ marginBottom: 12 }}>
+      {aviso && <div className="alerta ok">{aviso}</div>}
+      <button className="btn secundario" onClick={() => { setAviso(null); setAbierto(true); }}>Asignar máquinas a nave o área por grupo</button>
+      {abierto && c && (
+        <Modal titulo="Asignar máquinas por grupo" alCerrar={() => setAbierto(false)}>
+          <form onSubmit={(e) => { e.preventDefault(); mover.mutate(); }}>
+            <MensajeError error={mover.error} />
+            <div className="campo"><label htmlFor="mv-dest">Destino (nave · área) *</label>
+              <select id="mv-dest" required value={destino} onChange={(e) => setDestino(e.target.value)}>
+                <option value="">Seleccione…</option>
+                {c.areas.map((a) => <option key={a.id} value={a.id}>{rutaArea(c, a.id)}</option>)}
+              </select></div>
+            <div className="campo"><label>Máquinas ({sel.length} seleccionadas)</label>
+              {c.naves.map((n) => {
+                const deNave = (maq.data ?? []).filter((m) => c.areas.find((a) => a.id === m.area_id)?.nave_id === n.id);
+                if (!deNave.length) return null;
+                return (
+                  <fieldset key={n.id} style={{ marginBottom: 8 }}><legend>{nombre(c.plantas, n.planta_id)} · {n.nombre}</legend>
+                    {deNave.map((m) => (
+                      <label key={m.id} className="casilla"><input type="checkbox" checked={sel.includes(m.id)}
+                        onChange={(e) => setSel(e.target.checked ? [...sel, m.id] : sel.filter((x) => x !== m.id))} />
+                        {m.nombre} <span className="mono" style={{ color: 'var(--gris-3)' }}>{m.codigo}</span>{!m.activo && ' (inactiva)'}</label>
+                    ))}
+                  </fieldset>
+                );
+              })}
+            </div>
+            <button className="btn" type="submit" disabled={mover.isPending || !sel.length || !destino}>Asignar {sel.length} máquina(s)</button>
+          </form>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -170,5 +233,17 @@ export function TiposDetencion() {
         { nombre: 'solicitud_modo', etiqueta: 'Solicitud de mantenimiento', tipo: 'select', obligatorio: true, opciones: () => Object.entries(NOMBRE_MODO).map(([valor, texto]) => ({ valor, texto })) },
         { nombre: 'orden', etiqueta: 'Orden en pantalla', porDefecto: '100' },
       ]} />
+  );
+}
+
+/** Catálogo de repuestos para registrar consumos en las intervenciones (el control de stock llega en una etapa posterior). */
+export function Repuestos() {
+  const { puede } = useSesion();
+  return (
+    <TablaMaestra titulo="Repuestos" singular="Repuesto" endpoint="/admin/repuestos" puedeEditar={puede('repuestos.gestionar')}
+      descripcion="Los técnicos eligen estos repuestos al finalizar una reparación; también pueden describir uno que no esté en la lista. El inventario y stock se habilitan en una etapa posterior."
+      columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) }, { titulo: 'Unidad', valor: (f) => t(f.unidad) }]}
+      campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
+        { nombre: 'unidad', etiqueta: 'Unidad', obligatorio: true, porDefecto: 'unidad' }]} />
   );
 }

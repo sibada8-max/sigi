@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 
 /** Genera el par de claves VAPID para notificaciones push. Copie las líneas en el archivo .env del servidor. */
 const k = webpush.generateVAPIDKeys();

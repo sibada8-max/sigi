@@ -141,3 +141,38 @@ tr.inactivo td { color: var(--gris-3); }
 .resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .resumen .tarjeta { margin: 0; text-align: center; }
 .resumen .valor { font-size: 1.5rem; font-weight: 800; color: var(--azul); }
+
+/* Etapa 3: alertas en vivo */
+.alerta-flotante { position: fixed; z-index: 1000; right: 16px; bottom: 16px; width: min(440px, calc(100vw - 32px)); background: #fff; border: 3px solid var(--rojo);
+  border-radius: 10px; padding: 14px 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); animation: latido 1.2s ease-in-out infinite; }
+.alerta-flotante.critica { background: #fff1f1; border-width: 4px; }
+.alerta-titulo { font-weight: 800; color: var(--rojo); font-size: 1.05rem; margin-bottom: 4px; }
+.alerta-meta { font-size: 0.8rem; color: var(--gris-3); margin: 6px 0 10px; }
+@keyframes latido { 0%, 100% { box-shadow: 0 10px 30px rgba(198,40,40,0.25); } 50% { box-shadow: 0 10px 40px rgba(198,40,40,0.65); } }
+.punto-conexion { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--gris-2); margin: 0 6px; }
+.punto-conexion.ok { background: var(--verde); }
+.campana { position: relative; }
+.insignia { position: absolute; top: -6px; right: -6px; background: var(--rojo); color: #fff; border-radius: 9px; font-size: 0.7rem; padding: 1px 5px; font-weight: 700; }
+.fases { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.fases div { background: var(--gris-1, #f1f3f5); border-radius: 6px; padding: 8px; text-align: center; }
+.fases b { display: block; font-size: 1.1rem; }
+.calendario { border-collapse: collapse; font-size: 0.8rem; }
+.calendario th, .calendario td { border: 1px solid #dde2e7; padding: 3px 4px; text-align: center; min-width: 26px; }
+.calendario td.hoy, .calendario th.hoy { outline: 2px solid var(--azul); }
+.calendario td.cambio { background: #fff4d6; }
+.turno-A { background: #e3f2fd; } .turno-B { background: #e8f5e9; } .turno-C { background: #fff3e0; } .turno-D { background: #f3e5f5; }
+.paso-loto { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.paso-loto .marca-ok { color: var(--verde); font-weight: 800; } .paso-loto .marca-no { color: var(--gris-3); }
+.enlace { background: none; border: 0; padding: 0; color: var(--azul-3); text-decoration: underline; cursor: pointer; font: inherit; font-size: 0.85rem; align-self: flex-start; }
+.casilla { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.casilla input { width: auto; margin-top: 3px; }
+.panel-accion { border-left: 4px solid var(--azul-3); background: #f4f8fc; padding: 12px 14px; border-radius: 6px; margin-bottom: 12px; }
+.panel-accion.loto { border-left-color: var(--rojo); background: #fff6f5; }
+.rejilla-maquinas { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.rejilla-maquinas .tarjeta { margin: 0; }
+.pulso { box-shadow: 0 0 0 2px var(--rojo); animation: pulso 1.5s ease-in-out infinite; }
+@keyframes pulso { 50% { box-shadow: 0 0 0 5px rgba(192, 57, 43, 0.25); } }
+.campo .casilla, .casilla { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: normal; margin: 6px 0; }
+.casilla input[type='checkbox'] { width: 18px; height: 18px; flex: none; margin: 0; }
+fieldset { border: 1px solid var(--gris-1); border-radius: 6px; padding: 4px 12px 8px; }
+.campo .casilla input[type='checkbox'], .casilla input[type='checkbox'] { min-height: 0; padding: 0; }

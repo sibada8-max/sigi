@@ -5,11 +5,12 @@ import { NOMBRES_ESTADO_REPORTE, NOMBRES_PRIORIDAD, PRIORIDADES, ESTADOS_MAQUINA
 import { api, ErrorApi, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
+import { DialogoPuesta } from './Atencion';
 
 interface Registro { id: string; hora_inicio: string; contador_inicial: string | null; unidad: string; nombres: string; apellidos: string; segundos_totales: number; segundos_detenido: number }
 interface Detencion { id: string; codigo: string; categoria: 'TECNICA' | 'OPERACIONAL'; inicio: string }
 interface FallaAbierta { id: string; codigo: string; descripcion: string; prioridad: string; estado_maquina: string; reportado_en: string; tipo: string; categoria: string }
-interface SolicitudAbierta { id: string; codigo: string; prioridad: string; estado_nombre: string; creada_en: string }
+interface SolicitudAbierta { id: string; codigo: string; prioridad: string; estado: string; estado_nombre: string; creada_en: string }
 interface MaquinaPanel {
   id: string; codigo: string; nombre: string; area: string; nave: string; planta: string;
   estado: 'DETENIDA' | 'RESTRINGIDA' | 'CON_SOLICITUD' | 'EN_PRODUCCION' | 'SIN_REGISTRO';
@@ -52,6 +53,7 @@ export function Produccion() {
   const [inicioEn, setInicioEn] = useState<MaquinaPanel | null>(null);
   const [cierreEn, setCierreEn] = useState<MaquinaPanel | null>(null);
   const [reanudarEn, setReanudarEn] = useState<MaquinaPanel | null>(null);
+  const [puestaEn, setPuestaEn] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const refrescar = () => qc.invalidateQueries({ queryKey: ['panel'] });
 
@@ -97,6 +99,10 @@ export function Produccion() {
               {m.solicitudes_abiertas.map((s) => (
                 <div key={s.id} style={{ fontSize: '0.85rem', marginTop: 6 }}>
                   Solicitud <b>{s.codigo}</b> · {s.estado_nombre} · espera <span className="mono">{duracion(transcurrido(s.creada_en))}</span>
+                  {s.estado === 'PENDIENTE_PUESTA_EN_MARCHA' && puede('puesta_marcha.confirmar') && (
+                    <div className="alerta ok" style={{ marginTop: 6 }}>Mantenimiento entregó la máquina.{' '}
+                      <button className="btn exito chico" onClick={() => setPuestaEn(s.id)}>Confirmar puesta en marcha</button></div>
+                  )}
                 </div>
               ))}
               {reg && (
@@ -126,6 +132,8 @@ export function Produccion() {
         alGuardar={(msg) => { setCierreEn(null); setAviso(msg); void refrescar(); }} />}
       {reanudarEn && reanudarEn.detencion_abierta && <Reanudar maquina={reanudarEn} detencion={reanudarEn.detencion_abierta} alCerrar={() => setReanudarEn(null)}
         alGuardar={(msg) => { setReanudarEn(null); setAviso(msg); void refrescar(); }} />}
+      {puestaEn && <DialogoPuesta id={puestaEn} alCerrar={() => setPuestaEn(null)}
+        alListo={(det) => { setPuestaEn(null); setAviso(`Puesta en marcha confirmada. Solicitud cerrada.${det ? ` Detención ${det} terminada: la máquina vuelve a producción.` : ''}`); void refrescar(); }} />}
     </div>
   );
 }

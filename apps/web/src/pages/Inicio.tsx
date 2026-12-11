@@ -18,8 +18,11 @@ export function Inicio() {
         <b>Turno vigente:</b>{' '}
         {yo.turnos_actuales.length
           ? yo.turnos_actuales.map((t) => `${t.planta}: ${t.turno} (${t.hora_inicio} a ${t.hora_fin})`).join(' · ')
-          : 'no hay turnos configurados para la hora actual'}
+          : 'no hay turnos configurados para la hora actual'}{' '}
+        <Link to="/app/turnos">Ver calendario</Link>
       </div>
+      {puede('solicitud.atender') && <Link to="/app/mantenimiento" className="btn" style={{ display: 'inline-block', marginBottom: 12 }}>Ir a mi panel de mantenimiento</Link>}
+      {puede('loto.autorizar') && <Link to="/app/loto" className="btn" style={{ display: 'inline-block', margin: '0 0 12px 8px' }}>Permisos LOTO</Link>}
       {verMaquinas && (
         <>
           <h2>{puede('maquinas.ver_todas') ? 'Máquinas de la planta' : 'Mis máquinas'}</h2>

@@ -12,9 +12,14 @@ import { MiCuenta } from './pages/MiCuenta';
 import { Auditoria } from './pages/Auditoria';
 import { Produccion } from './pages/Produccion';
 import { DetalleSolicitud, Solicitudes } from './pages/Solicitudes';
+import { Mantenimiento } from './pages/Mantenimiento';
+import { Loto } from './pages/Loto';
+import { Notificaciones } from './pages/Notificaciones';
+import { CalendarioTurnos } from './pages/Turnos';
+import { PoliticaAlertas } from './pages/admin/PoliticaAlertas';
 import { Usuarios } from './pages/admin/Usuarios';
 import { Perfiles } from './pages/admin/Perfiles';
-import { Estructura, MaquinasAdmin, Organizacion, Responsabilidades, TiposDetencion, Turnos } from './pages/admin/Maestros';
+import { Estructura, MaquinasAdmin, Organizacion, Repuestos, Responsabilidades, TiposDetencion, Turnos } from './pages/admin/Maestros';
 import './estilos.css';
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } });
@@ -40,6 +45,12 @@ createRoot(document.getElementById('root')!).render(
               <Route path="produccion" element={<Requiere permisos={['produccion.registrar', 'falla.registrar', 'produccion.ver']}><Produccion /></Requiere>} />
               <Route path="solicitudes" element={<Requiere permisos={['solicitud.ver']}><Solicitudes /></Requiere>} />
               <Route path="solicitudes/:id" element={<Requiere permisos={['solicitud.ver']}><DetalleSolicitud /></Requiere>} />
+              <Route path="mantenimiento" element={<Requiere permisos={['solicitud.atender']}><Mantenimiento /></Requiere>} />
+              <Route path="loto" element={<Requiere permisos={['loto.autorizar']}><Loto /></Requiere>} />
+              <Route path="notificaciones" element={<Notificaciones />} />
+              <Route path="turnos" element={<CalendarioTurnos />} />
+              <Route path="admin/alertas" element={<Requiere permisos={['admin.notificaciones.configurar']}><PoliticaAlertas /></Requiere>} />
+              <Route path="admin/repuestos" element={<Requiere permisos={['repuestos.gestionar']}><Repuestos /></Requiere>} />
               <Route path="admin/tipos-detencion" element={<Requiere permisos={['admin.tipos_detencion.gestionar']}><TiposDetencion /></Requiere>} />
               <Route path="cuenta" element={<MiCuenta />} />
               <Route path="auditoria" element={<Requiere permisos={['auditoria.ver']}><Auditoria /></Requiere>} />

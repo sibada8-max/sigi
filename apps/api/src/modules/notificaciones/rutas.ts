@@ -82,7 +82,7 @@ export const rutasNotificaciones: FastifyPluginAsync = async (app) => {
     const u = req.usuario!; const { politicas } = esquemaPoliticaAlerta.parse(req.body);
     return enTransaccion(db, u.id, async (trx) => {
       for (const p of politicas) {
-        await trx.updateTable('politica_alerta').set({ repetir_seg: p.repetir_seg, escalar_seg: p.escalar_seg, max_repeticiones: p.max_repeticiones })
+        await trx.updateTable('politica_alerta').set({ repetir_seg: p.repetir_seg, escalar_seg: p.escalar_seg, max_repeticiones: p.max_repeticiones, actualizado_en: new Date() })
           .where('prioridad', '=', p.prioridad).execute();
       }
       await registrarEvento(trx, { tipo: 'POLITICA_ALERTAS_MODIFICADA', usuarioId: u.id, entidad: 'politica_alerta', datos: { politicas }, ip: req.ip });

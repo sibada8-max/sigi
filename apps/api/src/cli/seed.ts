@@ -19,13 +19,7 @@ try {
   if (!(await esquemaListo(db))) throw new Error('El esquema no existe. Ejecute primero: npm run db:migrate');
   await semillaBase(db);
   console.log('Permisos, perfiles y especialidades cargados.');
-  if (process.argv.includes('--planta')) {
-    console.log((await semillaPlanta(db)) ? 'Planta inicial creada: Nave 1, Nave 2 y Módulo de conversión con sus máquinas.' : 'Ya existe estructura de planta; no se modificó (use --estructura para completarla).');
-  }
-  if (process.argv.includes('--estructura')) {
-    const cambios = [...await aplicarEstructuraPlanta(db), ...await aplicarRotacionTurnos(db), ...await crearTecnicosDeTurno(db)];
-    console.log(cambios.length ? `Estructura de planta actualizada:\n  ${cambios.join('\n  ')}` : 'La estructura de planta ya estaba al día.');
-  }
+  // El administrador se crea antes que la planta: la planta crea a los técnicos de turno y el admin solo se crea en una base sin usuarios.
   const password = process.env.SIGI_ADMIN_PASSWORD || generarPasswordTemporal();
   const id = await crearAdministradorInicial(db, password);
   if (id) {
@@ -34,6 +28,13 @@ try {
     if (!process.env.SIGI_ADMIN_PASSWORD) console.log(`  Contraseña temporal: ${password}   (se pedirá cambiarla al ingresar)`);
   } else {
     console.log('Ya existen usuarios; no se creó administrador inicial.');
+  }
+  if (process.argv.includes('--planta')) {
+    console.log((await semillaPlanta(db)) ? 'Planta inicial creada: Nave 1, Nave 2 y Módulo de conversión con sus máquinas.' : 'Ya existe estructura de planta; no se modificó (use --estructura para completarla).');
+  }
+  if (process.argv.includes('--estructura')) {
+    const cambios = [...await aplicarEstructuraPlanta(db), ...await aplicarRotacionTurnos(db), ...await crearTecnicosDeTurno(db)];
+    console.log(cambios.length ? `Estructura de planta actualizada:\n  ${cambios.join('\n  ')}` : 'La estructura de planta ya estaba al día.');
   }
 } catch (e) {
   console.error((e as Error).message);

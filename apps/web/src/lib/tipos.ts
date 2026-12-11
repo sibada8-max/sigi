@@ -11,7 +11,8 @@ export interface Yo {
   roles: { codigo: string; nombre: string }[];
   alcances: { id: string; planta: string; nave: string | null; area: string | null; turno: string | null }[];
   permisos: string[];
-  turnos_actuales: { planta: string; turno: string; codigo: string; hora_inicio: string; hora_fin: string }[];
+  turnos_actuales: { planta: string; turno: string; codigo: string; hora_inicio: string; hora_fin: string; horario: string | null; fecha: string }[];
+  tiene_pin: boolean;
 }
 
 export interface Catalogo {
@@ -21,7 +22,7 @@ export interface Catalogo {
   departamentos: { id: string; nombre: string; planta_id: string }[];
   puestos: { id: string; nombre: string; departamento_id: string }[];
   especialidades: { id: string; codigo: string; nombre: string }[];
-  turnos: { id: string; codigo: string; nombre: string; planta_id: string; hora_inicio: string; hora_fin: string }[];
+  turnos: { id: string; codigo: string; nombre: string; planta_id: string; hora_inicio: string | null; hora_fin: string | null }[];
   tipos_detencion: { id: string; codigo: string; nombre: string; categoria: 'TECNICA' | 'OPERACIONAL'; especialidad_id: string | null; solicitud_modo: 'SIEMPRE' | 'NUNCA' | 'OPCIONAL' }[];
 }
 

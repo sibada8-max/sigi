@@ -3,6 +3,66 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import { Cargando, MensajeError, erroresDeCampo } from '../components/ui';
+import { activarPush, desactivarPush, pushSoportado, suscripcionActual } from '../lib/push';
+
+/** PIN personal para identificarse rápido al llegar, finalizar, entregar o firmar LOTO (se exige la contraseña para definirlo). */
+function FormularioPin() {
+  const { yo, recargar } = useSesion();
+  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
+  const [ok, setOk] = useState(false);
+  const m = useMutation({
+    mutationFn: () => api.post('/auth/pin', { password, pin }),
+    onSuccess: async () => { setOk(true); setPassword(''); setPin(''); await recargar(); },
+  });
+  const err = erroresDeCampo(m.error);
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); setOk(false); m.mutate(); }}>
+      <p style={{ fontSize: '0.9rem' }}>{yo?.tiene_pin ? 'Ya tiene un PIN definido. Puede reemplazarlo.' : 'Aún no tiene PIN: se le pedirá la contraseña en cada identificación.'}</p>
+      {ok && <div className="alerta ok">PIN guardado.</div>}
+      {m.error && !err.pin && !err.password ? <MensajeError error={m.error} /> : null}
+      <div className="campo"><label htmlFor="pin-pass">Contraseña actual</label>
+        <input id="pin-pass" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        {err.password && <span className="error">{err.password}</span>}</div>
+      <div className="campo"><label htmlFor="pin-nuevo">Nuevo PIN (4 a 8 dígitos)</label>
+        <input id="pin-nuevo" type="password" inputMode="numeric" autoComplete="off" required pattern="[0-9]{4,8}" value={pin} onChange={(e) => setPin(e.target.value)} />
+        <small style={{ color: 'var(--gris-3)' }}>Sin secuencias ni dígitos repetidos (no 1234 ni 1111).</small>
+        {err.pin && <span className="error">{err.pin}</span>}</div>
+      <button className="btn" type="submit" disabled={m.isPending}>Guardar PIN</button>
+    </form>
+  );
+}
+
+interface Dispositivo { id: string; agente: string | null; creada_en: string; ultimo_error: string | null }
+
+/** Activación de notificaciones push en este dispositivo y lista de dispositivos suscritos. */
+function Push() {
+  const qc = useQueryClient();
+  const clave = useQuery({ queryKey: ['push-clave'], queryFn: () => api.get<{ clave: string | null }>('/notificaciones/push/clave') });
+  const disp = useQuery({ queryKey: ['push-dispositivos'], queryFn: () => api.get<Dispositivo[]>('/notificaciones/push/dispositivos') });
+  const sub = useQuery({ queryKey: ['push-sub'], queryFn: async () => !!(await suscripcionActual()) });
+  const refrescar = () => { void qc.invalidateQueries({ queryKey: ['push-dispositivos'] }); void qc.invalidateQueries({ queryKey: ['push-sub'] }); };
+  const activar = useMutation({ mutationFn: activarPush, onSettled: refrescar });
+  const desactivar = useMutation({ mutationFn: desactivarPush, onSettled: refrescar });
+  return (
+    <div>
+      {!pushSoportado() ? <div className="alerta error">Este navegador no admite notificaciones push.</div>
+        : clave.data && !clave.data.clave ? <div className="alerta error">El servidor no tiene configuradas las claves push (VAPID). Las alertas siguen llegando dentro de SIGI con sonido.</div>
+        : !window.isSecureContext ? <div className="alerta error">Las notificaciones push requieren HTTPS (o localhost).</div>
+        : (
+          <div className="acciones">
+            {sub.data ? <><span className="estado verde">Activadas en este dispositivo</span>
+              <button className="btn secundario chico" disabled={desactivar.isPending} onClick={() => desactivar.mutate()}>Desactivar</button></>
+              : <button className="btn" disabled={activar.isPending} onClick={() => activar.mutate()}>Activar notificaciones en este dispositivo</button>}
+          </div>
+        )}
+      <MensajeError error={activar.error ?? desactivar.error ?? disp.error} />
+      {(disp.data?.length ?? 0) > 0 && (
+        <ul style={{ fontSize: '0.85rem' }}>{disp.data!.map((d) => <li key={d.id}>{(d.agente ?? 'Dispositivo').slice(0, 80)} · desde {fechaHora(d.creada_en)}{d.ultimo_error ? ` · último error: ${d.ultimo_error}` : ''}</li>)}</ul>
+      )}
+    </div>
+  );
+}
 
 export function FormularioCambioPassword({ alTerminar }: { alTerminar?: () => void }) {
   const { recargar } = useSesion();
@@ -56,6 +116,10 @@ export function MiCuenta() {
           <p>Alcance: {yo.alcances.length ? yo.alcances.map((a) => [a.planta, a.nave, a.area, a.turno].filter(Boolean).join(' · ')).join(' | ') : 'sin alcance asignado'}</p>
         </div>
         <div className="tarjeta"><h2>Cambiar contraseña</h2><FormularioCambioPassword /></div>
+      </div>
+      <div className="rejilla">
+        <div className="tarjeta"><h2>PIN de identificación</h2><FormularioPin /></div>
+        <div className="tarjeta"><h2>Notificaciones push</h2><Push /></div>
       </div>
       <div className="tarjeta">
         <h2>Sesiones abiertas</h2>

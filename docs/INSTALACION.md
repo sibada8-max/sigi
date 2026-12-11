@@ -32,6 +32,9 @@ Copie `.env.example` y ajuste los valores. Variables principales:
 | `WEB_DIST` | Carpeta de la web compilada; si existe, la API la sirve en el mismo origen | (vacío) |
 | `DIR_ARCHIVOS` | Carpeta donde se guardan fotografías y adjuntos (respaldar junto con la base) | ./storage |
 | `MAX_ARCHIVO_MB` | Tamaño máximo de cada archivo subido | 8 |
+| `VAPID_PUBLICA` / `VAPID_PRIVADA` / `VAPID_CONTACTO` | Claves para notificaciones push del navegador. Genérelas con `npm run vapid`. Sin ellas las alertas siguen funcionando dentro de SIGI con sonido | (vacío) |
+| `TRABAJADOR_ALERTAS` | Ejecuta la repetición, el push y el escalamiento de alertas en este proceso (`false` para desactivarlo) | true |
+| `ALERTAS_INTERVALO_SEG` | Cada cuántos segundos se revisan las alertas pendientes | 5 |
 | `SIGI_ADMIN_PASSWORD` | Contraseña del admin inicial; si falta se genera y se muestra una vez | (vacío) |
 
 ## 3. Instalación y datos iniciales
@@ -40,13 +43,19 @@ Copie `.env.example` y ajuste los valores. Variables principales:
 npm install
 export DATABASE_URL=postgres://sigi:CLAVE@localhost:5432/sigi
 npm run db:migrate                 # aplica db/migrations en orden
-npm run db:seed -- --planta        # catálogo de permisos, 11 perfiles, especialidades,
-                                   # planta inicial (Hartmann 2/3, TPM 1/2, turnos A/B/C) y usuario admin
+npm run db:seed -- --planta        # catálogo de permisos, 11 perfiles, especialidades, usuario admin,
+                                   # estructura real (Nave 1, Nave 2, Módulo de conversión y sus máquinas),
+                                   # turnos rotativos A-D según el calendario de planta y técnicos de turno
+npm run vapid                      # (opcional) claves para notificaciones push: copiarlas en .env
 ```
 
 `db:seed` es idempotente: puede repetirse sin duplicar datos y no sobrescribe permisos que el administrador haya ajustado. Sin `--planta` no crea estructura de ejemplo.
 
-El usuario `admin` debe cambiar su contraseña en el primer ingreso. La planta inicial usa nombres y horarios supuestos (Planta Principal, Nave 1, área Producción, turnos 07-15, 15-23, 23-07): edítelos desde **Administración**.
+El usuario `admin` debe cambiar su contraseña en el primer ingreso. Los técnicos de turno (nperez, jpais, fmartinez, bescobar, lsibada, cangel, kchacon, briquelme) se crean **sin contraseña conocida**: el administrador debe restablecerla desde **Usuarios** antes de que ingresen. Los nombres de las áreas internas son provisionales y se editan desde **Administración**.
+
+En una base que ya existía (instalada con la etapa 1 o 2), ejecute `npm run db:migrate` y luego `npm run db:seed -- --estructura`: completa naves y máquinas (las existentes se reubican y quedan registradas), convierte los turnos en rotativos, crea el turno D y los técnicos de turno. No borra nada.
+
+Las notificaciones push del navegador requieren HTTPS (o `localhost`).
 
 ## 4. Desarrollo
 

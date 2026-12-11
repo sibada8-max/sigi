@@ -2,6 +2,28 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.3.0] Etapa 3 · Mantenimiento, LOTO por trabajo, avisos y turnos · 2026-12-11
+
+### Agregado
+- Migración `003_mantenimiento.sql`: tramos de estado de cada solicitud mantenidos por la base (hora del servidor, motivo obligatorio en esperas), fase por estado, intervenciones (responsable y apoyo), rechazos/apoyos/derivaciones, fotografías de la intervención, catálogo de repuestos y repuestos usados, permiso LOTO por trabajo, política de alertas, notificaciones con destinatarios, suscripciones push y PIN personal.
+- Migración `004_turnos_rotativos.sql`: turnos rotativos A, B, C y D con horarios por día, rotación de 84 días (calendario de planta 2026), cambios puntuales (feriados) y cálculo del turno vigente.
+- Alertas en vivo (WebSocket) con sonido, vibración y ventana sobre cualquier pantalla; se repiten según la prioridad hasta que se reconocen y escalan al supervisor si nadie responde. Push del navegador (Web Push con claves VAPID, `npm run vapid`).
+- Atención del técnico: reconocer, aceptar, rechazar con motivo, derivar, pedir apoyo y sumarse, en camino, llegada con re-identificación (contraseña o PIN), diagnóstico, esperas con motivo, finalización con diagnóstico/causa/trabajo/repuestos/fotos/estado final, entrega a producción y confirmación de puesta en marcha por producción (cierra la solicitud y la detención).
+- Permiso LOTO por trabajo según el flujo de la planta: el técnico comienza los bloqueos (prevención recibe la alerta en ese momento), prevención confirma que va en camino, el técnico declara candados y llaves en la caja departamental, prevención revisa en terreno y firma en SIGI con re-identificación; la firma inicia el trabajo y avisa a los ejecutores. Prevención puede pedir corrección. Al finalizar, el técnico declara el retiro de sus candados.
+- **El trabajo no puede iniciar sin permiso LOTO firmado y vigente**: lo impide la API y un disparador de la base de datos.
+- Pantallas: panel del técnico, acciones en el detalle de la solicitud, tiempos por fase y tramos, bandeja LOTO de prevención, notificaciones, calendario de turnos con técnicos de cada turno y cambios puntuales, PIN y push en Mi cuenta, política de alertas, repuestos, asignación de máquinas a nave/área por grupo.
+- Estructura real de planta: Nave 1 (Hartmann 1, Keyes 2), Nave 2 (Hartmann 2, Hartmann 3, TPM 1, TPM 2), Módulo de conversión (Plancha 1, Plancha 2, Impresora, Impresora 2, Etiquetadora) y técnicos de turno A-D (editables).
+- `npm run db:seed -- --estructura` actualiza una base existente con la estructura real, la rotación y los técnicos de turno.
+- Recorrido en navegador `e2e/recorrido-etapa3.mjs` (18 pasos).
+
+### Cambiado
+- El administrador puede asignar a otras personas perfiles con permisos de seguridad (técnicos, prevencionistas), nunca a sí mismo.
+- Los turnos A, B y C fijos de la semilla pasan a ser rotativos; se agrega el turno D.
+
+### Corregido
+- La semilla con `--planta` creaba a los técnicos antes que al administrador y dejaba la instalación sin usuario `admin`.
+- Importación de `web-push` compatible con su versión ESM (el servidor no arrancaba con push).
+
 ## [0.2.0] Etapa 2 · Producción y NOTIFICAR FALLA · 2026-12-11
 
 ### Agregado

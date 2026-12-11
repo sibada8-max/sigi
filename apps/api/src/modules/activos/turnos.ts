@@ -26,9 +26,13 @@ export const rutasTurnos: FastifyPluginAsync = async (app) => {
     const [horarios, turnos, celdas, tecnicos, rotacion, actual] = await Promise.all([
       db.selectFrom('horario_turno').select(['id', 'codigo', 'nombre', 'inicio_min', 'fin_min', 'orden']).where('planta_id', '=', planta.id).where('activo', '=', true).orderBy('orden').execute(),
       db.selectFrom('turno').select(['id', 'codigo', 'nombre', 'rotativo']).where('planta_id', '=', planta.id).where('activo', '=', true).orderBy('codigo').execute(),
-      sql<{ fecha: string; horario_id: string; turno_id: string; cambio: boolean }>`
+      // Incluye los cambios "nadie trabaja" (turno nulo) para que el calendario los muestre.
+      sql<{ fecha: string; horario_id: string; turno_id: string | null; cambio: boolean }>`
         SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, horario_id, turno_id, cambio FROM sigi_calendario(${planta.id}::uuid, ${f.desde}::date, ${f.hasta}::date)
-         ORDER BY fecha`.execute(db).then((r) => r.rows),
+        UNION ALL
+        SELECT to_char(fecha, 'YYYY-MM-DD'), horario_id, NULL, true FROM calendario_cambio
+         WHERE planta_id = ${planta.id} AND turno_id IS NULL AND fecha BETWEEN ${f.desde}::date AND ${f.hasta}::date
+         ORDER BY 1`.execute(db).then((r) => r.rows),
       db.selectFrom('responsabilidad as r').innerJoin('usuario as u', 'u.id', 'r.usuario_id').innerJoin('turno as t', 't.id', 'r.turno_id')
         .select(['r.id', 'r.tipo', 'r.turno_id', 't.codigo as turno', 'u.id as usuario_id', 'u.nombres', 'u.apellidos', 'u.telefono'])
         .where('r.planta_id', '=', planta.id).where('r.activo', '=', true).where('u.activo', '=', true)

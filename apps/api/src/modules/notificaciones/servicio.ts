@@ -1,5 +1,5 @@
 import { sql } from 'kysely';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import type { Config } from '../../core/config';
 import type { Db, Trx } from '../../core/db';
 import { registrarEvento } from '../../core/eventos';

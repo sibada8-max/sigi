@@ -1,0 +1,398 @@
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ESTADOS_FINALES, NOMBRES_ESTADO_FINAL } from '@sigi/shared';
+import { api, ErrorApi, fechaHora } from '../lib/api';
+import { useSesion } from '../lib/sesion';
+import type { Catalogo } from '../lib/tipos';
+import { MensajeError, Modal, erroresDeCampo } from '../components/ui';
+import { CampoCredencial, type Credencial } from '../components/Credencial';
+
+export interface Intervencion {
+  id: string; tecnico_id: string; rol: 'PRINCIPAL' | 'APOYO'; aceptada_en: string; llegada_en: string | null; finalizada_en: string | null;
+  diagnostico: string | null; causa: string | null; trabajo_realizado: string | null; observaciones: string | null; estado_final: string | null;
+  nombres: string; apellidos: string; especialidad: string | null;
+}
+export interface PermisoLoto {
+  id: string; codigo: string; iniciado_en: string; terminado_en: string | null; candados: string | null; llaves_en_caja: boolean;
+  en_camino_en: string | null; firmado_en: string | null; rechazado_en: string | null; motivo_rechazo: string | null; retiro_declarado_en: string | null;
+  observaciones_tecnico: string | null; observaciones_prevencion: string | null; tecnico: string; firmado_por: string | null; en_camino_por: string | null;
+}
+export interface Accion { id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; motivo: string; ocurrido_en: string; usuario_id: string; nombres: string; apellidos: string; especialidad: string | null }
+
+/** Datos de la solicitud que necesita el panel de acciones. */
+export interface DatosAtencion {
+  id: string; codigo: string; estado: string; maquina_id: string; cerrada_en: string | null;
+  maquina: { nombre: string; codigo: string; area: string; ubicacion: string | null };
+  intervenciones: Intervencion[]; acciones: Accion[]; loto: PermisoLoto[];
+  mi_intervencion: Intervencion | null; rechazada_por_mi: boolean;
+}
+
+const ANTES_DE_ASIGNAR = ['FALLA_REPORTADA', 'TECNICO_NOTIFICADO', 'SOLICITUD_RECONOCIDA'];
+const PUEDE_INICIAR_LOTO = ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'TRABAJO_EN_EJECUCION', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'];
+
+type Dialogo = null | 'rechazar' | 'derivar' | 'apoyo' | 'llegada' | 'espera-rep' | 'espera-aut' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar'
+  | 'loto-rechazar' | 'finalizar' | 'entregar' | 'puesta';
+
+/**
+ * Acciones disponibles sobre una solicitud según su estado, el papel del usuario en ella y sus permisos.
+ * Solo se muestran las acciones que la API aceptará; la API vuelve a validar todo.
+ */
+export function AccionesSolicitud({ s }: { s: DatosAtencion }) {
+  const { puede, yo } = useSesion();
+  const qc = useQueryClient();
+  const [dialogo, setDialogo] = useState<Dialogo>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const refrescar = () => {
+    for (const k of ['solicitud', 'solicitudes', 'panel-tecnico', 'loto-pendientes', 'notificaciones', 'panel']) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  const simple = useMutation({
+    mutationFn: ({ ruta, cuerpo }: { ruta: string; cuerpo?: unknown; ok?: string }) => api.post(`/solicitudes/${s.id}/${ruta}`, cuerpo ?? {}),
+    onSuccess: (_d, v) => { setAviso(v.ok ?? null); refrescar(); },
+  });
+  const hecho = (texto: string) => { setDialogo(null); setAviso(texto); refrescar(); };
+
+  if (s.cerrada_en) return null;
+  const atiende = puede('solicitud.atender');
+  const mia = s.mi_intervencion;
+  const principal = mia?.rol === 'PRINCIPAL';
+  const loto = s.loto.find((p) => !p.retiro_declarado_en) ?? null;
+  const pideApoyo = s.acciones.some((a) => a.tipo === 'APOYO');
+  const botones: ReactNode[] = [];
+  const b = (clave: string, texto: string, onClick: () => void, clase = 'btn') =>
+    botones.push(<button key={clave} className={clase} disabled={simple.isPending} onClick={() => { setAviso(null); onClick(); }}>{texto}</button>);
+
+  if (atiende && !mia) {
+    if (ANTES_DE_ASIGNAR.includes(s.estado) && !s.rechazada_por_mi) {
+      if (s.estado !== 'SOLICITUD_RECONOCIDA') b('rec', 'Reconocer alerta', () => simple.mutate({ ruta: 'reconocer', ok: 'Alerta reconocida.' }), 'btn secundario');
+      b('acep', 'Aceptar solicitud', () => simple.mutate({ ruta: 'aceptar', ok: 'Solicitud aceptada: usted es el técnico responsable.' }), 'btn exito');
+      b('rech', 'Rechazar', () => setDialogo('rechazar'), 'btn secundario');
+      b('der', 'Derivar a otra especialidad', () => setDialogo('derivar'), 'btn secundario');
+    } else if (!ANTES_DE_ASIGNAR.includes(s.estado) && pideApoyo) {
+      b('unir', 'Sumarme como apoyo', () => simple.mutate({ ruta: 'unirse', ok: 'Se sumó como técnico de apoyo.' }), 'btn exito');
+    }
+  }
+  if (mia && !mia.finalizada_en) {
+    if (principal && s.estado === 'TECNICO_ASIGNADO') b('cam', 'Voy en camino', () => simple.mutate({ ruta: 'en-camino', ok: 'Registrado: en camino.' }));
+    if (!mia.llegada_en) b('lleg', 'Registrar llegada', () => setDialogo('llegada'), 'btn exito');
+    if (mia.llegada_en && principal) {
+      if (['TECNICO_EN_LUGAR', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'].includes(s.estado)) b('diag', 'Diagnóstico', () => simple.mutate({ ruta: 'estado', cuerpo: { estado: 'DIAGNOSTICO' }, ok: 'Estado: diagnóstico.' }));
+      if (loto?.firmado_en && ['TECNICO_EN_LUGAR', 'DIAGNOSTICO', 'ESPERA_REPUESTOS', 'ESPERA_AUTORIZACION'].includes(s.estado)) {
+        b('trab', 'Trabajo en ejecución', () => simple.mutate({ ruta: 'estado', cuerpo: { estado: 'TRABAJO_EN_EJECUCION' }, ok: 'Estado: trabajo en ejecución.' }));
+      }
+      if (['DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado)) {
+        b('erep', 'Espera de repuestos', () => setDialogo('espera-rep'), 'btn secundario');
+        b('eaut', 'Espera de autorización', () => setDialogo('espera-aut'), 'btn secundario');
+      }
+      if (!loto && PUEDE_INICIAR_LOTO.includes(s.estado)) b('loto', 'Comenzar bloqueos LOTO', () => setDialogo('loto-iniciar'), 'btn peligro');
+      if (!['ESPERA_BLOQUEO'].includes(s.estado)) b('apoyo', 'Pedir apoyo', () => setDialogo('apoyo'), 'btn secundario');
+    }
+    if (loto && !loto.firmado_en && !loto.terminado_en && puede('solicitud.atender')) b('lterm', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
+    if (mia.llegada_en && (principal ? ['DIAGNOSTICO', 'TRABAJO_EN_EJECUCION'].includes(s.estado) : true)) b('fin', principal ? 'Finalizar reparación' : 'Finalizar mi parte', () => setDialogo('finalizar'), 'btn exito');
+  }
+  if (principal && s.estado === 'REPARACION_TERMINADA') b('ent', 'Entregar a producción', () => setDialogo('entregar'), 'btn exito');
+  if (loto && !loto.firmado_en && puede('loto.autorizar')) {
+    if (!loto.en_camino_en) b('pcam', 'Voy en camino (prevención)', () => simple.mutate({ ruta: 'loto/en-camino', ok: 'Registrado: prevención en camino.' }));
+    if (loto.terminado_en) {
+      b('firm', 'Firmar permiso LOTO', () => setDialogo('loto-firmar'), 'btn exito');
+      b('pcorr', 'Pedir corrección de bloqueos', () => setDialogo('loto-rechazar'), 'btn secundario');
+    }
+  }
+  if (s.estado === 'PENDIENTE_PUESTA_EN_MARCHA' && puede('puesta_marcha.confirmar')) b('pm', 'Confirmar puesta en marcha', () => setDialogo('puesta'), 'btn exito');
+
+  const nombreYo = yo ? `${yo.nombres} ${yo.apellidos}` : '';
+  return (
+    <div className={`panel-accion ${s.estado === 'ESPERA_BLOQUEO' ? 'loto' : ''}`}>
+      <h2 style={{ marginTop: 0 }}>Acciones</h2>
+      {aviso && <div className="alerta ok">{aviso}</div>}
+      <MensajeError error={simple.error} />
+      {s.estado === 'ESPERA_BLOQUEO' && loto && (
+        <div className="alerta error">
+          Trabajo detenido hasta la firma del permiso LOTO {loto.codigo}.{' '}
+          {!loto.terminado_en ? 'Los bloqueos están en curso.' : 'Bloqueos terminados: falta la revisión y firma de prevención.'}
+        </div>
+      )}
+      {mia && principal && !loto && ['TECNICO_EN_LUGAR', 'DIAGNOSTICO'].includes(s.estado) && (
+        <p style={{ fontSize: '0.9rem' }}>Para iniciar el trabajo, comience los bloqueos LOTO: prevención recibe el aviso de inmediato y debe firmar antes de ejecutar.</p>
+      )}
+      {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
+
+      {dialogo === 'rechazar' && <DialogoMotivo titulo="Rechazar solicitud" ruta="rechazar" id={s.id} ayuda="No volverá a recibir la alerta de esta solicitud." alListo={() => hecho('Solicitud rechazada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'derivar' && <DialogoEspecialidad titulo="Derivar a otra especialidad" ruta="derivar" id={s.id} obligatoria alListo={() => hecho('Solicitud derivada: se alertó a la especialidad elegida.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'apoyo' && <DialogoEspecialidad titulo="Pedir apoyo" ruta="apoyo" id={s.id} alListo={() => hecho('Apoyo solicitado: se avisó a los técnicos.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'espera-rep' && <DialogoMotivo titulo="Espera de repuestos" ruta="estado" extra={{ estado: 'ESPERA_REPUESTOS' }} id={s.id} ayuda="El tiempo de espera se registra aparte del tiempo de reparación." alListo={() => hecho('Estado: espera de repuestos.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'espera-aut' && <DialogoMotivo titulo="Espera de autorización" ruta="estado" extra={{ estado: 'ESPERA_AUTORIZACION' }} id={s.id} ayuda="El tiempo de espera se registra aparte del tiempo de reparación." alListo={() => hecho('Estado: espera de autorización.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'llegada' && <DialogoLlegada s={s} alListo={() => hecho('Llegada registrada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-iniciar' && <DialogoLotoIniciar id={s.id} alListo={(n) => hecho(`Bloqueos LOTO iniciados. Se avisó a ${n} prevencionista(s).`)} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-terminar' && loto && <DialogoLotoTerminar id={s.id} loto={loto} alListo={() => hecho('Bloqueos terminados: prevención fue notificada para revisar y firmar.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-firmar' && loto && <DialogoLotoFirmar id={s.id} loto={loto} nombre={nombreYo} alListo={() => hecho('Permiso LOTO firmado: el trabajo puede comenzar y se notificó a los ejecutores.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta="loto/rechazar" id={s.id} ayuda="Los técnicos recibirán el motivo y deberán declarar de nuevo el término de los bloqueos." alListo={() => hecho('Corrección solicitada a los técnicos.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'finalizar' && mia && <DialogoFinalizar s={s} principal={principal} lotoFirmado={!!loto?.firmado_en} alListo={() => hecho(principal ? 'Reparación terminada. Falta entregar a producción.' : 'Su parte quedó finalizada.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'entregar' && <DialogoEntregar id={s.id} alListo={() => hecho('Entregada a producción: se pidió confirmar la puesta en marcha.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'puesta' && <DialogoPuesta id={s.id} alListo={(det) => hecho(`Puesta en marcha confirmada. Solicitud cerrada.${det ? ` Detención ${det} terminada.` : ''}`)} alCerrar={() => setDialogo(null)} />}
+    </div>
+  );
+}
+
+function usePost<T = unknown>(ruta: string, alListo: (r: T) => void) {
+  return useMutation({ mutationFn: (cuerpo: unknown) => api.post<T>(ruta, cuerpo), onSuccess: alListo });
+}
+
+function Errores({ error, campos }: { error: unknown; campos: string[] }) {
+  const e = erroresDeCampo(error);
+  if (!error) return null;
+  const otros = campos.some((c) => e[c]);
+  return otros ? null : <MensajeError error={error} />;
+}
+
+function DialogoMotivo({ titulo, ruta, id, ayuda, extra, alListo, alCerrar }: { titulo: string; ruta: string; id: string; ayuda?: string; extra?: Record<string, unknown>; alListo: () => void; alCerrar: () => void }) {
+  const [motivo, setMotivo] = useState('');
+  const m = usePost(`/solicitudes/${id}/${ruta}`, alListo);
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={titulo} alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ ...extra, motivo }); }}>
+        {ayuda && <p>{ayuda}</p>}
+        <Errores error={m.error} campos={['motivo']} />
+        <div className="campo"><label htmlFor="mot">Motivo *</label>
+          <textarea id="mot" required minLength={3} value={motivo} onChange={(x) => setMotivo(x.target.value)} />
+          {e.motivo && <span className="error">{e.motivo}</span>}</div>
+        <button className="btn" type="submit" disabled={m.isPending}>Confirmar</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoEspecialidad({ titulo, ruta, id, obligatoria, alListo, alCerrar }: { titulo: string; ruta: string; id: string; obligatoria?: boolean; alListo: () => void; alCerrar: () => void }) {
+  const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
+  const [esp, setEsp] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const m = usePost(`/solicitudes/${id}/${ruta}`, alListo);
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={titulo} alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ motivo, especialidad_id: esp || null }); }}>
+        <Errores error={m.error} campos={['motivo', 'especialidad_id']} />
+        <div className="campo"><label htmlFor="esp">Especialidad{obligatoria ? ' *' : ' (opcional)'}</label>
+          <select id="esp" required={obligatoria} value={esp} onChange={(x) => setEsp(x.target.value)}>
+            <option value="">{obligatoria ? 'Seleccione…' : 'Cualquier especialidad'}</option>
+            {cat.data?.especialidades.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          </select>{e.especialidad_id && <span className="error">{e.especialidad_id}</span>}</div>
+        <div className="campo"><label htmlFor="mot2">Motivo *</label>
+          <textarea id="mot2" required minLength={3} value={motivo} onChange={(x) => setMotivo(x.target.value)} />
+          {e.motivo && <span className="error">{e.motivo}</span>}</div>
+        <button className="btn" type="submit" disabled={m.isPending}>Confirmar</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoLlegada({ s, alListo, alCerrar }: { s: DatosAtencion; alListo: () => void; alCerrar: () => void }) {
+  const [cred, setCred] = useState<Credencial>({});
+  const [confirma, setConfirma] = useState(false);
+  const m = usePost(`/solicitudes/${s.id}/llegada`, alListo);
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo="Registrar llegada" alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ credencial: cred, maquina_id: s.maquina_id, confirma_ubicacion: confirma }); }}>
+        <p>Confirme que está en <b>{s.maquina.nombre}</b> ({s.maquina.codigo}) · {s.maquina.area}{s.maquina.ubicacion ? ` · ${s.maquina.ubicacion}` : ''}, solicitud <b>{s.codigo}</b>.</p>
+        <Errores error={m.error} campos={['credencial', 'confirma_ubicacion']} />
+        <label className="casilla"><input type="checkbox" checked={confirma} onChange={(x) => setConfirma(x.target.checked)} required />
+          Estoy en la máquina y la ubicación indicadas</label>
+        {e.confirma_ubicacion && <span className="error">{e.confirma_ubicacion}</span>}
+        <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
+        <button className="btn exito" type="submit" disabled={m.isPending}>Registrar llegada</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoLotoIniciar({ id, alListo, alCerrar }: { id: string; alListo: (n: number) => void; alCerrar: () => void }) {
+  const [obs, setObs] = useState('');
+  const m = usePost<{ prevencionistas_notificados: number }>(`/solicitudes/${id}/loto/iniciar`, (r) => alListo(r.prevencionistas_notificados));
+  return (
+    <Modal titulo="Comenzar bloqueos LOTO" alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ observaciones: obs || null }); }}>
+        <p>Al confirmar se crea el permiso LOTO de este trabajo y <b>se avisa de inmediato a prevención de riesgos</b> para que vaya en camino mientras usted coloca los candados.</p>
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="lobs">Puntos a bloquear u observaciones (opcional)</label>
+          <textarea id="lobs" value={obs} onChange={(x) => setObs(x.target.value)} placeholder="Ej.: tablero TG-3, válvula neumática principal" /></div>
+        <button className="btn peligro" type="submit" disabled={m.isPending}>Comenzar bloqueos y avisar a prevención</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoLotoTerminar({ id, loto, alListo, alCerrar }: { id: string; loto: PermisoLoto; alListo: () => void; alCerrar: () => void }) {
+  const [candados, setCandados] = useState(loto.candados ?? '');
+  const [llaves, setLlaves] = useState(false);
+  const [obs, setObs] = useState('');
+  const m = usePost(`/solicitudes/${id}/loto/terminar`, alListo);
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={`Terminar bloqueos · ${loto.codigo}`} alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ candados, llaves_en_caja: llaves, observaciones: obs || null }); }}>
+        {loto.motivo_rechazo && <div className="alerta error">Prevención pidió corregir: {loto.motivo_rechazo}</div>}
+        <Errores error={m.error} campos={['candados', 'llaves_en_caja']} />
+        <div className="campo"><label htmlFor="cand">Candados colocados *</label>
+          <input id="cand" required value={candados} onChange={(x) => setCandados(x.target.value)} placeholder="Ej.: C-12, C-13" />
+          {e.candados && <span className="error">{e.candados}</span>}</div>
+        <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required />
+          Dejé las llaves en la caja de bloqueo departamental</label>
+        {e.llaves_en_caja && <span className="error">{e.llaves_en_caja}</span>}
+        <div className="campo"><label htmlFor="tobs">Observaciones</label><textarea id="tobs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+        <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Esta declaración no da por bloqueado el equipo: el trabajo comienza solo cuando prevención revisa en terreno y firma.</p>
+        <button className="btn peligro" type="submit" disabled={m.isPending}>Declarar bloqueos terminados</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoLotoFirmar({ id, loto, nombre, alListo, alCerrar }: { id: string; loto: PermisoLoto; nombre: string; alListo: () => void; alCerrar: () => void }) {
+  const [cred, setCred] = useState<Credencial>({});
+  const [revisado, setRevisado] = useState(false);
+  const [obs, setObs] = useState('');
+  const m = usePost(`/solicitudes/${id}/loto/firmar`, alListo);
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo={`Firmar permiso LOTO · ${loto.codigo}`} alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ credencial: cred, bloqueos_revisados: revisado, observaciones: obs || null }); }}>
+        <p>Bloqueos de <b>{loto.tecnico}</b>. Candados: <b>{loto.candados}</b>. Llaves declaradas en la caja departamental.</p>
+        <Errores error={m.error} campos={['credencial', 'bloqueos_revisados']} />
+        <label className="casilla"><input type="checkbox" checked={revisado} onChange={(x) => setRevisado(x.target.checked)} required />
+          Revisé en terreno que están los bloqueos correspondientes</label>
+        {e.bloqueos_revisados && <span className="error">{e.bloqueos_revisados}</span>}
+        <div className="campo"><label htmlFor="fobs">Observaciones</label><textarea id="fobs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+        <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
+        <p style={{ fontSize: '0.85rem' }}>Firma como <b>{nombre}</b>. La firma inicia el trabajo y avisa a los ejecutores.</p>
+        <button className="btn exito" type="submit" disabled={m.isPending}>Firmar y autorizar el trabajo</button>
+      </form>
+    </Modal>
+  );
+}
+
+interface RepuestoCat { id: string; codigo: string; nombre: string; unidad: string }
+interface FilaRepuesto { repuesto_id: string; descripcion: string; cantidad: string; unidad: string }
+
+function DialogoFinalizar({ s, principal, lotoFirmado, alListo, alCerrar }: { s: DatosAtencion; principal: boolean; lotoFirmado: boolean; alListo: () => void; alCerrar: () => void }) {
+  const cat = useQuery({ queryKey: ['repuestos'], queryFn: () => api.get<RepuestoCat[]>('/repuestos') });
+  const [f, setF] = useState({ diagnostico: '', causa: '', trabajo_realizado: '', observaciones: '', estado_final: 'REPARADA' });
+  const [reps, setReps] = useState<FilaRepuesto[]>([]);
+  const [fotos, setFotos] = useState<File[]>([]);
+  const [retiro, setRetiro] = useState(false);
+  const [cred, setCred] = useState<Credencial>({});
+  const m = useMutation({
+    mutationFn: async () => {
+      const ids: string[] = [];
+      for (const foto of fotos) {
+        const fd = new FormData(); fd.append('archivo', foto);
+        const r = await fetch('/api/archivos', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-SIGI': '1' } });
+        const j = await r.json();
+        if (!r.ok) throw new ErrorApi(r.status, j.error?.codigo ?? 'ERROR', j.error?.mensaje ?? 'No se pudo subir la fotografía');
+        ids.push(j.id);
+      }
+      return api.post(`/solicitudes/${s.id}/finalizar`, {
+        credencial: cred, ...f, observaciones: f.observaciones || null, fotos: ids,
+        repuestos: reps.map((r) => ({ repuesto_id: r.repuesto_id || null, descripcion: r.descripcion || undefined, cantidad: r.cantidad, unidad: r.unidad || undefined })),
+        retiro_candados: principal && lotoFirmado ? retiro : undefined,
+      });
+    },
+    onSuccess: alListo,
+  });
+  const e = erroresDeCampo(m.error);
+  const campo = (k: 'diagnostico' | 'causa' | 'trabajo_realizado', etiqueta: string) => (
+    <div className="campo"><label htmlFor={`fin-${k}`}>{etiqueta} *</label>
+      <textarea id={`fin-${k}`} required minLength={3} value={f[k]} onChange={(x) => setF({ ...f, [k]: x.target.value })} />
+      {e[k] && <span className="error">{e[k]}</span>}</div>
+  );
+  const enviar = (ev: FormEvent) => { ev.preventDefault(); m.mutate(); };
+  return (
+    <Modal titulo={principal ? 'Finalizar reparación' : 'Finalizar mi parte (apoyo)'} alCerrar={alCerrar}>
+      <form onSubmit={enviar}>
+        <Errores error={m.error} campos={['diagnostico', 'causa', 'trabajo_realizado', 'credencial', 'retiro_candados']} />
+        {campo('diagnostico', 'Diagnóstico')}
+        {campo('causa', 'Causa')}
+        {campo('trabajo_realizado', 'Trabajo realizado')}
+        <div className="campo"><label>Repuestos utilizados</label>
+          {reps.map((r, i) => (
+            <div key={i} className="acciones" style={{ marginBottom: 6 }}>
+              <select value={r.repuesto_id} aria-label="Repuesto" onChange={(x) => setReps(reps.map((y, j) => (j === i ? { ...y, repuesto_id: x.target.value } : y)))} style={{ flex: 2 }}>
+                <option value="">Otro (describir)</option>
+                {cat.data?.map((c) => <option key={c.id} value={c.id}>{c.nombre} ({c.codigo})</option>)}
+              </select>
+              {!r.repuesto_id && <input placeholder="Descripción" aria-label="Descripción" value={r.descripcion} onChange={(x) => setReps(reps.map((y, j) => (j === i ? { ...y, descripcion: x.target.value } : y)))} style={{ flex: 2 }} />}
+              <input type="number" min="0.001" step="any" aria-label="Cantidad" value={r.cantidad} onChange={(x) => setReps(reps.map((y, j) => (j === i ? { ...y, cantidad: x.target.value } : y)))} style={{ width: 90 }} />
+              <button type="button" className="btn secundario chico" onClick={() => setReps(reps.filter((_y, j) => j !== i))}>Quitar</button>
+            </div>
+          ))}
+          <button type="button" className="btn secundario chico" onClick={() => setReps([...reps, { repuesto_id: '', descripcion: '', cantidad: '1', unidad: '' }])}>Agregar repuesto</button>
+        </div>
+        <div className="campo"><label htmlFor="fin-ef">Estado final *</label>
+          <select id="fin-ef" value={f.estado_final} onChange={(x) => setF({ ...f, estado_final: x.target.value })}>
+            {ESTADOS_FINALES.map((x) => <option key={x} value={x}>{NOMBRES_ESTADO_FINAL[x]}</option>)}
+          </select></div>
+        <div className="campo"><label htmlFor="fin-obs">Observaciones</label><textarea id="fin-obs" value={f.observaciones} onChange={(x) => setF({ ...f, observaciones: x.target.value })} /></div>
+        <div className="campo"><label htmlFor="fin-fotos">Fotografías (opcional, hasta 10)</label>
+          <input id="fin-fotos" type="file" multiple accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(x) => setFotos(Array.from(x.target.files ?? []).slice(0, 10))} /></div>
+        {principal && lotoFirmado && (
+          <>
+            <label className="casilla"><input type="checkbox" checked={retiro} onChange={(x) => setRetiro(x.target.checked)} required />
+              Retiré mis candados según el procedimiento LOTO (cada persona retira solo su propio candado)</label>
+            {e.retiro_candados && <span className="error">{e.retiro_candados}</span>}
+          </>
+        )}
+        <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
+        <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Terminar la reparación no reanuda la producción: después debe entregar la máquina y producción confirma la puesta en marcha.</p>
+        <button className="btn exito" type="submit" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Finalizar'}</button>
+      </form>
+    </Modal>
+  );
+}
+
+function DialogoEntregar({ id, alListo, alCerrar }: { id: string; alListo: () => void; alCerrar: () => void }) {
+  const [cred, setCred] = useState<Credencial>({});
+  const [obs, setObs] = useState('');
+  const m = usePost(`/solicitudes/${id}/entregar`, alListo);
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo="Entregar a producción" alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ credencial: cred, observaciones: obs || null }); }}>
+        <p>Producción recibirá el aviso para confirmar la puesta en marcha.</p>
+        <Errores error={m.error} campos={['credencial']} />
+        <div className="campo"><label htmlFor="eobs">Observaciones para producción</label><textarea id="eobs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+        <CampoCredencial valor={cred} alCambiar={setCred} error={e.credencial} />
+        <button className="btn exito" type="submit" disabled={m.isPending}>Entregar</button>
+      </form>
+    </Modal>
+  );
+}
+
+export function DialogoPuesta({ id, alListo, alCerrar }: { id: string; alListo: (detencion: string | null) => void; alCerrar: () => void }) {
+  const [obs, setObs] = useState('');
+  const m = usePost<{ detencion_cerrada: string | null }>(`/solicitudes/${id}/puesta-en-marcha`, (r) => alListo(r.detencion_cerrada));
+  return (
+    <Modal titulo="Confirmar puesta en marcha" alCerrar={alCerrar}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ observaciones: obs || null }); }}>
+        <p>Confirme solo cuando la máquina esté produciendo. Se cierra la solicitud y, si no hay otra solicitud abierta en la máquina, termina la detención.</p>
+        <MensajeError error={m.error} />
+        <div className="campo"><label htmlFor="pobs">Observaciones</label><textarea id="pobs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
+        <button className="btn exito" type="submit" disabled={m.isPending}>Confirmar puesta en marcha</button>
+      </form>
+    </Modal>
+  );
+}
+
+/** Pasos del permiso LOTO de un trabajo, con responsables y horas del servidor. */
+export function PasosLoto({ p }: { p: PermisoLoto }) {
+  const paso = (ok: boolean, texto: ReactNode) => <div className="paso-loto"><span className={ok ? 'marca-ok' : 'marca-no'}>{ok ? '✓' : '○'}</span><span>{texto}</span></div>;
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <b>{p.codigo}</b>
+      {paso(true, <>Bloqueos iniciados por {p.tecnico} · {fechaHora(p.iniciado_en)}{p.observaciones_tecnico ? ` · ${p.observaciones_tecnico}` : ''}</>)}
+      {paso(!!p.en_camino_en, p.en_camino_en ? <>Prevención en camino: {p.en_camino_por} · {fechaHora(p.en_camino_en)}</> : 'Prevención aún no confirma que va en camino')}
+      {p.rechazado_en && !p.terminado_en && paso(false, <>Corrección pedida por prevención: {p.motivo_rechazo} · {fechaHora(p.rechazado_en)}</>)}
+      {paso(!!p.terminado_en, p.terminado_en ? <>Bloqueos terminados · candados {p.candados} · llaves en caja departamental · {fechaHora(p.terminado_en)}</> : 'Bloqueos en curso')}
+      {paso(!!p.firmado_en, p.firmado_en ? <>Firmado por {p.firmado_por} · {fechaHora(p.firmado_en)}{p.observaciones_prevencion ? ` · ${p.observaciones_prevencion}` : ''}</> : 'Pendiente de firma de prevención')}
+      {paso(!!p.retiro_declarado_en, p.retiro_declarado_en ? <>Retiro de candados declarado · {fechaHora(p.retiro_declarado_en)}</> : 'Retiro de candados pendiente (al finalizar)')}
+    </div>
+  );
+}
