@@ -30,4 +30,5 @@ export interface Maquina {
   id: string; codigo: string; nombre: string; ubicacion: string | null; fabricante: string | null; modelo: string | null;
   numero_serie: string | null; fecha_instalacion: string | null; descripcion: string | null; activo: boolean;
   area_id: string; area: string; nave_id: string; nave: string; planta_id: string; planta: string;
+  detencion_categoria?: 'TECNICA' | 'OPERACIONAL' | null; detenida_desde?: string | null; solicitudes_abiertas?: number; solicitud_estado?: string | null; restringida?: boolean;
 }

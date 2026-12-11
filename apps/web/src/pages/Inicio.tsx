@@ -9,7 +9,7 @@ import { TarjetasMaquinas } from './Maquinas';
 export function Inicio() {
   const { yo, puede } = useSesion();
   const verMaquinas = puede('maquinas.ver', 'maquinas.ver_todas');
-  const maquinas = useQuery({ queryKey: ['maquinas', ''], queryFn: () => api.get<Maquina[]>('/maquinas'), enabled: verMaquinas });
+  const maquinas = useQuery({ queryKey: ['maquinas', ''], queryFn: () => api.get<Maquina[]>('/maquinas'), enabled: verMaquinas, refetchInterval: 15_000 });
   if (!yo) return null;
   return (
     <div>

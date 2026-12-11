@@ -2,6 +2,11 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.3.4] Estado de las máquinas en el inicio · 2026-12-11
+
+### Agregado
+- En "Mis máquinas" (inicio y lista de máquinas) cada tarjeta muestra si la máquina está detenida (nombre y borde en rojo, desde qué hora y si es por falla u operacional), si opera con restricción o tiene solicitudes abiertas (nombre en rojo y estado de la solicitud más urgente), o "Sin fallas abiertas". Se actualiza en tiempo real y cada 15 segundos.
+
 ## [0.3.3] Informar y finalizar una reparación más simple · 2026-12-11
 
 ### Cambiado

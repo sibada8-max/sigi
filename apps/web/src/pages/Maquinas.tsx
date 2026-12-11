@@ -11,13 +11,22 @@ export function TarjetasMaquinas({ maquinas }: { maquinas: Maquina[] }) {
   if (!maquinas.length) return <div className="vacio">No tiene máquinas asignadas. Solicite al administrador que configure su alcance.</div>;
   return (
     <div className="tarjetas-maquina">
-      {maquinas.map((m) => (
-        <Link key={m.id} to={`/app/maquinas/${m.id}`} className="maquina">
-          <h3>{m.nombre}</h3>
-          <div className="mono">{m.codigo}</div>
-          <div className="ubic">{m.planta} · {m.nave} · {m.area}</div>
-        </Link>
-      ))}
+      {maquinas.map((m) => {
+        const detenida = !!m.detencion_categoria;
+        const conFalla = (m.solicitudes_abiertas ?? 0) > 0;
+        const clase = detenida ? 'con-detencion' : conFalla || m.restringida ? 'con-falla' : '';
+        return (
+          <Link key={m.id} to={`/app/maquinas/${m.id}`} className={`maquina ${clase}`}>
+            <h3>{m.nombre}</h3>
+            <div className="mono">{m.codigo}</div>
+            <div className="ubic">{m.planta} · {m.nave} · {m.area}</div>
+            {detenida && <div className="estado rojo" style={{ marginTop: 6 }}>Detenida{m.detencion_categoria === 'TECNICA' ? ' por falla' : ' (operacional)'} desde {fechaHora(m.detenida_desde)}</div>}
+            {!detenida && m.restringida && <div className="estado amarillo" style={{ marginTop: 6 }}>Operando con restricción</div>}
+            {conFalla && <div style={{ fontSize: '0.85rem', marginTop: 4 }}>{m.solicitudes_abiertas} solicitud(es) abierta(s) · {m.solicitud_estado}</div>}
+            {!detenida && !conFalla && !m.restringida && m.detencion_categoria !== undefined && <div className="estado verde" style={{ marginTop: 6 }}>Sin fallas abiertas</div>}
+          </Link>
+        );
+      })}
     </div>
   );
 }

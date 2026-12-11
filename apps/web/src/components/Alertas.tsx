@@ -30,7 +30,7 @@ export function useTiempoReal() {
         const m = JSON.parse(String(ev.data)) as { t: string; id?: string };
         if (m.t === 'notificacion') void qc.invalidateQueries({ queryKey: ['notificaciones'] });
         if (m.t === 'solicitud' || m.t === 'notificacion') {
-          for (const k of ['solicitudes', 'panel', 'panel-tecnico', 'loto-pendientes']) void qc.invalidateQueries({ queryKey: [k] });
+          for (const k of ['solicitudes', 'panel', 'panel-tecnico', 'loto-pendientes', 'maquinas']) void qc.invalidateQueries({ queryKey: [k] });
           if (m.id) void qc.invalidateQueries({ queryKey: ['solicitud', m.id] });
         }
       };
