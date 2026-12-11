@@ -2,6 +2,22 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.7.0] Producción bruta por golpes por minuto y formatos de fabricación · 2026-12-11
+
+Pedido de Luis Sibada (2026-12-11): en Hartmann 1, 2, 3 y Keyes 2 el operador indica los golpes por minuto (GPM) de la máquina y cada variación durante el turno, y al final del turno SIGI entrega la producción bruta. Luis eligió ver golpes y bandejas; el jefe de turno asigna qué formato se fabrica en cada máquina.
+
+### Agregado
+- **GPM por tramos** (migración 016, tabla `registro_gpm`, solo inserción): al iniciar el registro en una máquina con GPM el valor es obligatorio; "Cambiar GPM" registra cada variación con hora del servidor (o una hora anterior declarada, nunca antes del último cambio ni futura) y motivo. Eventos `GPM_INFORMADO` y `GPM_CAMBIADO`.
+- **Producción bruta**: golpes = GPM × minutos en marcha de cada tramo, descontando las detenciones registradas (unión de periodos, sin doble conteo); bandejas = golpes × bandejas por golpe del tramo. Funciones `sigi_tramos_gpm` y `sigi_produccion_bruta`. Al cerrar el registro se guardan `golpes_brutos`, `produccion_bruta` y `segundos_marcha`; si el operador no informa volumen, el volumen del registro es la producción bruta en bandejas.
+- **Panel de producción**: cada máquina con GPM muestra el formato que fabrica, el GPM vigente y la producción bruta acumulada; sección "Producción bruta" con resumen por día (por máquina y total) y por turno (operador, horario, tramos con GPM, formato y color, minutos en marcha, golpes y bandejas), con rango de fechas. API `GET /api/produccion/bruta`.
+- **Moldes por máquina** (Administración → Máquinas): "Registro de producción: golpes por minuto" y "Moldes (bandejas por golpe)". La migración activa Hartmann 1 (3 moldes), Hartmann 2 y 3 (4 moldes) y Keyes 2.
+- **Formatos de fabricación** (`formato_fabricacion`, `formato_maquina`, historial `maquina_formato`): catálogo editable con nombre, bandejas por golpe (vacío = moldes de la máquina), colores y máquinas donde se fabrica. Cargados: Tapa 20, Tapa 30, Ovo 20 y Ovo 30 en gris, verde y violeta para las Hartmann. Los de la Keyes 2 (MZ por calibre, bandeja para palta) se agregan desde SIGI con sus bandejas por golpe.
+- **Jefe de turno** (permiso nuevo `produccion.formato.asignar`, en el perfil Supervisor de turno): crea y edita formatos y asigna formato y color a cada máquina. Si la máquina está produciendo, el cambio abre un tramo nuevo con el mismo GPM y las bandejas del nuevo formato. Evento `FORMATO_ASIGNADO`.
+
+### Pruebas
+- 114 pruebas de API (5 nuevas en `produccion-gpm.test.ts`); recorrido nuevo `e2e/recorrido-produccion-gpm.mjs` (jefe de turno crea y asigna formatos, operador informa y cambia GPM, cierre con cálculo verificado).
+- Migración probada sobre una base existente con las máquinas de la planta: activa GPM, moldes y formatos sin tocar otros datos.
+
 ## [0.6.3] Aspecto CHIMOLSA (CMPC) · 2026-12-11
 
 Pedido de Luis Sibada (2026-12-11): SIGI se usará en Chilena de Moldeados (CHIMOLSA, CMPC), con un aspecto relacionado con el diseño web de CMPC.

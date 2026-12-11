@@ -37,6 +37,7 @@ export const PERMISOS = [
   { codigo: 'produccion.registrar', modulo: 'Producción', descripcion: 'Registrar producción', etapa: 2 },
   { codigo: 'produccion.ver', modulo: 'Producción', descripcion: 'Consultar registros de producción', etapa: 2 },
   { codigo: 'falla.registrar', modulo: 'Producción', descripcion: 'Notificar fallas y detenciones', etapa: 2 },
+  { codigo: 'produccion.formato.asignar', modulo: 'Producción', descripcion: 'Crear formatos de fabricación y asignarlos a las máquinas (jefe de turno)', etapa: 2 },
   { codigo: 'puesta_marcha.confirmar', modulo: 'Producción', descripcion: 'Confirmar la puesta en marcha de una máquina', etapa: 2 },
 
   // Mantenimiento (etapa 3)
@@ -89,7 +90,7 @@ export const PERMISOS_FUNCION_SEPARADA: readonly CodigoPermiso[] = [...PERMISOS_
 
 const SUPERVISOR_TURNO: CodigoPermiso[] = [
   'maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver',
-  'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver',
+  'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar',
 ];
 
 const SUPERVISOR_ESPECIALIDAD: CodigoPermiso[] = [

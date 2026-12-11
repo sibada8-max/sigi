@@ -200,9 +200,9 @@ export async function crearTecnicosDeTurno(db: Db, plantaCodigo = 'P1') {
  */
 export const ESTRUCTURA_PLANTA = [
   { nave: { codigo: 'N1', nombre: 'Nave 1' }, area: { codigo: 'PROD', nombre: 'Producción Nave 1' },
-    maquinas: [{ codigo: 'HARTMANN-1', nombre: 'Hartmann 1' }, { codigo: 'KEYES-2', nombre: 'Keyes 2' }] },
+    maquinas: [{ codigo: 'HARTMANN-1', nombre: 'Hartmann 1', produccion_por_gpm: true, piezas_por_golpe: 3 }, { codigo: 'KEYES-2', nombre: 'Keyes 2', produccion_por_gpm: true }] },
   { nave: { codigo: 'N2', nombre: 'Nave 2' }, area: { codigo: 'PROD', nombre: 'Producción Nave 2' },
-    maquinas: [{ codigo: 'HARTMANN-2', nombre: 'Hartmann 2' }, { codigo: 'HARTMANN-3', nombre: 'Hartmann 3' },
+    maquinas: [{ codigo: 'HARTMANN-2', nombre: 'Hartmann 2', produccion_por_gpm: true, piezas_por_golpe: 4 }, { codigo: 'HARTMANN-3', nombre: 'Hartmann 3', produccion_por_gpm: true, piezas_por_golpe: 4 },
       { codigo: 'TPM-1', nombre: 'TPM 1' }, { codigo: 'TPM-2', nombre: 'TPM 2' }] },
   { nave: { codigo: 'MC', nombre: 'Módulo de conversión' }, area: { codigo: 'CONV', nombre: 'Conversión' },
     maquinas: [{ codigo: 'PLANCHA-1', nombre: 'Plancha 1' }, { codigo: 'PLANCHA-2', nombre: 'Plancha 2' },
@@ -233,6 +233,12 @@ export async function aplicarEstructuraPlanta(db: Db, plantaCodigo = 'P1') {
           const mq = await trx.insertInto('maquina').values({ area_id: area.id, ...m }).returning('id').executeTakeFirstOrThrow();
           await registrarEvento(trx, { tipo: 'MAQUINA_CREADA', usuarioId: null, entidad: 'maquina', entidadId: mq.id, maquinaId: mq.id, observaciones: 'Estructura de planta' });
           cambios.push(`Máquina creada: ${m.nombre} en ${g.nave.nombre}`);
+          // Formatos de fabricación de las Hartmann (migración 016): Tapa 20/30 y Ovo 20/30.
+          if (m.codigo.startsWith('HARTMANN')) {
+            await sql`INSERT INTO formato_maquina (formato_id, maquina_id)
+                      SELECT id, ${mq.id}::uuid FROM formato_fabricacion WHERE codigo IN ('TAPA-20', 'TAPA-30', 'OVO-20', 'OVO-30')
+                      ON CONFLICT DO NOTHING`.execute(trx);
+          }
         } else if (existente.area_id !== area.id) {
           await trx.updateTable('maquina').set({ area_id: area.id }).where('id', '=', existente.id).execute();
           await registrarEvento(trx, { tipo: 'MAQUINA_REUBICADA', usuarioId: null, entidad: 'maquina', entidadId: existente.id, maquinaId: existente.id,
