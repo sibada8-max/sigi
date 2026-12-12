@@ -36,8 +36,9 @@ export async function semillaBase(db: Db) {
         await trx.insertInto('rol_permiso').values(r.permisos.map((p) => ({ rol_id: rol.id, permiso_codigo: p }))).execute();
       }
     }
-    for (const e of [{ codigo: 'ELEC', nombre: 'Eléctrica' }, { codigo: 'MEC', nombre: 'Mecánica' },
-      { codigo: 'INST', nombre: 'Instrumentación' }, { codigo: 'AUTO', nombre: 'Automatización' }]) {
+    // Eléctrica incluye instrumentación (Luis, 2026-12-11): no se crea una especialidad aparte.
+    for (const e of [{ codigo: 'ELEC', nombre: 'Eléctrica e instrumentación' }, { codigo: 'MEC', nombre: 'Mecánica' },
+      { codigo: 'AUTO', nombre: 'Automatización' }]) {
       await trx.insertInto('especialidad').values(e).onConflict((oc) => oc.column('codigo').doNothing()).execute();
     }
     // Tipos de detención de la sección 5.3 (editables desde administración).
@@ -45,7 +46,7 @@ export async function semillaBase(db: Db) {
     const tipos = [
       { codigo: 'F-ELEC', nombre: 'Falla eléctrica', categoria: 'TECNICA', especialidad_id: await esp('ELEC'), solicitud_modo: 'SIEMPRE', orden: 10 },
       { codigo: 'F-MEC', nombre: 'Falla mecánica', categoria: 'TECNICA', especialidad_id: await esp('MEC'), solicitud_modo: 'SIEMPRE', orden: 20 },
-      { codigo: 'F-INST', nombre: 'Falla de instrumentación', categoria: 'TECNICA', especialidad_id: await esp('INST'), solicitud_modo: 'SIEMPRE', orden: 30 },
+      { codigo: 'F-INST', nombre: 'Falla de instrumentación', categoria: 'TECNICA', especialidad_id: await esp('ELEC'), solicitud_modo: 'SIEMPRE', orden: 30 },
       { codigo: 'F-AUTO', nombre: 'Falla de automatización', categoria: 'TECNICA', especialidad_id: await esp('AUTO'), solicitud_modo: 'SIEMPRE', orden: 40 },
       { codigo: 'D-LIMP', nombre: 'Limpieza', categoria: 'OPERACIONAL', especialidad_id: null, solicitud_modo: 'NUNCA', orden: 50 },
       { codigo: 'D-PERS', nombre: 'Falta de personal', categoria: 'OPERACIONAL', especialidad_id: null, solicitud_modo: 'NUNCA', orden: 60 },

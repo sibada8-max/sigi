@@ -2,16 +2,17 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
-## [0.8.1] "Supervisor de electrocontrol" · 2026-12-11
+## [0.8.1] "Supervisor de electrocontrol" y especialidad "Eléctrica e instrumentación" · 2026-12-11
 
-Pedido de Luis Sibada (2026-12-11): el perfil "Supervisor eléctrico" pasa a llamarse "Supervisor de electrocontrol".
+Pedidos de Luis Sibada (2026-12-11): el perfil "Supervisor eléctrico" pasa a llamarse "Supervisor de electrocontrol", y las especialidades Eléctrica e Instrumentación se unen, porque en la planta los eléctricos (de turno y de horario administrativo) también ven instrumentación.
 
 ### Cambiado
 - Nombre del perfil, del tipo de responsabilidad y del puesto de trabajo (migración 018; respeta un nombre que el administrador ya haya cambiado). El código interno `SUPERVISOR_ELECTRICO`, los permisos, las responsabilidades y los usuarios no cambian. La especialidad sigue siendo "Eléctrica".
 - Texto del aviso de candado en la caja departamental: "supervisor de electrocontrol o mecánico".
+- Especialidad única **"Eléctrica e instrumentación"** (código ELEC, migración 019). Pasan a ella usuarios, tipos de detención (la "Falla de instrumentación" ahora avisa a los eléctricos de turno), responsabilidades, planes preventivos y órdenes no terminadas; las solicitudes abiertas que pedían Instrumentación suman Eléctrica. Lo histórico no se reescribe; Instrumentación queda inactiva (no aparece en las listas) y no se borra.
 
 ### Pruebas
-- 115 pruebas de API pasan; migración probada sobre una base con datos.
+- 117 pruebas de API (2 nuevas en `especialidades.test.ts`); migraciones 018 y 019 probadas sobre una base con datos.
 
 ## [0.8.0] Lectura completa de la carta Gantt · 2026-12-11
 
