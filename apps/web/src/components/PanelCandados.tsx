@@ -48,7 +48,7 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
         <div className="alerta info">Bloqueo grupal: cubre {q.data.ordenes.length} trabajos ({q.data.ordenes.map((o) => `${o.codigo} ${o.titulo}`).join(' · ')}). Prevención firma una vez y el permiso se cierra cuando todos terminan y no queda candado en la caja.</div>
       )}
       {!p.firmado_en && yo.exige_supervisor && !supervisorPuesto && (
-        <div className="alerta aviso">Falta el candado del supervisor eléctrico o mecánico en las argollas de la caja departamental: sin él prevención no puede firmar.</div>
+        <div className="alerta aviso">Falta el candado del supervisor de electrocontrol o mecánico en las argollas de la caja departamental: sin él prevención no puede firmar.</div>
       )}
       {p.firmado_en && !p.retiro_declarado_en && supervisorPuesto && personales === 0 && (
         <div className="alerta aviso">Ya no quedan candados personales: el supervisor retira su candado (último en sacar) y se cierra el permiso.</div>
