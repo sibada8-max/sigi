@@ -131,7 +131,7 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
     permisos: ['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'solicitud.ver', 'supervision.panel', 'indicadores.ver', 'reportes.exportar', 'auditoria.ver'],
   },
   { codigo: 'SUPERVISOR_TURNO', nombre: 'Supervisor de turno', descripcion: 'Supervisa el estado de la planta durante su turno.', permisos: SUPERVISOR_TURNO },
-  { codigo: 'SUPERVISOR_ELECTRICO', nombre: 'Supervisor eléctrico', descripcion: 'Supervisión de turno más gestión del área eléctrica.', permisos: SUPERVISOR_ESPECIALIDAD },
+  { codigo: 'SUPERVISOR_ELECTRICO', nombre: 'Supervisor de electrocontrol', descripcion: 'Supervisión de turno más gestión del área de electrocontrol (eléctrica).', permisos: SUPERVISOR_ESPECIALIDAD },
   { codigo: 'SUPERVISOR_MECANICO', nombre: 'Supervisor mecánico', descripcion: 'Supervisión de turno más gestión del área mecánica.', permisos: SUPERVISOR_ESPECIALIDAD },
   {
     codigo: 'OPERADOR', nombre: 'Operador de producción', descripcion: 'Registra producción y notifica fallas en sus máquinas.',

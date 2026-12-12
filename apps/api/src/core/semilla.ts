@@ -94,7 +94,7 @@ export async function semillaPlanta(db: Db) {
       { departamento_id: id('Producción'), nombre: 'Supervisor de turno' },
       { departamento_id: id('Mantenimiento'), nombre: 'Técnico eléctrico' },
       { departamento_id: id('Mantenimiento'), nombre: 'Técnico mecánico' },
-      { departamento_id: id('Mantenimiento'), nombre: 'Supervisor eléctrico' },
+      { departamento_id: id('Mantenimiento'), nombre: 'Supervisor de electrocontrol' },
       { departamento_id: id('Mantenimiento'), nombre: 'Supervisor mecánico' },
       { departamento_id: id('Prevención de Riesgos'), nombre: 'Prevencionista de riesgos' },
       { departamento_id: id('Gerencia'), nombre: 'Gerente de planta' },

@@ -2,6 +2,17 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.8.1] "Supervisor de electrocontrol" · 2026-12-11
+
+Pedido de Luis Sibada (2026-12-11): el perfil "Supervisor eléctrico" pasa a llamarse "Supervisor de electrocontrol".
+
+### Cambiado
+- Nombre del perfil, del tipo de responsabilidad y del puesto de trabajo (migración 018; respeta un nombre que el administrador ya haya cambiado). El código interno `SUPERVISOR_ELECTRICO`, los permisos, las responsabilidades y los usuarios no cambian. La especialidad sigue siendo "Eléctrica".
+- Texto del aviso de candado en la caja departamental: "supervisor de electrocontrol o mecánico".
+
+### Pruebas
+- 115 pruebas de API pasan; migración probada sobre una base con datos.
+
 ## [0.8.0] Lectura completa de la carta Gantt · 2026-12-11
 
 Pedido de Luis Sibada (2026-12-11): "en la mantención programada el sistema lea por completo la carta Gantt y tenga el conocimiento para organizar en qué máquinas será el trabajo, sin reescribir la carta". Probado con la carta real "PLANIFICACION TRABAJOS H2/H3 · PROGRAMA DE MANTENCION H2_11-12-2026" (28 filas): 23 de 28 filas salen solas en su máquina; las 5 que la carta no indica quedan marcadas "Revisar" (sin máquina inventada) y, una vez elegidas, la carta siguiente sale sola.

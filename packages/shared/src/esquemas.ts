@@ -78,7 +78,7 @@ export const TIPOS_RESPONSABILIDAD = [
 
 export const NOMBRES_RESPONSABILIDAD: Record<(typeof TIPOS_RESPONSABILIDAD)[number], string> = {
   SUPERVISOR_TURNO: 'Supervisor de turno',
-  SUPERVISOR_ELECTRICO: 'Supervisor eléctrico',
+  SUPERVISOR_ELECTRICO: 'Supervisor de electrocontrol',
   SUPERVISOR_MECANICO: 'Supervisor mecánico',
   TECNICO_ELECTRICO: 'Técnico eléctrico',
   TECNICO_MECANICO: 'Técnico mecánico',

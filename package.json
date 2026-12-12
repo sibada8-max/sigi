@@ -1,7 +1,7 @@
 {
   "name": "sigi",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "SIGI – Sistema Integral de Gestión Industrial",
   "workspaces": [
     "packages/*",

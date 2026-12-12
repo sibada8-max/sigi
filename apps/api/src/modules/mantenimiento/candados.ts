@@ -245,7 +245,7 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
     return reply.status(201).send(r);
   });
 
-  /** El supervisor eléctrico o mecánico pone su candado en las argollas de la caja (primero en poner, último en sacar). */
+  /** El supervisor de electrocontrol o mecánico pone su candado en las argollas de la caja (primero en poner, último en sacar). */
   app.post('/loto/:id/candado-supervisor', { preHandler: exigirPermiso('loto.candado_supervisor') }, async (req, reply) => {
     const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaCandadoPersonal.parse(req.body);
     const r = await enTransaccion(db, u.id, async (trx) => {
