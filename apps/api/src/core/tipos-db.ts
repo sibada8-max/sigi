@@ -7,12 +7,15 @@ type Auto<T> = Generated<T>;
 
 interface Maestro { id: Auto<string>; activo: Generated<boolean>; creado_en: Auto<Date>; actualizado_en: Auto<Date> }
 
-export interface PlantaT extends Maestro { codigo: string; nombre: string; direccion: string | null; zona_horaria: Generated<string> }
+export interface PlantaT extends Maestro { codigo: string; nombre: string; direccion: string | null; zona_horaria: Generated<string>;
+  sap_centro: string | null; sap_grupo_planificacion: string | null; sap_clase_aviso_falla: Generated<string>;
+  sap_clase_orden_correctiva: Generated<string>; sap_clase_orden_preventiva: Generated<string>; sap_clase_orden_programada: Generated<string>;
+}
 export interface NaveT extends Maestro { planta_id: string; codigo: string; nombre: string }
 export interface AreaT extends Maestro { nave_id: string; codigo: string; nombre: string }
 export interface DepartamentoT extends Maestro { planta_id: string; nombre: string }
 export interface PuestoT extends Maestro { departamento_id: string; nombre: string; descripcion: string | null }
-export interface EspecialidadT extends Maestro { codigo: string; nombre: string }
+export interface EspecialidadT extends Maestro { codigo: string; nombre: string; sap_puesto_trabajo: string | null }
 export interface TurnoT extends Maestro {
   planta_id: string; codigo: string; nombre: string; hora_inicio: string | null; hora_fin: string | null;
   cruza_medianoche: ColumnType<boolean | null, never, never>; rotativo: Generated<boolean>;
@@ -29,6 +32,7 @@ export interface MaquinaT extends Maestro {
   modelo: string | null; numero_serie: string | null; fecha_instalacion: ColumnType<string | null, string | null | undefined, string | null>;
   descripcion: string | null; produccion_por_gpm: Generated<boolean>;
   piezas_por_golpe: ColumnType<string, number | string | undefined, number | string>;
+  sap_equipo: string | null; sap_ubicacion_tecnica: string | null; sap_centro_coste: string | null; sap_grupo_planificacion: string | null;
 }
 export interface PermisoT { codigo: string; modulo: string; descripcion: string; etapa: number }
 export interface RolT extends Maestro { codigo: string; nombre: string; descripcion: string | null; es_sistema: Generated<boolean> }
@@ -39,6 +43,7 @@ export interface UsuarioT extends Maestro {
   password_cambiada_en: TsNull; intentos_fallidos: Generated<number>; bloqueado_hasta: TsNull;
   departamento_id: string | null; puesto_trabajo_id: string | null; especialidad_id: string | null;
   ultimo_acceso_en: TsNull; pin_hash: string | null; pin_actualizado_en: TsNull;
+  sap_numero_personal: string | null;
 }
 export interface UsuarioRolT { usuario_id: string; rol_id: string }
 export interface UsuarioPermisoT { usuario_id: string; permiso_codigo: string; concedido: boolean }
@@ -148,7 +153,7 @@ export interface AccionT {
   id: Generated<string>; solicitud_id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; usuario_id: string; especialidad_id: string | null; motivo: string; ocurrido_en: Auto<Date>;
 }
 export interface IntervencionArchivoT { intervencion_id: string; archivo_id: string }
-export interface RepuestoT extends Maestro { codigo: string; nombre: string; unidad: Generated<string>; descripcion: string | null }
+export interface RepuestoT extends Maestro { codigo: string; nombre: string; unidad: Generated<string>; descripcion: string | null; sap_material: string | null }
 export interface RepuestoUsadoT {
   id: Auto<string>; intervencion_id: string; repuesto_id: string | null; descripcion: string; cantidad: ColumnType<string, number | string, never>; unidad: string; registrado_en: Auto<Date>;
 }

@@ -6,7 +6,7 @@ import { CentroAlertas, Campana } from './Alertas';
 import { FormularioCambioPassword } from '../pages/MiCuenta';
 import { EMPRESA } from './Marca';
 
-interface Item { a: string; texto: string; permisos?: string[] }
+interface Item { a: string; texto: string; permisos?: string[]; soloSap?: boolean }
 const MENU: { grupo: string; items: Item[] }[] = [
   { grupo: 'Operación', items: [
     { a: '/app', texto: 'Inicio' },
@@ -22,6 +22,7 @@ const MENU: { grupo: string; items: Item[] }[] = [
     { a: '/app/turnos', texto: 'Calendario de turnos' },
     { a: '/app/notificaciones', texto: 'Notificaciones' },
     { a: '/app/maquinas', texto: 'Máquinas', permisos: ['maquinas.ver', 'maquinas.ver_todas'] },
+    { a: '/app/sap', texto: 'Exportar a SAP', permisos: ['reportes.exportar'], soloSap: true },
   ] },
   { grupo: 'Administración', items: [
     { a: '/app/admin/usuarios', texto: 'Usuarios', permisos: ['admin.usuarios.ver', 'admin.usuarios.gestionar'] },
@@ -54,7 +55,7 @@ function useEsMovil() {
 
 /** Estructura de la aplicación interna: menú según los permisos del usuario. */
 export function Disposicion() {
-  const { yo, cargando, puede, salir } = useSesion();
+  const { yo, cargando, puede, salir, sap } = useSesion();
   const [abierto, setAbierto] = useState(false);
   const movil = useEsMovil();
   const ubic = useLocation();
@@ -84,7 +85,7 @@ export function Disposicion() {
         </div>
         <nav>
           {MENU.map((g) => {
-            const visibles = g.items.filter((i) => !i.permisos || puede(...i.permisos));
+            const visibles = g.items.filter((i) => (!i.soloSap || sap) && (!i.permisos || puede(...i.permisos)));
             if (!visibles.length) return null;
             return (
               <div key={g.grupo}>

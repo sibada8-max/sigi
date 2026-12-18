@@ -26,6 +26,7 @@ import { DetalleTrabajoContratista } from './pages/TrabajosContratistas';
 import { IngresoExterno, TrabajoExterno } from './pages/Externo';
 import { Notificaciones } from './pages/Notificaciones';
 import { CalendarioTurnos } from './pages/Turnos';
+import { ExportarSap } from './pages/ExportarSap';
 import { PoliticaAlertas } from './pages/admin/PoliticaAlertas';
 import { Usuarios } from './pages/admin/Usuarios';
 import { Perfiles } from './pages/admin/Perfiles';
@@ -41,6 +42,12 @@ const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWin
 function Requiere({ permisos, children }: { permisos: string[]; children: JSX.Element }) {
   const { puede } = useSesion();
   return puede(...permisos) ? children : <div className="alerta error">No tiene permiso para ver esta sección.</div>;
+}
+
+/** Secciones de la integración con SAP: solo existen en instalaciones con SAP activo. */
+function SoloConSap({ children }: { children: JSX.Element }) {
+  const { sap } = useSesion();
+  return sap ? children : <Navigate to="/app" replace />;
 }
 
 createRoot(document.getElementById('root')!).render(
@@ -76,6 +83,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="contratistas/trabajos/:id" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar']}><DetalleTrabajoContratista /></Requiere>} />
               <Route path="contratistas/:id" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar']}><DetalleContratista /></Requiere>} />
               <Route path="loto" element={<Requiere permisos={['loto.autorizar', 'loto.ver']}><Loto /></Requiere>} />
+              <Route path="sap" element={<SoloConSap><Requiere permisos={['reportes.exportar']}><ExportarSap /></Requiere></SoloConSap>} />
               <Route path="notificaciones" element={<Notificaciones />} />
               <Route path="turnos" element={<CalendarioTurnos />} />
               <Route path="admin/alertas" element={<Requiere permisos={['admin.notificaciones.configurar']}><PoliticaAlertas /></Requiere>} />

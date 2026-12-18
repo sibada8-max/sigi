@@ -6,8 +6,8 @@ import { hashPassword } from '../src/core/password';
 
 export const PASS = 'Clave-Segura-123';
 
-export async function nuevaApp() {
-  return construirApp({ logger: false, config: { dirArchivos: '/tmp/sigi-test-archivos', cookieSecure: false, loginMaxIntentos: 5, loginBloqueoMin: 15, loginLimitePorMinuto: 10_000, trabajadorAlertas: false, vapidPublica: null, vapidPrivada: null } });
+export async function nuevaApp(extra: { sapActivo?: boolean } = {}) {
+  return construirApp({ logger: false, config: { sapActivo: extra.sapActivo ?? false, dirArchivos: '/tmp/sigi-test-archivos', cookieSecure: false, loginMaxIntentos: 5, loginBloqueoMin: 15, loginLimitePorMinuto: 10_000, trabajadorAlertas: false, vapidPublica: null, vapidPrivada: null } });
 }
 
 let n = 0;

@@ -23,6 +23,7 @@ import { rutasContratistas } from './modules/contratistas/rutas';
 import { rutasTrabajosContratistas } from './modules/contratistas/trabajos';
 import { rutasPortal } from './modules/contratistas/portal';
 import { rutasSistema } from './modules/sistema/rutas';
+import { rutasSap } from './modules/sap/rutas';
 import { procesarPreventivo } from './modules/preventivo/servicio';
 import { rutasNotificaciones } from './modules/notificaciones/rutas';
 import { procesarAlertas } from './modules/notificaciones/servicio';
@@ -93,6 +94,8 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasPortal, { prefix: '/api' });
   await app.register(rutasSistema, { prefix: '/api' });
   await app.register(rutasNotificaciones, { prefix: '/api' });
+  // SIGI con SAP o sin SAP: el mismo código; la instalación decide con SAP_ACTIVO (decisión de Luis Sibada, 2026-12-18).
+  if (config.sapActivo) await app.register(rutasSap, { prefix: '/api' });
 
   // Tiempo real (6.2): WebSocket autenticado por la cookie de sesión; los avisos llegan por LISTEN/NOTIFY.
   const tiempoReal = new CentroTiempoReal(config.databaseUrl, (m, e) => app.log.warn({ err: e }, m));

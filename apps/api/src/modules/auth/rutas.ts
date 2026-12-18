@@ -108,6 +108,7 @@ export const rutasAuth: FastifyPluginAsync = async (app) => {
       alcances,
       permisos: [...u.permisos].sort(),
       turnos_actuales: await turnosActuales(db),
+      sap: config.sapActivo,
     };
   });
 

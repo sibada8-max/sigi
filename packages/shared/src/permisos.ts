@@ -51,7 +51,7 @@ export const PERMISOS = [
   // Supervisión e indicadores
   { codigo: 'supervision.panel', modulo: 'Supervisión', descripcion: 'Ver el panel general de planta', etapa: 4 },
   { codigo: 'indicadores.ver', modulo: 'Indicadores', descripcion: 'Ver dashboards e indicadores', etapa: 7 },
-  { codigo: 'reportes.exportar', modulo: 'Indicadores', descripcion: 'Exportar reportes a Excel y PDF', etapa: 7 },
+  { codigo: 'reportes.exportar', modulo: 'Indicadores', descripcion: 'Exportar reportes a Excel y PDF, y los archivos para cargar en SAP PM', etapa: 4 },
 
   // Prevención de riesgos y LOTO (etapa 5)
   { codigo: 'prevencion.matrices.gestionar', modulo: 'Prevención', descripcion: 'Crear y versionar matrices de riesgo', etapa: 5 },

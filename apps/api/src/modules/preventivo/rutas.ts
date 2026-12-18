@@ -681,7 +681,8 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     } catch {
       throw new ErrorSigi(400, 'PDF_ILEGIBLE', 'No se pudo leer el PDF. Verifique que no esté dañado ni protegido con contraseña.');
     }
-    const maquinas = await consultaMaquinas(db, u).clearSelect().select(['m.id', 'm.nombre', 'm.codigo', 'nv.planta_id']).execute();
+    // Orden fijo (por nombre): una fila para varias máquinas se divide siempre en el mismo orden.
+    const maquinas = await consultaMaquinas(db, u).clearSelect().select(['m.id', 'm.nombre', 'm.codigo', 'nv.planta_id']).orderBy('m.nombre').orderBy('m.codigo').execute();
     const plantas = [...new Set(maquinas.map((m) => m.planta_id))];
     const tecnicos = plantas.length ? (await sql<{ id: string; nombres: string; apellidos: string; especialidad_id: string | null }>`
       SELECT DISTINCT u.id, u.nombres, u.apellidos, u.especialidad_id FROM usuario u JOIN usuario_alcance ua ON ua.usuario_id = u.id

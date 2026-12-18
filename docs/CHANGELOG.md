@@ -2,6 +2,26 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.10.0] Exportación a SAP PM · 2026-12-18
+
+Pedido de Luis Sibada (2026-12-18): CMPC lleva el inventario y el mantenimiento oficial en SAP, pero SAP no hace todo lo que hace SIGI. Luis eligió exportar archivos (Excel/CSV) desde SIGI, sin conexión directa a SAP, y guardar en SIGI los códigos SAP una sola vez. Detalle en `docs/EXPORTACION-SAP.md`.
+
+### Agregado
+- **Códigos SAP opcionales** (migración 021): centro, grupo de planificación y clases de aviso/orden por planta (por defecto M1, PM01 correctiva, PM02 preventiva, PM03 programada o de contratista); equipo y ubicación técnica por máquina; puesto de trabajo por especialidad; N° de personal por usuario; material por repuesto. Se editan en las fichas de administración.
+- **Pantalla "Exportar a SAP"** (permiso `reportes.exportar`: supervisores de electrocontrol y mecánico, gerente, administrador): periodo, planta, "solo terminados" o todo; vista previa por hoja; aviso de los códigos SAP que faltan; descarga Excel (hoja Léame + Avisos, Órdenes, Notificaciones, Repuestos, Detenciones) o CSV por hoja (punto y coma, coma decimal, UTF-8 con BOM).
+- Campos SAP PM estándar por hoja (IW21, IW31, IW41, consumo 261) con fechas DD.MM.AAAA y horas HH:MM:SS en la hora de la planta. Columna "Falta para cargar en SAP" en cada fila.
+- Cada descarga queda en la bitácora (evento `EXPORTACION_SAP` con periodo y filas). Solo se exportan máquinas dentro del alcance del usuario.
+- API: `GET /api/sap/exportacion`, `/api/sap/exportacion.xlsx`, `/api/sap/exportacion.csv?hoja=...`.
+- **SIGI con SAP o sin SAP** (decisión de Luis, 2026-12-18): mismo código, la instalación elige con `SAP_ACTIVO` (por defecto `false`). Sin SAP no aparece nada de SAP (menú, campos, vínculo IH06) y la API de SAP no existe; los códigos guardados se conservan.
+- **Vincular con SAP (IH06)** en Máquinas (ficha): lee la exportación de ubicaciones técnicas, propone la ubicación de cada máquina por nombre y nave (con la IH06 real de la planta 2501 reconoce las 11 máquinas) y guarda ubicación técnica, centro de coste, grupo de planificación y el centro de la planta. Evento `MAQUINA_VINCULADA_SAP`.
+- Centro de coste (KOSTL) en la hoja Órdenes; grupo de planificación por máquina (100 naves, 110 módulo de conversión) con el de la planta como respaldo.
+
+### Corregido
+- Importar carta Gantt: las máquinas se leen en orden fijo (por nombre), así una fila para varias máquinas se divide siempre igual.
+
+### Pruebas
+- 7 pruebas nuevas en `exportacion-sap.test.ts` (124 en total); recorridos `e2e/recorrido-exportacion-sap.mjs` (con SAP, con la IH06) y `e2e/recorrido-sin-sap.mjs`.
+
 ## [0.9.0] Tareas tipo: procedimiento, bloqueos y permisos que se cargan solos · 2026-12-18
 
 Pedido de Luis Sibada (2026-12-18): el supervisor eléctrico o mecánico escribe el nombre del trabajo (propio o de una contratista) y SIGI entrega sola la información que prevención cargó una vez: procedimiento, matriz, equipos y energías a bloquear y los permisos requeridos. Una tarea puede exigir varios permisos a la vez (por ejemplo LOTO + trabajo en altura + espacio confinado). Quien ejecuta ve qué bloquear y el procedimiento. Si prevención aún no cargó la tarea, el trabajo se programa y ejecuta igual que antes (el supervisor marca los permisos) y las firmas de prevención del LOTO y de cada permiso siguen siendo obligatorias (confirmado por Luis).

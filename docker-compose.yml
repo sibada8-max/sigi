@@ -25,6 +25,7 @@ services:
     environment:
       DATABASE_URL: postgres://sigi:${POSTGRES_PASSWORD}@db:5432/sigi
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SAP_ACTIVO: ${SAP_ACTIVO:-false}
       SIGI_ADMIN_PASSWORD: ${SIGI_ADMIN_PASSWORD:-}
     ports:
       - "3000:3000"
