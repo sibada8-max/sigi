@@ -28,8 +28,11 @@ export async function seguridadDelTrabajo(db: Db | Trx, o: { maquina_id: string;
     .where((eb) => o.procedimiento_familia_id ? eb('p.familia_id', '=', o.procedimiento_familia_id)
       : eb.exists(eb.selectFrom('procedimiento_maquina as pm').select('pm.procedimiento_id').whereRef('pm.procedimiento_id', '=', 'p.id').where('pm.maquina_id', '=', o.maquina_id)))
     .orderBy('p.codigo').execute();
-  const puntos = await db.selectFrom('punto_aislamiento').select(['id', 'codigo', 'tipo_energia', 'descripcion', 'ubicacion', 'dispositivo', 'metodo_verificacion'])
-    .where('maquina_id', '=', o.maquina_id).where('activo', '=', true).orderBy('orden').execute();
+  // exigido: el procedimiento (tarea tipo de prevención) manda bloquear ese punto (v0.9.0).
+  const ids = procedimientos.map((p) => p.id);
+  const puntos = await db.selectFrom('punto_aislamiento as pa').select(['pa.id', 'pa.codigo', 'pa.tipo_energia', 'pa.descripcion', 'pa.ubicacion', 'pa.dispositivo', 'pa.metodo_verificacion',
+    (ids.length ? sql<boolean>`EXISTS (SELECT 1 FROM procedimiento_punto pp WHERE pp.punto_id = pa.id AND pp.procedimiento_id IN (${sql.join(ids)}))` : sql<boolean>`false`).as('exigido')])
+    .where('pa.maquina_id', '=', o.maquina_id).where('pa.activo', '=', true).orderBy('pa.orden').execute();
   return {
     matrices: matrices.map((m) => ({ ...m, peligros: peligros.filter((p) => p.matriz_id === m.id) })),
     procedimientos,

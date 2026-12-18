@@ -127,7 +127,8 @@ export interface DB {
   horario_turno: HorarioTurnoT; rotacion_turno: RotacionTurnoT; rotacion_dia: RotacionDiaT; calendario_cambio: CalendarioCambioT;
   maquina_lectura: MaquinaLecturaT; plan_preventivo: PlanPreventivoT; orden_trabajo: OrdenTrabajoT; orden_repuesto: OrdenRepuestoT; programa_mantencion: ProgramaMantencionT; carta_conocimiento: CartaConocimientoT;
   matriz_riesgo: MatrizRiesgoT; matriz_peligro: MatrizPeligroT; matriz_maquina: MatrizMaquinaT; procedimiento_trabajo: ProcedimientoTrabajoT;
-  procedimiento_maquina: ProcedimientoMaquinaT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
+  procedimiento_maquina: ProcedimientoMaquinaT; procedimiento_tipo_permiso: ProcedimientoTipoPermisoT; procedimiento_punto: ProcedimientoPuntoT;
+  trabajo_contratista_tipo_permiso: TrabajoContratistaTipoPermisoT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
   loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
   tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
   empresa_contratista: EmpresaContratistaT; trabajador_contratista: TrabajadorContratistaT; empresa_contratista_documento: EmpresaContratistaDocumentoT;
@@ -228,9 +229,12 @@ export interface MatrizMaquinaT { matriz_id: string; maquina_id: string }
 export interface ProcedimientoTrabajoT extends DocumentoVersionado {
   nombre_actividad: string; descripcion: string | null; equipos: string | null; herramientas: string | null; riesgos: string | null; epp: string | null;
   secuencia: Generated<string[]>; medidas_preventivas: string | null; condiciones_seguridad: string | null; responsables: string | null;
-  archivo_id: string | null; matriz_familia_id: string | null;
+  archivo_id: string | null; matriz_familia_id: string | null; energias: Generated<string[]>;
 }
 export interface ProcedimientoMaquinaT { procedimiento_id: string; maquina_id: string }
+export interface ProcedimientoTipoPermisoT { procedimiento_id: string; tipo_permiso_id: string }
+export interface ProcedimientoPuntoT { procedimiento_id: string; punto_id: string }
+export interface TrabajoContratistaTipoPermisoT { trabajo_id: string; tipo_permiso_id: string; origen: Generated<'PROCEDIMIENTO' | 'SUPERVISOR'>; permiso_trabajo_id: string | null }
 export interface MaquinaFichaLotoT {
   maquina_id: string; energias: Generated<string[]>; otras_energias: string | null; observaciones: string | null; obligatoria: Generated<boolean>;
   actualizada_por: string; revisada_por: string | null; revisada_en: Date | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;

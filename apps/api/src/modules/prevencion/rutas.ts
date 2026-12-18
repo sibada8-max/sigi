@@ -8,6 +8,7 @@ import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
 import { rutasPermisosTrabajo } from './permisos-trabajo';
+import { tareaTipo } from './tarea-tipo';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombreUsuario = (alias: string) => sql<string | null>`(SELECT u.nombres || ' ' || u.apellidos FROM usuario u WHERE u.id = ${sql.ref(alias)})`;
@@ -26,6 +27,8 @@ async function maquinaVisible(db: Db | Trx, u: UsuarioSesion, id: string) {
   if (!m) throw noEncontrado('Máquina');
   return m;
 }
+
+const normalizar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[%_\\]/g, ' ');
 
 /**
  * Etapa 5 · Prevención de riesgos: matrices de riesgo (9.1), procedimientos de trabajo (9.2) y ficha de energías
@@ -175,13 +178,40 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
         sql<string | null>`(SELECT r.codigo || ' · ' || r.titulo FROM matriz_riesgo r WHERE r.familia_id = p.matriz_familia_id ORDER BY r.version DESC LIMIT 1)`.as('matriz_nombre')])
       .where('p.id', '=', id).executeTakeFirst();
     if (!p || (p.estado === 'BORRADOR' && !u.permisos.has('prevencion.procedimientos.gestionar'))) throw noEncontrado('Procedimiento');
-    const [maquinas, versiones] = await Promise.all([
+    const [maquinas, versiones, tarea] = await Promise.all([
       db.selectFrom('procedimiento_maquina as pm').innerJoin('maquina as m', 'm.id', 'pm.maquina_id').select(['m.id', 'm.nombre', 'm.codigo']).where('pm.procedimiento_id', '=', id).orderBy('m.nombre').execute(),
       db.selectFrom('procedimiento_trabajo as p').select(['p.id', 'p.version', 'p.estado', 'p.aprobada_en', 'p.obsoleta_en', 'p.motivo_cambio', nombreUsuario('p.aprobada_por').as('aprobada_por')])
         .where('p.familia_id', '=', p.familia_id).orderBy('p.version', 'desc').execute(),
+      tareaTipo(db, [id]),
     ]);
-    return { ...p, maquinas, versiones: u.permisos.has('prevencion.procedimientos.gestionar') ? versiones : versiones.filter((v) => v.estado !== 'BORRADOR') };
+    return { ...p, maquinas, ...tarea.get(id)!, versiones: u.permisos.has('prevencion.procedimientos.gestionar') ? versiones : versiones.filter((v) => v.estado !== 'BORRADOR') };
   }
+
+  /**
+   * Tareas tipo (v0.9.0): mientras se escribe el trabajo a realizar, SIGI sugiere los procedimientos vigentes de la máquina
+   * (o generales, sin máquina) cuyo nombre se parece, con todo lo que prevención definió: matriz, equipos, energías y
+   * puntos a bloquear y permisos de trabajo requeridos.
+   */
+  app.get('/procedimientos/sugerencias', { preHandler: ver }, async (req) => {
+    const u = req.usuario!;
+    const f = z.object({ maquina_id: z.string().uuid(), q: z.string().trim().max(200).default('') }).parse(req.query);
+    await maquinaVisible(db, u, f.maquina_id);
+    const palabras = normalizar(f.q).split(/\s+/).filter((w) => w.length >= 2).slice(0, 8);
+    let q = db.selectFrom('procedimiento_trabajo as p')
+      .select(['p.id', 'p.familia_id', 'p.codigo', 'p.version', 'p.nombre_actividad', 'p.descripcion', 'p.equipos', 'p.epp', 'p.matriz_familia_id', 'p.archivo_id',
+        sql<string | null>`(SELECT r.codigo || ' · ' || r.titulo FROM matriz_riesgo r WHERE r.familia_id = p.matriz_familia_id AND r.estado = 'VIGENTE')`.as('matriz_nombre')])
+      .where('p.estado', '=', 'VIGENTE')
+      .where((eb) => eb.or([
+        eb.exists(eb.selectFrom('procedimiento_maquina as pm').select('pm.procedimiento_id').whereRef('pm.procedimiento_id', '=', 'p.id').where('pm.maquina_id', '=', f.maquina_id)),
+        eb.not(eb.exists(eb.selectFrom('procedimiento_maquina as pm').select('pm.procedimiento_id').whereRef('pm.procedimiento_id', '=', 'p.id'))),
+      ]));
+    for (const w of palabras) {
+      q = q.where(sql<boolean>`translate(lower(p.nombre_actividad || ' ' || coalesce(p.descripcion, '') || ' ' || coalesce(p.equipos, '')), 'áéíóúüñ', 'aeiouun') LIKE ${`%${w}%`}`);
+    }
+    const filas = await q.orderBy('p.nombre_actividad').limit(10).execute();
+    const tareas = await tareaTipo(db, filas.map((x) => x.id), f.maquina_id);
+    return filas.map((x) => ({ ...x, ...tareas.get(x.id)! }));
+  });
 
   app.get('/procedimientos/:id', { preHandler: ver }, async (req) => detalleProcedimiento(req.usuario!, idParam.parse(req.params).id));
 
@@ -193,27 +223,42 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
     if (d.matriz_familia_id && !(await trx.selectFrom('matriz_riesgo').select('id').where('familia_id', '=', d.matriz_familia_id).executeTakeFirst())) {
       throw new ErrorSigi(400, 'VALIDACION', 'Matriz de riesgo inválida', { campos: { matriz_familia_id: 'Matriz inválida' } });
     }
-    return exigirMaquinas(trx, u, d.maquinas);
+    const maquinas = await exigirMaquinas(trx, u, d.maquinas);
+    const tipos = [...new Set(d.tipos_permiso)];
+    if (tipos.length && (await trx.selectFrom('tipo_permiso_trabajo').select('id').where('id', 'in', tipos).where('activo', '=', true).execute()).length !== tipos.length) {
+      throw new ErrorSigi(400, 'VALIDACION', 'Hay tipos de permiso inexistentes o inactivos', { campos: { tipos_permiso: 'Tipo inválido' } });
+    }
+    const puntos = [...new Set(d.puntos)];
+    if (puntos.length && (!maquinas.length || (await trx.selectFrom('punto_aislamiento').select('id').where('id', 'in', puntos).where('activo', '=', true)
+      .where('maquina_id', 'in', maquinas).execute()).length !== puntos.length)) {
+      throw new ErrorSigi(400, 'VALIDACION', 'Los puntos a bloquear deben ser puntos activos de las máquinas del procedimiento', { campos: { puntos: 'Punto inválido' } });
+    }
+    return { maquinas, tipos, puntos };
   }
   const camposProcedimiento = (d: z.infer<typeof esquemaProcedimiento>) => ({
     nombre_actividad: d.nombre_actividad, descripcion: d.descripcion ?? null, equipos: d.equipos ?? null, herramientas: d.herramientas ?? null,
     riesgos: d.riesgos ?? null, epp: d.epp ?? null, secuencia: d.secuencia, medidas_preventivas: d.medidas_preventivas ?? null,
     condiciones_seguridad: d.condiciones_seguridad ?? null, responsables: d.responsables ?? null, archivo_id: d.archivo_id ?? null, matriz_familia_id: d.matriz_familia_id ?? null,
+    energias: d.energias,
   });
-  async function guardarMaquinasProcedimiento(trx: Trx, id: string, maquinas: string[]) {
+  async function guardarMaquinasProcedimiento(trx: Trx, id: string, v: { maquinas: string[]; tipos: string[]; puntos: string[] }) {
+    await trx.deleteFrom('procedimiento_punto').where('procedimiento_id', '=', id).execute();
+    await trx.deleteFrom('procedimiento_tipo_permiso').where('procedimiento_id', '=', id).execute();
     await trx.deleteFrom('procedimiento_maquina').where('procedimiento_id', '=', id).execute();
-    if (maquinas.length) await trx.insertInto('procedimiento_maquina').values(maquinas.map((m) => ({ procedimiento_id: id, maquina_id: m }))).execute();
+    if (v.maquinas.length) await trx.insertInto('procedimiento_maquina').values(v.maquinas.map((m) => ({ procedimiento_id: id, maquina_id: m }))).execute();
+    if (v.tipos.length) await trx.insertInto('procedimiento_tipo_permiso').values(v.tipos.map((t) => ({ procedimiento_id: id, tipo_permiso_id: t }))).execute();
+    if (v.puntos.length) await trx.insertInto('procedimiento_punto').values(v.puntos.map((p) => ({ procedimiento_id: id, punto_id: p }))).execute();
   }
 
   app.post('/procedimientos', { preHandler: gestionarProcedimientos }, async (req, reply) => {
     const u = req.usuario!; const d = esquemaProcedimiento.parse(req.body);
     const r = await enTransaccion(db, u.id, async (trx) => {
-      const maquinas = await validarProcedimiento(trx, u, d);
+      const v = await validarProcedimiento(trx, u, d);
       const codigo = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('PT') AS c`.execute(trx)).rows[0]!.c;
       const id = (await sql<{ id: string }>`SELECT gen_random_uuid() AS id`.execute(trx)).rows[0]!.id;
       const p = await trx.insertInto('procedimiento_trabajo').values({ id, familia_id: id, version: 1, codigo, creada_por: u.id, ...camposProcedimiento(d) })
         .returningAll().executeTakeFirstOrThrow();
-      await guardarMaquinasProcedimiento(trx, id, maquinas);
+      await guardarMaquinasProcedimiento(trx, id, v);
       await registrarEvento(trx, { tipo: 'PROCEDIMIENTO_CREADO', usuarioId: u.id, entidad: 'procedimiento_trabajo', entidadId: id, observaciones: `${codigo} v1 · ${d.nombre_actividad}`, ip: req.ip });
       return p;
     });
@@ -226,9 +271,9 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
       const p = await trx.selectFrom('procedimiento_trabajo').select(['estado']).where('id', '=', id).forUpdate().executeTakeFirst();
       if (!p) throw noEncontrado('Procedimiento');
       if (p.estado !== 'BORRADOR') throw new ErrorSigi(409, 'VERSION_PUBLICADA', 'Una versión publicada no se modifica: cree una nueva versión');
-      const maquinas = await validarProcedimiento(trx, u, d);
+      const v = await validarProcedimiento(trx, u, d);
       await trx.updateTable('procedimiento_trabajo').set(camposProcedimiento(d)).where('id', '=', id).execute();
-      await guardarMaquinasProcedimiento(trx, id, maquinas);
+      await guardarMaquinasProcedimiento(trx, id, v);
     });
     return detalleProcedimiento(u, id);
   });
@@ -260,8 +305,11 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
       const n = await trx.insertInto('procedimiento_trabajo').values({ familia_id: p.familia_id, version: max.v + 1, codigo: p.codigo, creada_por: u.id,
         nombre_actividad: p.nombre_actividad, descripcion: p.descripcion, equipos: p.equipos, herramientas: p.herramientas, riesgos: p.riesgos, epp: p.epp,
         secuencia: p.secuencia, medidas_preventivas: p.medidas_preventivas, condiciones_seguridad: p.condiciones_seguridad, responsables: p.responsables,
-        archivo_id: p.archivo_id, matriz_familia_id: p.matriz_familia_id }).returningAll().executeTakeFirstOrThrow();
+        archivo_id: p.archivo_id, matriz_familia_id: p.matriz_familia_id, energias: p.energias }).returningAll().executeTakeFirstOrThrow();
       await sql`INSERT INTO procedimiento_maquina (procedimiento_id, maquina_id) SELECT ${n.id}, maquina_id FROM procedimiento_maquina WHERE procedimiento_id = ${id}`.execute(trx);
+      await sql`INSERT INTO procedimiento_tipo_permiso (procedimiento_id, tipo_permiso_id) SELECT ${n.id}, tipo_permiso_id FROM procedimiento_tipo_permiso WHERE procedimiento_id = ${id}`.execute(trx);
+      await sql`INSERT INTO procedimiento_punto (procedimiento_id, punto_id) SELECT ${n.id}, pp.punto_id FROM procedimiento_punto pp
+                  JOIN punto_aislamiento pa ON pa.id = pp.punto_id AND pa.activo WHERE pp.procedimiento_id = ${id}`.execute(trx);
       await registrarEvento(trx, { tipo: 'PROCEDIMIENTO_NUEVA_VERSION', usuarioId: u.id, entidad: 'procedimiento_trabajo', entidadId: n.id, observaciones: `${p.codigo} v${n.version} (borrador)`, ip: req.ip });
       return n;
     });

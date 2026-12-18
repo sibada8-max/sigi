@@ -516,6 +516,10 @@ export const esquemaProcedimiento = z.object({
   medidas_preventivas: textoOpcional(4000), condiciones_seguridad: textoOpcional(4000), responsables: textoOpcional(1000),
   archivo_id: uuidOpcional, matriz_familia_id: uuidOpcional,
   maquinas: z.array(uuid).max(200).default([]),
+  // Tarea tipo (v0.9.0): energías y puntos a bloquear y permisos de trabajo que exige, definidos por prevención.
+  energias: z.array(z.enum(TIPOS_ENERGIA)).max(TIPOS_ENERGIA.length).default([]),
+  puntos: z.array(uuid).max(200).default([]),
+  tipos_permiso: z.array(uuid).max(20).default([]),
 });
 
 export const esquemaFichaLoto = z.object({
@@ -602,7 +606,10 @@ export const esquemaDocumentoContratista = z.object({
 
 /** Trabajo de contratista programado por la planta (etapa 6, 11.1). El código de acceso lo genera SIGI. */
 export const esquemaTrabajoContratista = z.object({
-  empresa_id: uuid, responsable_id: uuid, maquina_id: uuid, tipo_permiso_id: uuid,
+  empresa_id: uuid, responsable_id: uuid, maquina_id: uuid,
+  // Todos los permisos de trabajo que exige (v0.9.0). Los que pide la tarea tipo de prevención se agregan solos y no se quitan.
+  tipos_permiso: z.array(uuid).max(20).default([]),
+  tipo_permiso_id: uuidOpcional, // compatibilidad: un solo tipo (versiones anteriores a 0.9.0)
   titulo: z.string().trim().min(3, 'Mínimo 3 caracteres').max(200), descripcion: textoOpcional(4000), ubicacion: textoOpcional(300),
   inicio_previsto: z.string().datetime({ offset: true, message: 'Fecha y hora inválidas' }), fin_previsto: z.string().datetime({ offset: true, message: 'Fecha y hora inválidas' }),
   requiere_loto: z.boolean().default(false), especialidad_id: uuidOpcional, matriz_familia_id: uuidOpcional, procedimiento_familia_id: uuidOpcional,

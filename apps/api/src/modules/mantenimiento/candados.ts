@@ -128,6 +128,18 @@ export async function revisarPuntos(trx: Trx, p: Permiso): Promise<string | null
     .where(({ not, exists, selectFrom }) => not(exists(selectFrom('loto_punto_bloqueo as b').select('b.punto_id').whereRef('b.punto_id', '=', 'pa.id').where('b.permiso_loto_id', '=', p.id))))
     .orderBy('pa.orden').execute();
   const total = await trx.selectFrom('punto_aislamiento').select(sql<number>`count(*)::int`.as('n')).where('maquina_id', '=', p.maquina_id).where('activo', '=', true).executeTakeFirstOrThrow();
+  // Puntos que manda bloquear el procedimiento (tarea tipo de prevención) de las órdenes cubiertas: siempre obligatorios.
+  const exigidos = (await sql<{ codigo: string }>`
+    SELECT DISTINCT pa.codigo, pa.orden FROM orden_trabajo o
+      JOIN procedimiento_trabajo pr ON pr.familia_id = o.procedimiento_familia_id AND pr.estado = 'VIGENTE'
+      JOIN procedimiento_punto pp ON pp.procedimiento_id = pr.id
+      JOIN punto_aislamiento pa ON pa.id = pp.punto_id AND pa.activo AND pa.maquina_id = ${p.maquina_id}
+     WHERE (o.id = ${p.orden_id ?? null}::uuid OR o.id IN (SELECT orden_id FROM permiso_loto_orden WHERE permiso_loto_id = ${p.id}))
+       AND NOT EXISTS (SELECT 1 FROM loto_punto_bloqueo b WHERE b.permiso_loto_id = ${p.id} AND b.punto_id = pa.id)
+     ORDER BY pa.orden`.execute(trx)).rows;
+  if (exigidos.length) {
+    throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `El procedimiento de prevención exige bloquear ${exigidos.map((x) => x.codigo).join(', ')}`);
+  }
   if (f?.obligatoria && faltan.length) {
     throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `La ficha de la máquina es obligatoria: falta registrar el bloqueo de ${faltan.map((x) => x.codigo).join(', ')}`);
   }
@@ -167,7 +179,11 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
       db.selectFrom('punto_aislamiento as pa').leftJoin('loto_punto_bloqueo as b', (j) => j.onRef('b.punto_id', '=', 'pa.id').on('b.permiso_loto_id', '=', id))
         .leftJoin('usuario as ub', 'ub.id', 'b.registrado_por')
         .select(['pa.id', 'pa.codigo', 'pa.orden', sql<string>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad_requerida'), 'pa.descripcion', 'pa.ubicacion', 'pa.tipo_energia', 'pa.dispositivo', 'pa.instrucciones', 'pa.metodo_verificacion', 'pa.foto_id',
-          'b.candado', 'b.verificacion', 'b.foto_id as bloqueo_foto_id', 'b.registrado_en', sql<string | null>`ub.nombres || ' ' || ub.apellidos`.as('registrado_por')])
+          'b.candado', 'b.verificacion', 'b.foto_id as bloqueo_foto_id', 'b.registrado_en', sql<string | null>`ub.nombres || ' ' || ub.apellidos`.as('registrado_por'),
+          // Lo manda bloquear el procedimiento (tarea tipo) de alguna orden cubierta por este bloqueo.
+          sql<boolean>`EXISTS (SELECT 1 FROM orden_trabajo o JOIN procedimiento_trabajo pr ON pr.familia_id = o.procedimiento_familia_id AND pr.estado = 'VIGENTE'
+            JOIN procedimiento_punto pp ON pp.procedimiento_id = pr.id AND pp.punto_id = pa.id
+            WHERE o.id = ${p.orden_id ?? null}::uuid OR o.id IN (SELECT orden_id FROM permiso_loto_orden WHERE permiso_loto_id = ${id}))`.as('exigido_procedimiento')])
         .where('pa.maquina_id', '=', p.maquina_id).where((w) => w.or([w('pa.activo', '=', true), w('b.punto_id', 'is not', null)])).orderBy('pa.orden').orderBy('pa.codigo').execute(),
       db.selectFrom('loto_candado_personal as c').leftJoin('usuario as uc', 'uc.id', 'c.usuario_id').leftJoin('especialidad as es', 'es.id', 'uc.especialidad_id')
         .leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id').leftJoin('empresa_contratista as ec', 'ec.id', 'w.empresa_id')

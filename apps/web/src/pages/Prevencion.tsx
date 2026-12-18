@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { NOMBRES_ESTADO_DOCUMENTO } from '@sigi/shared';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { NOMBRES_ENERGIA, NOMBRES_ESTADO_DOCUMENTO, TIPOS_ENERGIA } from '@sigi/shared';
 import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import type { Maquina } from '../lib/tipos';
@@ -24,6 +24,48 @@ interface Procedimiento {
   archivo_id: string | null; archivo_nombre: string | null; matriz_familia_id: string | null; matriz_vigente_id: string | null; matriz_nombre: string | null; estado: Estado;
   creada_por_nombre: string | null; aprobada_por_nombre: string | null; aprobada_en: string | null; motivo_cambio: string | null;
   maquinas: { id: string; nombre: string; codigo: string }[]; versiones: Version[];
+  // Tarea tipo (v0.9.0): lo que prevención manda bloquear y los permisos que exige.
+  energias: string[]; exige_loto: boolean;
+  tipos_permiso: { id: string; codigo: string; nombre: string; exige_loto: boolean }[];
+  puntos: { id: string; maquina_id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string }[];
+}
+interface Bloqueos { energias: string[]; puntos: string[]; tipos_permiso: string[] }
+
+/** Lo que el procedimiento manda bloquear y los permisos de trabajo que exige (se carga solo al programar el trabajo). */
+function EditorTareaTipo({ maquinas, v, alCambiar }: { maquinas: string[]; v: Bloqueos; alCambiar: (b: Bloqueos) => void }) {
+  const tipos = useQuery({ queryKey: ['tipos-permiso'], queryFn: () => api.get<{ id: string; nombre: string; exige_loto: boolean; activo: boolean }[]>('/permisos-trabajo/tipos') });
+  const fichas = useQueries({ queries: maquinas.map((m) => ({ queryKey: ['seguridad-maquina', m],
+    queryFn: () => api.get<{ maquina: { id: string; nombre: string }; puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; activo: boolean }[] }>(`/maquinas/${m}/seguridad`) })) });
+  const alternar = (lista: string[], x: string, si: boolean) => (si ? [...lista, x] : lista.filter((y) => y !== x));
+  return (
+    <div className="tarjeta bloque-seguridad" style={{ margin: '12px 0' }}>
+      <h2 style={{ marginTop: 0 }}>Bloqueos y permisos de esta tarea</h2>
+      <p style={{ marginTop: 0, fontSize: '0.9rem', color: 'var(--gris-3)' }}>Cuando un supervisor escriba este trabajo, SIGI cargará solo lo que marque aquí y quien ejecute lo verá en su orden. Los puntos marcados serán obligatorios al bloquear.</p>
+      <fieldset className="campo"><legend>Permisos de trabajo que exige</legend>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
+          {tipos.data?.filter((t) => t.activo || v.tipos_permiso.includes(t.id)).map((t) => <label key={t.id} className="casilla" style={{ margin: 0 }}>
+            <input type="checkbox" checked={v.tipos_permiso.includes(t.id)} onChange={(x) => alCambiar({ ...v, tipos_permiso: alternar(v.tipos_permiso, t.id, x.target.checked) })} /> {t.nombre}{t.exige_loto ? ' (LOTO)' : ''}</label>)}
+        </div>
+      </fieldset>
+      <fieldset className="campo"><legend>Energías a bloquear</legend>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
+          {TIPOS_ENERGIA.map((en) => <label key={en} className="casilla" style={{ margin: 0 }}>
+            <input type="checkbox" checked={v.energias.includes(en)} onChange={(x) => alCambiar({ ...v, energias: alternar(v.energias, en, x.target.checked) })} /> {NOMBRES_ENERGIA[en]}</label>)}
+        </div>
+      </fieldset>
+      <fieldset className="campo"><legend>Puntos de aislamiento a bloquear</legend>
+        {maquinas.length === 0 && <p style={{ margin: 0 }}>Asocie máquinas al procedimiento para elegir sus puntos.</p>}
+        {fichas.map((f, i) => f.data && (
+          <div key={maquinas[i]}><b>{f.data.maquina.nombre}</b>
+            {f.data.puntos.filter((pt) => pt.activo).length === 0 ? <div style={{ fontSize: '0.9rem' }}>Sin puntos registrados en su ficha de energías.</div>
+              : f.data.puntos.filter((pt) => pt.activo).map((pt) => <label key={pt.id} className="casilla">
+                <input type="checkbox" checked={v.puntos.includes(pt.id)} onChange={(x) => alCambiar({ ...v, puntos: alternar(v.puntos, pt.id, x.target.checked) })} />
+                {' '}<span className="mono">{pt.codigo}</span> · {NOMBRES_ENERGIA[pt.tipo_energia as keyof typeof NOMBRES_ENERGIA] ?? pt.tipo_energia} · {pt.descripcion} ({pt.ubicacion})</label>)}
+          </div>
+        ))}
+      </fieldset>
+    </div>
+  );
 }
 
 const claseEstado = (e: Estado) => (e === 'VIGENTE' ? 'verde' : e === 'BORRADOR' ? 'amarillo' : 'gris');
@@ -234,6 +276,7 @@ export function DetalleProcedimiento() {
   const vacio = { nombre_actividad: '', descripcion: '', equipos: '', herramientas: '', riesgos: '', epp: '', secuencia: '', medidas_preventivas: '', condiciones_seguridad: '', responsables: '', matriz_familia_id: '' };
   const [d, setD] = useState(vacio);
   const [maquinas, setMaquinas] = useState<string[]>([]);
+  const [bloqueos, setBloqueos] = useState<Bloqueos>({ energias: [], puntos: [], tipos_permiso: [] });
   const [archivoId, setArchivoId] = useState<string | null>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
   const [publicar, setPublicar] = useState(false);
@@ -244,11 +287,13 @@ export function DetalleProcedimiento() {
       secuencia: p.secuencia.join('\n'), medidas_preventivas: p.medidas_preventivas ?? '', condiciones_seguridad: p.condiciones_seguridad ?? '', responsables: p.responsables ?? '',
       matriz_familia_id: p.matriz_familia_id ?? '' });
     setMaquinas(p.maquinas.map((m) => m.id)); setArchivoId(p.archivo_id);
+    setBloqueos({ energias: p.energias, puntos: p.puntos.map((x) => x.id), tipos_permiso: p.tipos_permiso.map((x) => x.id) });
   }, [q.data]);
   const guardar = useMutation({
     mutationFn: async () => {
       const archivo_id = archivo ? await subirDocumento(archivo) : archivoId;
-      await api.put(`/procedimientos/${id}`, { ...d, secuencia: d.secuencia.split('\n').map((x) => x.trim()).filter(Boolean), matriz_familia_id: d.matriz_familia_id || null, archivo_id, maquinas });
+      await api.put(`/procedimientos/${id}`, { ...d, secuencia: d.secuencia.split('\n').map((x) => x.trim()).filter(Boolean), matriz_familia_id: d.matriz_familia_id || null, archivo_id, maquinas,
+        ...bloqueos, puntos: bloqueos.puntos.filter((x) => q.data?.puntos.some((y) => y.id === x && maquinas.includes(y.maquina_id)) || !q.data?.puntos.some((y) => y.id === x)) });
       setArchivo(null);
     },
     onSuccess: () => { setOk('Borrador guardado.'); void qc.invalidateQueries({ queryKey: ['procedimiento', id] }); void qc.invalidateQueries({ queryKey: ['procedimientos'] }); },
@@ -287,6 +332,7 @@ export function DetalleProcedimiento() {
               <option value="">Sin matriz</option>{mats.data?.filter((m) => m.estado === 'VIGENTE').map((m) => <option key={m.id} value={m.familia_id}>{m.codigo} · {m.titulo}</option>)}
             </select></div>
           <SelectorMaquinas valor={maquinas} alCambiar={setMaquinas} />
+          <EditorTareaTipo maquinas={maquinas} v={bloqueos} alCambiar={setBloqueos} />
           <div className="campo"><label htmlFor="pt-pdf">Procedimiento en PDF{archivoId && !archivo ? ' · actual: ' : ''}{archivoId && !archivo && <a href={`/api/archivos/${archivoId}`} target="_blank" rel="noreferrer">{p.archivo_nombre}</a>}</label>
             <input id="pt-pdf" type="file" accept="application/pdf" onChange={(x) => setArchivo(x.target.files?.[0] ?? null)} />
             {archivoId && <button type="button" className="enlace" onClick={() => { setArchivoId(null); setArchivo(null); }}>Quitar PDF</button>}</div>
@@ -303,6 +349,9 @@ export function DetalleProcedimiento() {
           {texto('Medidas preventivas', p.medidas_preventivas)}{texto('Condiciones de seguridad', p.condiciones_seguridad)}{texto('Responsables', p.responsables)}
           {p.matriz_nombre && <p><b>Matriz de riesgo:</b> {p.matriz_vigente_id ? <Link to={`/app/prevencion/matrices/${p.matriz_vigente_id}`}>{p.matriz_nombre}</Link> : p.matriz_nombre}</p>}
           <p><b>Máquinas:</b> {p.maquinas.length ? p.maquinas.map((x) => x.nombre).join(', ') : 'General'}</p>
+          <p><b>Permisos de trabajo que exige:</b> {p.tipos_permiso.length ? p.tipos_permiso.map((x) => x.nombre).join(', ') : 'ninguno'}</p>
+          {p.energias.length > 0 && <p><b>Energías a bloquear:</b> {p.energias.map((x) => NOMBRES_ENERGIA[x as keyof typeof NOMBRES_ENERGIA] ?? x).join(', ')}</p>}
+          {p.puntos.length > 0 && <><b>Puntos a bloquear</b><ul>{p.puntos.map((x) => <li key={x.id}><span className="mono">{x.codigo}</span> · {x.descripcion} ({x.ubicacion})</li>)}</ul></>}
           {p.archivo_id && <p><a className="btn secundario" href={`/api/archivos/${p.archivo_id}`} target="_blank" rel="noreferrer">Ver procedimiento en PDF</a></p>}
           {p.aprobada_en && <p><b>Publicado:</b> {fechaHora(p.aprobada_en)} por {p.aprobada_por_nombre}</p>}
         </div>

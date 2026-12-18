@@ -6,6 +6,7 @@ import { api, ErrorApi, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import type { Catalogo, Maquina } from '../lib/tipos';
 import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
+import { CampoTareaTipo, ResumenTareaTipo, type TareaTipo } from '../components/TareaTipo';
 import { EstadoOrden, SelectorTecnico, textoFrecuencia, type FilaOrden } from './Ordenes';
 
 interface Plan {
@@ -133,8 +134,10 @@ function DialogoOrden({ programa, alCerrar }: { programa?: Programa; alCerrar: (
   const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
   const [d, setD] = useState({ maquina_id: '', titulo: '', descripcion: '', especialidad_id: '', responsable_id: '', fecha_programada: programa?.fecha ?? hoyLocal(),
     duracion_estimada_min: '60', requiere_loto: true, equipo: '', ejecutores: '', hora_inicio: '', hora_fin: '' });
+  const [tarea, setTarea] = useState<TareaTipo | null>(null);
   const m = useMutation({
-    mutationFn: () => api.post('/ordenes', { ...d, descripcion: d.descripcion || null, especialidad_id: d.especialidad_id || null, responsable_id: d.responsable_id || null,
+    mutationFn: () => api.post('/ordenes', { ...d, requiere_loto: d.requiere_loto || !!tarea?.exige_loto,
+      procedimiento_familia_id: tarea?.familia_id ?? null, matriz_familia_id: tarea?.matriz_familia_id ?? null, descripcion: d.descripcion || null, especialidad_id: d.especialidad_id || null, responsable_id: d.responsable_id || null,
       programa_id: programa?.id ?? null, equipo: d.equipo || null, ejecutores: d.ejecutores || null, hora_inicio: d.hora_inicio || null, hora_fin: d.hora_fin || null }),
     onSuccess: () => { for (const k of ['ordenes', 'programa', 'programas']) void qc.invalidateQueries({ queryKey: [k] }); alCerrar(); },
   });
@@ -144,10 +147,12 @@ function DialogoOrden({ programa, alCerrar }: { programa?: Programa; alCerrar: (
       <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
         <MensajeError error={m.error} />
         <div className="rejilla">
-          <div className="campo"><label htmlFor="o-maq">Máquina *</label><SelectorMaquina id="o-maq" valor={d.maquina_id} alCambiar={(v) => setD({ ...d, maquina_id: v, responsable_id: '' })} /></div>
+          <div className="campo"><label htmlFor="o-maq">Máquina *</label><SelectorMaquina id="o-maq" valor={d.maquina_id} alCambiar={(v) => { setD({ ...d, maquina_id: v, responsable_id: '' }); setTarea(null); }} /></div>
           {programa && <div className="campo"><label htmlFor="o-eq">Equipo o sección</label><input id="o-eq" value={d.equipo} placeholder="Stacker H2" onChange={(x) => setD({ ...d, equipo: x.target.value })} /></div>}
         </div>
-        <div className="campo"><label htmlFor="o-tit">Trabajo *</label><input id="o-tit" required minLength={3} value={d.titulo} onChange={(x) => setD({ ...d, titulo: x.target.value })} />{e.titulo && <span className="error">{e.titulo}</span>}</div>
+        <CampoTareaTipo id="o-tit" maquinaId={d.maquina_id} titulo={d.titulo} tarea={tarea} error={e.titulo}
+          alCambiarTitulo={(t) => setD((v) => ({ ...v, titulo: t }))} alElegir={setTarea} />
+        {tarea && <ResumenTareaTipo t={tarea} />}
         <div className="campo"><label htmlFor="o-desc">Descripción</label><textarea id="o-desc" value={d.descripcion} onChange={(x) => setD({ ...d, descripcion: x.target.value })} /></div>
         <div className="rejilla">
           <div className="campo"><label htmlFor="o-fec">Fecha *</label><input id="o-fec" type="date" required disabled={!!programa} value={d.fecha_programada} onChange={(x) => setD({ ...d, fecha_programada: x.target.value })} />{e.fecha_programada && <span className="error">{e.fecha_programada}</span>}</div>
@@ -161,7 +166,9 @@ function DialogoOrden({ programa, alCerrar }: { programa?: Programa; alCerrar: (
           <div className="campo"><label htmlFor="o-resp">Responsable</label>{d.maquina_id ? <SelectorTecnico id="o-resp" maquinaId={d.maquina_id} valor={d.responsable_id} alCambiar={(v) => setD({ ...d, responsable_id: v })} /> : <select id="o-resp" disabled><option>Elija la máquina</option></select>}</div>
         </div>
         {programa && <div className="campo"><label htmlFor="o-ejec">Ejecutores según el programa</label><input id="o-ejec" value={d.ejecutores} placeholder="E. Fuentes + L. Boscán" onChange={(x) => setD({ ...d, ejecutores: x.target.value })} /></div>}
-        <label className="casilla"><input type="checkbox" checked={d.requiere_loto} onChange={(x) => setD({ ...d, requiere_loto: x.target.checked })} /> Interviene el equipo: exige el procedimiento LOTO completo con firma de prevención</label>
+        {tarea?.exige_loto ? <div className="alerta aviso">Prevención exige bloqueo LOTO completo con firma de prevención para esta tarea.</div>
+          : <label className="casilla"><input type="checkbox" checked={d.requiere_loto} onChange={(x) => setD({ ...d, requiere_loto: x.target.checked })} /> Interviene el equipo: exige el procedimiento LOTO completo con firma de prevención</label>}
+        {tarea && tarea.tipos_permiso.length > 0 && <p style={{ fontSize: '0.9rem' }}>La orden no podrá iniciar hasta que prevención autorice: {tarea.tipos_permiso.map((t) => t.nombre).join(', ')}.</p>}
         <button className="btn" type="submit" disabled={m.isPending}>Crear orden</button>
       </form>
     </Modal>

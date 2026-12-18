@@ -7,7 +7,7 @@ import { MensajeError, Modal, erroresDeCampo } from './ui';
 import { subirDocumento } from '../pages/Preventivo';
 
 interface Punto { id: string; codigo: string; especialidad_requerida: 'ELEC' | 'MEC'; descripcion: string; ubicacion: string; tipo_energia: keyof typeof NOMBRES_ENERGIA; dispositivo: string; instrucciones: string;
-  metodo_verificacion: string; candado: string | null; verificacion: string | null; bloqueo_foto_id: string | null; registrado_en: string | null; registrado_por: string | null }
+  metodo_verificacion: string; candado: string | null; verificacion: string | null; bloqueo_foto_id: string | null; registrado_en: string | null; registrado_por: string | null; exigido_procedimiento?: boolean }
 interface Candado { id: string; usuario_id: string; trabajador: string; especialidad: string | null; candado: string; tipo: 'PERSONAL' | 'SUPERVISOR'; colocado_en: string; retirado_en: string | null; retiro_modo: 'PROPIO' | 'EXCEPCIONAL' | null }
 interface Retiro { id: string; codigo: string; candado_id: string; estado: 'SOLICITADO' | 'APROBADO' | 'RECHAZADO' | 'EJECUTADO'; motivo: string; intento_ubicacion: string;
   solicitado_por: string; solicitado_en: string; prevencion: string | null; aprobado_prevencion_en: string | null; supervision: string | null; aprobado_supervision_en: string | null;
@@ -63,7 +63,7 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
               <thead><tr><th>Punto</th><th>Energía (bloquea)</th><th>Cómo aislar y verificar</th><th>Bloqueo</th>{yo.puede_bloquear_puntos && <th />}</tr></thead>
               <tbody>{puntos.map((x) => (
                 <tr key={x.id}>
-                  <td><span className="mono">{x.codigo}</span><div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{x.descripcion} · {x.ubicacion}</div></td>
+                  <td><span className="mono">{x.codigo}</span>{x.exigido_procedimiento && <span className="estado rojo" style={{ marginLeft: 6 }} title="Lo exige el procedimiento de prevención">Obligatorio</span>}<div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{x.descripcion} · {x.ubicacion}</div></td>
                   <td>{NOMBRES_ENERGIA[x.tipo_energia]}<div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{ESPECIALIDAD_PUNTO[x.especialidad_requerida]}</div></td>
                   <td style={{ fontSize: '0.85rem' }}>{x.instrucciones}<div style={{ color: 'var(--gris-3)' }}>Verificar: {x.metodo_verificacion}</div></td>
                   <td>{x.candado

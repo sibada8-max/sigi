@@ -2,6 +2,25 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.9.0] Tareas tipo: procedimiento, bloqueos y permisos que se cargan solos · 2026-12-18
+
+Pedido de Luis Sibada (2026-12-18): el supervisor eléctrico o mecánico escribe el nombre del trabajo (propio o de una contratista) y SIGI entrega sola la información que prevención cargó una vez: procedimiento, matriz, equipos y energías a bloquear y los permisos requeridos. Una tarea puede exigir varios permisos a la vez (por ejemplo LOTO + trabajo en altura + espacio confinado). Quien ejecuta ve qué bloquear y el procedimiento. Si prevención aún no cargó la tarea, el trabajo se programa y ejecuta igual que antes (el supervisor marca los permisos) y las firmas de prevención del LOTO y de cada permiso siguen siendo obligatorias (confirmado por Luis).
+
+### Agregado
+- **Tarea tipo = procedimiento de trabajo de prevención** (migración 020): además del contenido, el prevencionista marca los permisos de trabajo que exige, las energías a bloquear y los puntos de aislamiento de sus máquinas. Como las máquinas del procedimiento, solo cambia en el borrador y pasa a la versión siguiente.
+- **Sugerencias al escribir** (`GET /procedimientos/sugerencias`): en "Trabajo a realizar" (contratistas y órdenes, también al agregar trabajos al programa de la carta Gantt) aparecen las tareas de la máquina; al elegir una se cargan procedimiento, matriz, bloqueos y permisos.
+- **Reconocimiento por nombre**: si no se elige, SIGI reconoce la tarea cuando el nombre escrito la contiene (sin importar mayúsculas ni tildes), en órdenes manuales, trabajos importados de la carta Gantt y trabajos de contratistas.
+- **Varios permisos por trabajo de contratista**: al enviar desde el portal se solicita un permiso por tipo; cada uno se corrige, autoriza o rechaza por separado. Los permisos que exige prevención no se pueden quitar; el supervisor puede agregar otros.
+- **Puntos obligatorios**: los puntos que manda el procedimiento se marcan "Obligatorio" en el bloqueo y sin ellos no se declaran terminados los bloqueos. En el trabajo de contratista se marcan "Bloquear".
+- **La orden muestra "Lo que exige prevención"**: permisos con su estado, energías y puntos a bloquear.
+
+### Cambiado
+- Una orden no pasa a ejecución sin permiso autorizado y vigente de cada tipo que exige su tarea (regla en la base de datos, `sigi_permisos_tarea_faltantes`).
+- Si la tarea exige LOTO, la orden queda con LOTO obligatorio.
+
+### Pruebas
+- 119 pruebas de API (2 nuevas en `tareas-tipo.test.ts`: limpieza de pulper con LOTO + altura + espacio confinado; orden reconocida por nombre que no inicia sin el permiso de altura). Recorrido en navegador con capturas en `/mnt/project-files/sigi/v0.9.0/`.
+
 ## [0.8.1] "Supervisor de electrocontrol" y especialidad "Eléctrica e instrumentación" · 2026-12-11
 
 Pedidos de Luis Sibada (2026-12-11): el perfil "Supervisor eléctrico" pasa a llamarse "Supervisor de electrocontrol", y las especialidades Eléctrica e Instrumentación se unen, porque en la planta los eléctricos (de turno y de horario administrativo) también ven instrumentación.

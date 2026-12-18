@@ -19,6 +19,7 @@ import { crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresD
 import { tecnicosPlanta } from '../supervision/rutas';
 import { claveTexto, interpretarCartaGantt, resolverCarta, textosPdf, type Conocimiento } from './carta-gantt';
 import { actualizarBaseContador, codigoOrden, codigoPlan, destinatariosOrden, esContador, generarOrdenes, ultimaLectura } from './servicio';
+import { reconocerTareaTipo, tareaDeFamilia, tareaTipo } from '../prevencion/tarea-tipo';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
@@ -271,8 +272,14 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       ]),
     ]);
     const peligros = matriz ? await db.selectFrom('matriz_peligro').selectAll().where('matriz_id', '=', matriz.id).orderBy('orden').execute() : [];
+    // Tarea tipo (v0.9.0): qué bloquear y qué permisos exige, con el estado de cada permiso de esta orden.
+    const tarea = procedimiento ? (await tareaTipo(db, [procedimiento.id], o.maquina_id)).get(procedimiento.id)! : null;
+    const permisosOrden = tarea?.tipos_permiso.length ? await db.selectFrom('permiso_trabajo').select(['id', 'codigo', 'tipo_id', 'estado',
+      sql<boolean>`(estado = 'AUTORIZADO' AND autorizado_hasta > clock_timestamp())`.as('vigente')])
+      .where('orden_id', '=', id).where('estado', 'in', ['SOLICITADO', 'CORRECCION', 'AUTORIZADO', 'CERRADO']).orderBy('solicitado_en', 'desc').execute() : [];
     return { ...o, loto, repuestos, eventos, plan, hora_servidor: new Date().toISOString(), ejecutores_lista: ejecutores,
       matriz: matriz ? { ...matriz, peligros } : null, procedimiento: procedimiento ?? null,
+      tarea: tarea ? { ...tarea, tipos_permiso: tarea.tipos_permiso.map((t) => ({ ...t, permiso: permisosOrden.find((x) => x.tipo_id === t.id) ?? null })) } : null,
       documentos_maquina: { matrices: relacionados[0].filter((m) => m.id !== matriz?.id), procedimientos: relacionados[1].filter((p) => p.id !== procedimiento?.id) },
       soy_responsable: o.responsable_id === u.id, soy_ejecutor: ejecutores.some((e) => e.id === u.id), inicio_loto_mio: !!activo && activo.iniciado_por === u.id,
       soy_tecnico_turno: esTecnicoTurno(u),
@@ -293,12 +300,16 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       if (fechaPrograma !== d.fecha_programada) throw new ErrorSigi(400, 'VALIDACION', 'La orden debe tener la fecha del programa', { campos: { fecha_programada: `El programa es del ${fechaPrograma}` } });
     }
     await exigirDocumentos(trx, d);
+    // Tarea tipo (v0.9.0): si no se eligió procedimiento, SIGI lo reconoce por el nombre del trabajo (también en la carta Gantt).
+    const tarea = d.procedimiento_familia_id ? null : await reconocerTareaTipo(trx, d.maquina_id, d.titulo);
+    if (tarea) d = { ...d, procedimiento_familia_id: tarea.familia_id, matriz_familia_id: d.matriz_familia_id ?? tarea.matriz_familia_id ?? undefined };
+    const lotoTarea = tarea?.exige_loto ?? (d.procedimiento_familia_id ? (await tareaDeFamilia(trx, d.procedimiento_familia_id, d.maquina_id))?.exige_loto ?? false : false);
     const ejecutores = [...new Set(d.ejecutores_ids)].filter((x) => x !== d.responsable_id);
     for (const e of ejecutores) await exigirTecnico(trx, e, d.maquina_id, 'ejecutores_ids');
     const o = await trx.insertInto('orden_trabajo').values({ codigo: await codigoOrden(trx), maquina_id: d.maquina_id, tipo: 'PROGRAMADA', titulo: d.titulo,
       matriz_familia_id: d.matriz_familia_id ?? null, procedimiento_familia_id: d.procedimiento_familia_id ?? null,
       descripcion: d.descripcion ?? null, especialidad_id: d.especialidad_id ?? null, responsable_id: d.responsable_id ?? null, fecha_programada: d.fecha_programada,
-      duracion_estimada_min: d.duracion_estimada_min, requiere_loto: d.requiere_loto, creada_por: u.id, programa_id: d.programa_id ?? null,
+      duracion_estimada_min: d.duracion_estimada_min, requiere_loto: d.requiere_loto || lotoTarea, creada_por: u.id, programa_id: d.programa_id ?? null,
       equipo: d.equipo ?? null, ejecutores: d.ejecutores ?? null, hora_inicio: d.hora_inicio ?? null, hora_fin: d.hora_fin ?? null }).returningAll().executeTakeFirstOrThrow();
     await registrarEvento(trx, { tipo: 'ORDEN_CREADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: o.id, maquinaId: o.maquina_id, observaciones: `${o.codigo} · ${o.titulo}`, ip });
     if (ejecutores.length) await trx.insertInto('orden_ejecutor').values(ejecutores.map((e) => ({ orden_id: o.id, usuario_id: e, asignado_por: u.id }))).execute();
@@ -349,7 +360,10 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const o = await ordenParaAccion(trx, u, id);
       if (!['PROGRAMADA', 'ESPERA_BLOQUEO'].includes(o.estado)) throw new ErrorSigi(409, 'ESTADO', 'La matriz y el procedimiento se cambian antes de iniciar el trabajo');
       await exigirDocumentos(trx, d);
-      await trx.updateTable('orden_trabajo').set({ matriz_familia_id: d.matriz_familia_id ?? null, procedimiento_familia_id: d.procedimiento_familia_id ?? null }).where('id', '=', id).execute();
+      // Si la tarea tipo exige LOTO, la orden queda con LOTO obligatorio (solo se agrega antes de iniciar los bloqueos).
+      const lotoTarea = o.estado === 'PROGRAMADA' && d.procedimiento_familia_id ? (await tareaDeFamilia(trx, d.procedimiento_familia_id, o.maquina_id))?.exige_loto ?? false : false;
+      await trx.updateTable('orden_trabajo').set({ matriz_familia_id: d.matriz_familia_id ?? null, procedimiento_familia_id: d.procedimiento_familia_id ?? null,
+        ...(lotoTarea ? { requiere_loto: true } : {}) }).where('id', '=', id).execute();
       await registrarEvento(trx, { tipo: 'ORDEN_DOCUMENTOS', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: id, maquinaId: o.maquina_id, datos: d, ip: req.ip });
       await publicarAviso(trx, { t: 'orden', id });
       return { ok: true };
