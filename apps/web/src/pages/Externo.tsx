@@ -3,11 +3,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ErrorApi, fechaHora } from '../lib/api';
 import { MensajeError, erroresDeCampo } from '../components/ui';
-import { SeguridadTrabajo, type FilaTrabajoContratista } from './TrabajosContratistas';
+import { SeguridadTrabajo, type FilaTrabajoContratista, type PermisoTC } from './TrabajosContratistas';
 import { rutConPuntos } from '../lib/rut';
 
 interface TrabajoPortal extends FilaTrabajoContratista {
-  area: string | null; nave: string | null; requisitos_tipo: string[]; observaciones_prevencion: string | null;
+  area: string | null; nave: string | null; permisos: PermisoTC[]; observaciones_prevencion: string | null;
   personal: { id: string; rut: string; nombres: string; apellidos: string; cargo: string | null; induccion_vigente_hasta: string | null; induccion_ok: boolean }[];
   asignados: string[]; puede_enviar: boolean;
   seguridad: Parameters<typeof SeguridadTrabajo>[0]['s'];
@@ -122,12 +122,16 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
   const [obs, setObs] = useState(t.observaciones_contratista ?? '');
   const m = useMutation({
     mutationFn: () => api.post<{ permiso: string }>('/portal/trabajo/enviar', { trabajadores_ids: equipo, instruccion_declarada: leido,
-      requisitos: t.requisitos_tipo.map((r) => ({ requisito: r, cumple: !!cumple[r] })), observaciones: obs || null }),
+      requisitos: [...new Set(t.permisos.flatMap((x) => x.requisitos))].map((r) => ({ requisito: r, cumple: !!cumple[r] })), observaciones: obs || null }),
     onSuccess: () => { setLeido(false); void qc.invalidateQueries({ queryKey: ['portal'] }); },
   });
   const e = erroresDeCampo(m.error);
   const enviado = !!t.enviado_en;
-  const autorizado = t.permiso_estado === 'AUTORIZADO';
+  const autorizado = t.permisos.length > 0 && t.permisos.every((x) => x.permiso_estado === 'AUTORIZADO');
+  const enCorreccion = t.permisos.filter((x) => x.permiso_estado === 'CORRECCION');
+  const rechazados = t.permisos.filter((x) => x.permiso_estado === 'RECHAZADO');
+  const enRevision = t.permisos.filter((x) => x.permiso_estado === 'SOLICITADO');
+  const vence = t.permisos.map((x) => x.autorizado_hasta).filter((x): x is string => !!x).sort()[0] ?? null;
   const pasos = [
     { t: '1. Trabajo', hecho: true },
     { t: '2. Seguridad', hecho: enviado && !t.puede_enviar },
@@ -144,10 +148,10 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
       <ul className="pasos-seguridad">{pasos.map((p, i) => <li key={p.t} className={p.hecho ? 'hecho' : i === actual ? 'actual' : ''}>{p.hecho ? '✓ ' : ''}{p.t}</li>)}</ul>
 
       {t.estado === 'ANULADO' && <div className="alerta error">La planta anuló este trabajo: {t.motivo_anulacion}</div>}
-      {enviado && t.permiso_estado === 'SOLICITADO' && <div className="alerta aviso"><b>En revisión de prevención</b> (permiso {t.permiso_codigo}). No inicie ninguna tarea hasta que prevención autorice.</div>}
-      {t.permiso_estado === 'CORRECCION' && <div className="alerta error"><b>Prevención pide corregir:</b> {t.correccion_motivo}. Revise y vuelva a enviar.</div>}
-      {t.permiso_estado === 'RECHAZADO' && <div className="alerta error"><b>Prevención rechazó el permiso:</b> {t.motivo_rechazo}. Comuníquese con su supervisor de planta.</div>}
-      {autorizado && <div className="alerta ok"><b>Autorizado por prevención</b> hasta {fechaHora(t.autorizado_hasta)}.{t.requiere_loto ? ' Antes de intervenir, los técnicos de turno bloquean el equipo y cada trabajador registra su candado personal con su RUT.' : ''}{t.observaciones_prevencion ? ` Indicaciones: ${t.observaciones_prevencion}` : ''}</div>}
+      {enviado && enRevision.length > 0 && <div className="alerta aviso"><b>En revisión de prevención</b> ({enRevision.map((x) => `${x.tipo.toLowerCase()} ${x.permiso_codigo}`).join(', ')}). No inicie ninguna tarea hasta que prevención autorice todos los permisos.</div>}
+      {enCorreccion.map((x) => <div key={x.tipo_permiso_id} className="alerta error"><b>Prevención pide corregir el permiso de {x.tipo.toLowerCase()}:</b> {x.correccion_motivo}. Revise y vuelva a enviar.</div>)}
+      {rechazados.map((x) => <div key={x.tipo_permiso_id} className="alerta error"><b>Prevención rechazó el permiso de {x.tipo.toLowerCase()}:</b> {x.motivo_rechazo}. Comuníquese con su supervisor de planta.</div>)}
+      {autorizado && <div className="alerta ok"><b>Autorizado por prevención</b> hasta {fechaHora(vence)}.{t.requiere_loto ? ' Antes de intervenir, los técnicos de turno bloquean el equipo y cada trabajador registra su candado personal con su RUT.' : ''}{t.observaciones_prevencion ? ` Indicaciones: ${t.observaciones_prevencion}` : ''}</div>}
 
       <div className="tarjeta">
         <h2>1. Trabajo (programado por la planta)</h2>
@@ -155,7 +159,7 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
           <dt>Máquina</dt><dd>{t.maquina}{t.nave ? ` · ${t.nave}` : ''}{t.area ? ` · ${t.area}` : ''}</dd>
           {t.ubicacion && <><dt>Lugar</dt><dd>{t.ubicacion}</dd></>}
           <dt>Horario</dt><dd>{fechaHora(t.inicio_previsto)} a {fechaHora(t.fin_previsto)}</dd>
-          <dt>Permiso</dt><dd>{t.tipo_permiso}{t.requiere_loto ? ' · con bloqueo LOTO obligatorio' : ''}</dd>
+          <dt>Permisos</dt><dd>{t.permisos.map((x) => x.tipo).join(' + ')}{t.requiere_loto ? ' · con bloqueo LOTO obligatorio' : ''}</dd>
           <dt>Programó</dt><dd>{t.programado_por}</dd>
         </dl>
         {t.descripcion && <p style={{ whiteSpace: 'pre-wrap' }}>{t.descripcion}</p>}
@@ -179,18 +183,18 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
             ))}
             {e.trabajadores_ids && <span className="error">{e.trabajadores_ids}</span>}
           </fieldset>
-          {t.requisitos_tipo.length > 0 && (
-            <fieldset className="campo"><legend>Requisitos del permiso de {t.tipo_permiso.toLowerCase()} (marque los que cumple)</legend>
-              {t.requisitos_tipo.map((r) => <label key={r} className="casilla"><input type="checkbox" checked={!!cumple[r]} onChange={(x) => setCumple({ ...cumple, [r]: x.target.checked })} /> <span>{r}</span></label>)}
+          {t.permisos.filter((x) => x.requisitos.length > 0 && (!x.permiso_trabajo_id || x.permiso_estado === 'CORRECCION')).map((p) => (
+            <fieldset key={p.tipo_permiso_id} className="campo"><legend>Requisitos del permiso de {p.tipo.toLowerCase()} (marque los que cumple)</legend>
+              {p.requisitos.map((r) => <label key={r} className="casilla"><input type="checkbox" checked={!!cumple[r]} onChange={(x) => setCumple({ ...cumple, [r]: x.target.checked })} /> <span>{r}</span></label>)}
             </fieldset>
-          )}
+          ))}
           <div className="campo"><label htmlFor="ex-obs">Observaciones para prevención</label><textarea id="ex-obs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
           <label className="casilla" style={{ fontWeight: 600 }}>
             <input type="checkbox" checked={leido} onChange={(x) => setLeido(x.target.checked)} />
             <span>Declaro que leí la matriz de riesgo y el procedimiento con todo mi personal, que conocen los controles y el EPP obligatorio, y que no iniciaremos sin la autorización de prevención.</span>
           </label>
           {e.instruccion_declarada && <span className="error">{e.instruccion_declarada}</span>}
-          <div className="acciones"><button type="submit" className="btn grande" disabled={m.isPending || !leido || equipo.length === 0}>{m.isPending ? 'Enviando…' : t.permiso_estado === 'CORRECCION' ? 'Reenviar corregido a prevención' : 'Enviar a prevención'}</button></div>
+          <div className="acciones"><button type="submit" className="btn grande" disabled={m.isPending || !leido || equipo.length === 0}>{m.isPending ? 'Enviando…' : enCorreccion.length ? 'Reenviar corregido a prevención' : 'Enviar a prevención'}</button></div>
         </form>
       )}
       {!t.puede_enviar && t.asignados.length > 0 && (

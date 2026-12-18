@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { NOMBRES_FRECUENCIA } from '@sigi/shared';
+import { NOMBRES_FRECUENCIA, NOMBRES_ENERGIA } from '@sigi/shared';
 import { api, fechaHora } from '../lib/api';
 import { PermisosDelTrabajo } from './PermisosTrabajo';
 import { useSesion } from '../lib/sesion';
@@ -42,6 +42,8 @@ interface DetalleOrden extends Omit<FilaOrden, 'loto'> {
   matriz: { id: string; codigo: string; version: number; titulo: string; actividad: string | null; estado: string; peligros: PeligroMatriz[] } | null;
   procedimiento: { id: string; codigo: string; version: number; nombre_actividad: string; estado: string; epp: string | null; secuencia: string[];
     condiciones_seguridad: string | null; archivo_id: string | null; archivo_nombre: string | null } | null;
+  tarea: { exige_loto: boolean; energias: string[]; puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string }[];
+    tipos_permiso: { id: string; nombre: string; exige_loto: boolean; permiso: { id: string; codigo: string; estado: string; vigente: boolean } | null }[] } | null;
   documentos_maquina: { matrices: { id: string; codigo: string; titulo: string }[]; procedimientos: { id: string; codigo: string; titulo: string }[] };
   plan: { id: string; codigo: string; frecuencia: string; intervalo: number; procedimiento_id: string | null; procedimiento_nombre: string | null } | null;
   repuestos: { id: string; descripcion: string; cantidad: string; unidad: string }[];
@@ -351,6 +353,17 @@ function SeguridadOrden({ o }: { o: DetalleOrden }) {
           <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)', margin: '0 0 6px' }}>{aplicada ? 'Versión vigente al iniciar el trabajo' : 'Versión vigente'}{o.matriz.estado !== 'VIGENTE' ? ` (hoy ${o.matriz.estado.toLowerCase()})` : ''}</p>
           <TablaPeligros peligros={o.matriz.peligros} />
         </>
+      )}
+      {o.tarea && (o.tarea.tipos_permiso.length > 0 || o.tarea.energias.length > 0 || o.tarea.puntos.length > 0) && (
+        <div className="tarjeta bloque-seguridad">
+          <h3 style={{ marginTop: 0 }}>Lo que exige prevención para este trabajo</h3>
+          {o.tarea.tipos_permiso.length > 0 && <><b>Permisos de trabajo</b> (el trabajo no inicia sin todos autorizados)
+            <ul>{o.tarea.tipos_permiso.map((t) => <li key={t.id}>{t.nombre}: {t.permiso
+              ? <><Link className="mono" to={`/app/permisos-trabajo/${t.permiso.id}`}>{t.permiso.codigo}</Link> {t.permiso.vigente ? 'autorizado' : t.permiso.estado.toLowerCase()}</>
+              : <span style={{ color: 'var(--rojo, #c0392b)' }}>falta solicitarlo</span>}</li>)}</ul></>}
+          {o.tarea.energias.length > 0 && <p><b>Energías a bloquear:</b> {o.tarea.energias.map((x) => NOMBRES_ENERGIA[x as keyof typeof NOMBRES_ENERGIA] ?? x).join(', ')}</p>}
+          {o.tarea.puntos.length > 0 && <><b>Puntos que se deben bloquear</b><ul>{o.tarea.puntos.map((x) => <li key={x.id}><span className="mono">{x.codigo}</span> · {NOMBRES_ENERGIA[x.tipo_energia as keyof typeof NOMBRES_ENERGIA] ?? x.tipo_energia} · {x.descripcion} ({x.ubicacion}) · {x.dispositivo}</li>)}</ul></>}
+        </div>
       )}
       {o.procedimiento && (
         <>

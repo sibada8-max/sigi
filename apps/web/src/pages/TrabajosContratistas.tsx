@@ -9,6 +9,7 @@ import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui'
 import type { TipoPermiso } from './PermisosTrabajo';
 import { EstadoPermiso } from './PermisosTrabajo';
 import { rutConPuntos } from '../lib/rut';
+import { CampoTareaTipo, ResumenTareaTipo, type TareaTipo } from '../components/TareaTipo';
 
 type EstadoTC = 'PROGRAMADO' | 'ENVIADO' | 'EN_EJECUCION' | 'FINALIZADO' | 'CERRADO' | 'ANULADO';
 export interface FilaTrabajoContratista {
@@ -23,9 +24,16 @@ interface Seguridad {
     peligros: { id: string; orden: number; peligro: string; riesgo: string; nivel: number; controles: string; medidas_preventivas: string | null }[] }[];
   procedimientos: { id: string; codigo: string; version: number; nombre_actividad: string; descripcion: string | null; riesgos: string | null; epp: string | null;
     secuencia: string[]; medidas_preventivas: string | null; condiciones_seguridad: string | null; herramientas: string | null; archivo_id: string | null; archivo_nombre: string | null }[];
-  puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string; metodo_verificacion: string }[];
+  puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string; metodo_verificacion: string; exigido?: boolean }[];
+}
+/** Cada permiso de trabajo que exige el trabajo (v0.9.0: pueden ser varios, por ejemplo LOTO + altura + espacio confinado). */
+export interface PermisoTC {
+  tipo_permiso_id: string; origen: 'PROCEDIMIENTO' | 'SUPERVISOR'; tipo_codigo: string; tipo: string; exige_loto: boolean; requisitos: string[];
+  permiso_trabajo_id: string | null; permiso_codigo: string | null; permiso_estado: string | null; correccion_motivo: string | null; motivo_rechazo: string | null;
+  autorizado_hasta: string | null; vigente: boolean;
 }
 interface DetalleTC extends FilaTrabajoContratista {
+  permisos: PermisoTC[];
   personal: { id: string; rut: string; nombres: string; apellidos: string; cargo: string | null; induccion_vigente_hasta: string | null }[];
   eventos: { id: string; tipo: string; ocurrido_en: string; observaciones: string | null; usuario: string | null }[];
   seguridad: Seguridad; yo: { puede_programar: boolean };
@@ -87,16 +95,21 @@ function DialogoProgramar({ empresas, alCerrar, alCrear }: { empresas: { id: str
   const maquinas = useQuery({ queryKey: ['maquinas'], queryFn: () => api.get<Maquina[]>('/maquinas') });
   const tipos = useQuery({ queryKey: ['tipos-permiso'], queryFn: () => api.get<TipoPermiso[]>('/permisos-trabajo/tipos') });
   const ahora = new Date(Date.now() + 3600_000); ahora.setMinutes(0, 0, 0);
-  const [d, setD] = useState({ empresa_id: '', responsable_id: '', maquina_id: '', tipo_permiso_id: '', titulo: '', descripcion: '', ubicacion: '',
+  const [d, setD] = useState({ empresa_id: '', responsable_id: '', maquina_id: '', titulo: '', descripcion: '', ubicacion: '',
     inicio: aLocal(ahora), fin: aLocal(new Date(ahora.getTime() + 4 * 3600_000)), requiere_loto: false });
+  const [tarea, setTarea] = useState<TareaTipo | null>(null);
+  const [extras, setExtras] = useState<string[]>([]);
+  const deTarea = tarea?.tipos_permiso.map((t) => t.id) ?? [];
+  const elegidos = [...new Set([...deTarea, ...extras])];
   const emp = useQuery({ queryKey: ['contratista', d.empresa_id], enabled: !!d.empresa_id,
     queryFn: () => api.get<{ trabajadores: { id: string; nombres: string; apellidos: string; rut: string; activo: boolean; induccion_vencida: boolean }[] }>(`/contratistas/empresas/${d.empresa_id}`) });
-  const tipo = tipos.data?.find((t) => t.id === d.tipo_permiso_id);
+  const exigeLoto = !!tarea?.exige_loto || !!tipos.data?.some((t) => elegidos.includes(t.id) && t.exige_loto);
   const m = useMutation({
     mutationFn: () => api.post<{ id: string; codigo: string; codigo_acceso: string; acceso_vence_en: string }>('/contratistas/trabajos', {
-      empresa_id: d.empresa_id, responsable_id: d.responsable_id, maquina_id: d.maquina_id, tipo_permiso_id: d.tipo_permiso_id, titulo: d.titulo,
+      empresa_id: d.empresa_id, responsable_id: d.responsable_id, maquina_id: d.maquina_id, tipos_permiso: elegidos, titulo: d.titulo,
+      procedimiento_familia_id: tarea?.familia_id ?? null, matriz_familia_id: tarea?.matriz_familia_id ?? null,
       descripcion: d.descripcion || null, ubicacion: d.ubicacion || null, inicio_previsto: new Date(d.inicio).toISOString(), fin_previsto: new Date(d.fin).toISOString(),
-      requiere_loto: d.requiere_loto || !!tipo?.exige_loto }),
+      requiere_loto: d.requiere_loto || exigeLoto }),
     onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ['trabajos-contratistas'] }); alCrear(r); },
   });
   const e = erroresDeCampo(m.error);
@@ -116,26 +129,35 @@ function DialogoProgramar({ empresas, alCerrar, alCrear }: { empresas: { id: str
               {emp.data?.trabajadores.filter((w) => w.activo).map((w) => <option key={w.id} value={w.id}>{w.nombres} {w.apellidos}{w.induccion_vencida ? ' (inducción vencida)' : ''}</option>)}
             </select>{e.responsable_id && <span className="error">{e.responsable_id}</span>}</div>
         </div>
-        <div className="rejilla-2">
-          <div className="campo"><label htmlFor="tc-maq">Máquina o instalación *</label>
-            <select id="tc-maq" required value={d.maquina_id} onChange={(x) => setD({ ...d, maquina_id: x.target.value })}>
-              <option value="">Elija la máquina</option>{maquinas.data?.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-            </select></div>
-          <div className="campo"><label htmlFor="tc-tipo">Tipo de permiso de trabajo *</label>
-            <select id="tc-tipo" required value={d.tipo_permiso_id} onChange={(x) => setD({ ...d, tipo_permiso_id: x.target.value })}>
-              <option value="">Elija el tipo</option>{tipos.data?.filter((t) => t.activo).map((t) => <option key={t.id} value={t.id}>{t.nombre}{t.exige_loto ? ' (exige LOTO)' : ''}</option>)}
-            </select></div>
-        </div>
-        <div className="campo"><label htmlFor="tc-tit">Trabajo a realizar *</label><input id="tc-tit" required minLength={3} value={d.titulo} onChange={(x) => setD({ ...d, titulo: x.target.value })} />{e.titulo && <span className="error">{e.titulo}</span>}</div>
+        <div className="campo"><label htmlFor="tc-maq">Máquina o instalación *</label>
+          <select id="tc-maq" required value={d.maquina_id} onChange={(x) => { setD({ ...d, maquina_id: x.target.value }); setTarea(null); }}>
+            <option value="">Elija la máquina</option>{maquinas.data?.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          </select></div>
+        <CampoTareaTipo id="tc-tit" maquinaId={d.maquina_id} titulo={d.titulo} tarea={tarea} error={e.titulo}
+          alCambiarTitulo={(t) => setD((v) => ({ ...v, titulo: t }))} alElegir={setTarea} />
+        {tarea && <ResumenTareaTipo t={tarea} />}
+        <fieldset className="campo"><legend>Permisos de trabajo que exige *</legend>
+          {tipos.data?.filter((t) => t.activo || deTarea.includes(t.id)).map((t) => {
+            const fijo = deTarea.includes(t.id);
+            return (
+              <label key={t.id} className="casilla">
+                <input type="checkbox" checked={elegidos.includes(t.id)} disabled={fijo}
+                  onChange={(x) => setExtras(x.target.checked ? [...extras, t.id] : extras.filter((y) => y !== t.id))} />
+                {' '}<span>{t.nombre}{t.exige_loto ? ' (exige LOTO)' : ''}{fijo ? ' · lo exige prevención' : ''}</span>
+              </label>
+            );
+          })}
+          {e.tipos_permiso && <span className="error">{e.tipos_permiso}</span>}
+        </fieldset>
         <div className="campo"><label htmlFor="tc-desc">Detalle</label><textarea id="tc-desc" value={d.descripcion} onChange={(x) => setD({ ...d, descripcion: x.target.value })} /></div>
         <div className="campo"><label htmlFor="tc-ubi">Lugar exacto</label><input id="tc-ubi" value={d.ubicacion} onChange={(x) => setD({ ...d, ubicacion: x.target.value })} /></div>
         <div className="rejilla-2">
           <div className="campo"><label htmlFor="tc-ini">Inicio previsto *</label><input id="tc-ini" type="datetime-local" required value={d.inicio} onChange={(x) => setD({ ...d, inicio: x.target.value })} /></div>
           <div className="campo"><label htmlFor="tc-fin">Término previsto *</label><input id="tc-fin" type="datetime-local" required value={d.fin} onChange={(x) => setD({ ...d, fin: x.target.value })} />{e.fin_previsto && <span className="error">{e.fin_previsto}</span>}</div>
         </div>
-        {tipo?.exige_loto ? <div className="alerta aviso">Este tipo exige bloqueo LOTO: lo harán los técnicos de turno y cada trabajador contratista pondrá su candado personal.</div>
+        {exigeLoto ? <div className="alerta aviso">Este trabajo exige bloqueo LOTO: lo harán los técnicos de turno y cada trabajador contratista pondrá su candado personal.</div>
           : <label className="casilla"><input type="checkbox" checked={d.requiere_loto} onChange={(x) => setD({ ...d, requiere_loto: x.target.checked })} /> El trabajo interviene el equipo: requiere bloqueo LOTO</label>}
-        <div className="acciones"><button type="submit" className="btn" disabled={m.isPending}>{m.isPending ? 'Programando…' : 'Programar y generar código'}</button></div>
+        <div className="acciones"><button type="submit" className="btn" disabled={m.isPending || elegidos.length === 0}>{m.isPending ? 'Programando…' : 'Programar y generar código'}</button></div>
       </form>
     </Modal>
   );
@@ -190,7 +212,8 @@ export function SeguridadTrabajo({ s, rutaArchivo }: { s: Seguridad; rutaArchivo
       {s.puntos.length > 0 && (
         <div className="tarjeta">
           <h3 style={{ marginTop: 0 }}>Puntos de aislamiento de la máquina</h3>
-          <ul>{s.puntos.map((p) => <li key={p.id}><b>{p.codigo}</b> · energía {ENERGIA[p.tipo_energia] ?? p.tipo_energia.toLowerCase()} · {p.descripcion} ({p.ubicacion}) · {p.dispositivo}</li>)}</ul>
+          {s.puntos.some((p) => p.exigido) && <p style={{ marginTop: 0 }}>Los marcados <span className="estado rojo">Bloquear</span> los exige el procedimiento de prevención para este trabajo.</p>}
+          <ul>{s.puntos.map((p) => <li key={p.id}>{p.exigido && <span className="estado rojo" style={{ marginRight: 6 }}>Bloquear</span>}<b>{p.codigo}</b> · energía {ENERGIA[p.tipo_energia] ?? p.tipo_energia.toLowerCase()} · {p.descripcion} ({p.ubicacion}) · {p.dispositivo}</li>)}</ul>
         </div>
       )}
     </div>
@@ -219,7 +242,7 @@ export function DetalleTrabajoContratista() {
       </div>
       <MensajeError error={nuevo.error} />
       {t.estado === 'ANULADO' && <div className="alerta error">Anulado: {t.motivo_anulacion}</div>}
-      {t.permiso_estado === 'CORRECCION' && <div className="alerta aviso">Prevención pidió corregir: {t.correccion_motivo}. La contratista lo ve en el portal.</div>}
+      {t.permisos.filter((x) => x.permiso_estado === 'CORRECCION').map((x) => <div key={x.tipo_permiso_id} className="alerta aviso">Prevención pidió corregir el permiso de {x.tipo.toLowerCase()}: {x.correccion_motivo}. La contratista lo ve en el portal.</div>)}
       <div className="rejilla">
         <div className="tarjeta">
           <h2>Trabajo</h2>
@@ -229,7 +252,13 @@ export function DetalleTrabajoContratista() {
             <dt>Máquina</dt><dd><Link to={`/app/maquinas/${t.maquina_id}`}>{t.maquina}</Link>{t.ubicacion ? ` · ${t.ubicacion}` : ''}</dd>
             <dt>Previsto</dt><dd>{fechaHora(t.inicio_previsto)} a {fechaHora(t.fin_previsto)}</dd>
             <dt>Orden</dt><dd><Link className="mono" to={`/app/ordenes/${t.orden_id}`}>{t.orden_codigo}</Link>{t.requiere_loto ? ' · LOTO obligatorio' : ''}</dd>
-            <dt>Permiso</dt><dd>{t.permiso_trabajo_id ? <><Link className="mono" to={`/app/permisos-trabajo/${t.permiso_trabajo_id}`}>{t.permiso_codigo}</Link> <EstadoPermiso p={{ estado: t.permiso_estado as never, vencido: false }} /></> : `${t.tipo_permiso} (se solicita cuando la contratista envía)`}</dd>
+            <dt>Permisos</dt><dd>
+              {t.permisos.map((x) => (
+                <div key={x.tipo_permiso_id}>{x.tipo}{x.origen === 'PROCEDIMIENTO' ? ' (lo exige prevención)' : ''}: {x.permiso_trabajo_id
+                  ? <><Link className="mono" to={`/app/permisos-trabajo/${x.permiso_trabajo_id}`}>{x.permiso_codigo}</Link> <EstadoPermiso p={{ estado: x.permiso_estado as never, vencido: false }} /></>
+                  : 'se solicita cuando la contratista envía'}</div>
+              ))}
+            </dd>
             <dt>Programó</dt><dd>{t.programado_por}</dd>
             <dt>Acceso al portal</dt><dd>{['CERRADO', 'ANULADO'].includes(t.estado) ? 'Cerrado' : `Código vigente hasta ${fechaHora(t.acceso_vence_en)}`}</dd>
           </dl>
