@@ -44,6 +44,12 @@ function Requiere({ permisos, children }: { permisos: string[]; children: JSX.El
   return puede(...permisos) ? children : <div className="alerta error">No tiene permiso para ver esta sección.</div>;
 }
 
+/** Secciones de la integración con SAP: solo existen en instalaciones con SAP activo. */
+function SoloConSap({ children }: { children: JSX.Element }) {
+  const { sap } = useSesion();
+  return sap ? children : <Navigate to="/app" replace />;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={qc}>
@@ -77,7 +83,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="contratistas/trabajos/:id" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar']}><DetalleTrabajoContratista /></Requiere>} />
               <Route path="contratistas/:id" element={<Requiere permisos={['admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar']}><DetalleContratista /></Requiere>} />
               <Route path="loto" element={<Requiere permisos={['loto.autorizar', 'loto.ver']}><Loto /></Requiere>} />
-              <Route path="sap" element={<Requiere permisos={['reportes.exportar']}><ExportarSap /></Requiere>} />
+              <Route path="sap" element={<SoloConSap><Requiere permisos={['reportes.exportar']}><ExportarSap /></Requiere></SoloConSap>} />
               <Route path="notificaciones" element={<Notificaciones />} />
               <Route path="turnos" element={<CalendarioTurnos />} />
               <Route path="admin/alertas" element={<Requiere permisos={['admin.notificaciones.configurar']}><PoliticaAlertas /></Requiere>} />

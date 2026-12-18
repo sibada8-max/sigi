@@ -110,7 +110,8 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
         username: d.username, nombres: d.nombres, apellidos: d.apellidos, identificacion: d.identificacion ?? null,
         email: d.email ?? null, telefono: d.telefono ?? null, departamento_id: d.departamento_id ?? null,
         puesto_trabajo_id: d.puesto_trabajo_id ?? null, especialidad_id: d.especialidad_id ?? null,
-        sap_numero_personal: d.sap_numero_personal ?? null,
+        // Sin SAP activo el formulario no envía el campo: se conserva lo que haya.
+        ...(d.sap_numero_personal !== undefined ? { sap_numero_personal: d.sap_numero_personal } : {}),
       }).where('id', '=', id).returning(['id', 'username']).executeTakeFirst();
       if (!u) throw noEncontrado('Usuario');
       await reemplazarRolesYAlcances(trx, id, d.roles, d.alcances);

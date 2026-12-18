@@ -27,6 +27,7 @@ Copie `.env.example` y ajuste los valores. Variables principales:
 | `PORT` / `HOST` | Puerto y dirección de la API | 3000 / 0.0.0.0 |
 | `COOKIE_SECURE` | Cookie solo por HTTPS. Use `false` para entrar por el Wi-Fi de la planta (http). Aun en `false`, una entrada por HTTPS (túnel o proxy) recibe la cookie segura | true |
 | `CONFIAR_PROXY` | De qué proxy se aceptan `X-Forwarded-For`/`-Proto` (IP real y HTTPS). `loopback` = solo un túnel o proxy en el mismo equipo; así nadie en la red puede falsear su IP | loopback |
+| `SAP_ACTIVO` | SIGI con SAP (`true`) o sin SAP (`false`). Con `true` aparecen los códigos SAP, "Exportar a SAP" y "Vincular con SAP (IH06)"; con `false` no aparece nada de SAP. Cambiarlo no borra datos: los códigos guardados se conservan. Ver `docs/EXPORTACION-SAP.md` | false |
 | `SESION_HORAS` | Duración máxima de una sesión | 12 |
 | `SESION_INACTIVIDAD_MIN` | Cierre automático por inactividad | 120 |
 | `LOGIN_MAX_INTENTOS` / `LOGIN_BLOQUEO_MIN` | Bloqueo temporal por intentos fallidos | 5 / 15 |

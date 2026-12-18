@@ -94,7 +94,8 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasPortal, { prefix: '/api' });
   await app.register(rutasSistema, { prefix: '/api' });
   await app.register(rutasNotificaciones, { prefix: '/api' });
-  await app.register(rutasSap, { prefix: '/api' });
+  // SIGI con SAP o sin SAP: el mismo código; la instalación decide con SAP_ACTIVO (decisión de Luis Sibada, 2026-12-18).
+  if (config.sapActivo) await app.register(rutasSap, { prefix: '/api' });
 
   // Tiempo real (6.2): WebSocket autenticado por la cookie de sesión; los avisos llegan por LISTEN/NOTIFY.
   const tiempoReal = new CentroTiempoReal(config.databaseUrl, (m, e) => app.log.warn({ err: e }, m));

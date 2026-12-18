@@ -32,9 +32,10 @@ export const esquemaCambioPassword = z.object({
 /** Código SAP opcional: vacío = sin código. Se guarda tal cual (SAP distingue el formato que use la planta). */
 const codigoSap = (patron: RegExp, mensaje: string) =>
   z.string().trim().regex(patron, mensaje).nullable().optional().or(z.literal('').transform(() => null));
+/** Clase SAP: vacío = la estándar; sin enviar (instalación sin SAP) = se conserva la guardada. */
 const claseSap = (largo: number, porDefecto: string) =>
-  z.preprocess((v) => (v === '' || v === null || v === undefined ? porDefecto : v),
-    z.string().trim().toUpperCase().regex(new RegExp(`^[A-Z0-9]{1,${largo}}$`), `Clase SAP: letras o números (máx. ${largo})`));
+  z.preprocess((v) => (v === '' || v === null ? porDefecto : v),
+    z.string().trim().toUpperCase().regex(new RegExp(`^[A-Z0-9]{1,${largo}}$`), `Clase SAP: letras o números (máx. ${largo})`)).optional();
 
 export const esquemaPlanta = z.object({
   codigo: codigo(),
@@ -88,6 +89,19 @@ export const esquemaMaquina = z.object({
   // Códigos SAP PM (exportación a SAP, v0.10.0).
   sap_equipo: codigoSap(/^[A-Za-z0-9._-]{1,18}$/, 'Equipo SAP: hasta 18 letras o números'),
   sap_ubicacion_tecnica: codigoSap(/^[A-Za-z0-9._\/-]{1,40}$/, 'Ubicación técnica SAP: hasta 40 caracteres (letras, números, - . /)'),
+  sap_centro_coste: codigoSap(/^[A-Za-z0-9]{1,10}$/, 'Centro de coste SAP: hasta 10 letras o números'),
+  sap_grupo_planificacion: codigoSap(/^[A-Za-z0-9]{1,3}$/, 'Grupo de planificación SAP: hasta 3 letras o números'),
+});
+
+/** Vinculación en bloque de máquinas con ubicaciones técnicas SAP (exportación IH06). */
+export const esquemaAplicarUbicacionesSap = z.object({
+  centro: codigoSap(/^[A-Za-z0-9]{1,4}$/, 'Centro SAP: hasta 4 letras o números'),
+  asignaciones: z.array(z.object({
+    maquina_id: uuid,
+    ubicacion_tecnica: z.string().trim().regex(/^[A-Za-z0-9._\/-]{1,40}$/, 'Ubicación técnica inválida'),
+    centro_coste: codigoSap(/^[A-Za-z0-9]{1,10}$/, 'Centro de coste inválido'),
+    grupo_planificacion: codigoSap(/^[A-Za-z0-9]{1,3}$/, 'Grupo de planificación inválido'),
+  })).min(1, 'Elija al menos una máquina').max(500),
 });
 
 export const TIPOS_RESPONSABILIDAD = [

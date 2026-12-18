@@ -1,6 +1,8 @@
 // Recorrido de la exportación a SAP PM (v0.10.0) sobre una base con `db:seed -- --planta`.
 // El administrador registra los códigos SAP; un técnico atiende fallas con repuestos; el supervisor eléctrico exporta.
-// Uso: cd e2e && SIGI_ADMIN=AdminSigi-2026 DATABASE_URL=postgres://... node recorrido-exportacion-sap.mjs
+// Requiere el servidor con SAP_ACTIVO=true.
+// Uso: cd e2e && SIGI_ADMIN=AdminSigi-2026 DATABASE_URL=postgres://... IH06=/ruta/EXPORT.xlsx node recorrido-exportacion-sap.mjs
+// (IH06: exportación de ubicaciones técnicas de SAP; sin ella, los códigos se escriben a mano en la ficha)
 // (con DATABASE_URL, los usuarios de prueba entran sin el cambio de clave inicial)
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
@@ -33,21 +35,39 @@ const esp = await api(adm, 'GET', '/admin/especialidades');
 const elec = esp.find((e) => e.codigo === 'ELEC');
 const sufijo = Date.now().toString(36).slice(-4);
 
-// 1. Códigos SAP: planta, especialidad, máquinas (Keyes 2 queda sin código a propósito) y repuesto.
-await api(adm, 'PUT', `/admin/plantas/${planta.id}`, { codigo: planta.codigo, nombre: planta.nombre, direccion: planta.direccion, zona_horaria: planta.zona_horaria, sap_centro: 'CH01', sap_grupo_planificacion: 'M01' });
+// 1. Códigos SAP: especialidad; máquinas vinculadas desde la exportación IH06 (o a mano en la ficha).
 await api(adm, 'PUT', `/admin/especialidades/${elec.id}`, { codigo: elec.codigo, nombre: elec.nombre, sap_puesto_trabajo: 'ELEC01' });
 const maquinas = await api(adm, 'GET', '/admin/maquinas');
 const maq = (c) => maquinas.find((m) => m.codigo === c);
 await adm.goto(B + '/app/admin/maquinas');
+if (process.env.IH06) {
+  await adm.getByRole('button', { name: 'Vincular con SAP (IH06)' }).click();
+  await adm.setInputFiles('#ih06', process.env.IH06);
+  await adm.getByText(/ubicaciones técnicas leídas/).waitFor();
+  await shot(adm, '114-vincular-ih06');
+  const boton = adm.getByRole('button', { name: /^Vincular \d+ máquina/ });
+  const texto = await boton.textContent();
+  await boton.click();
+  await adm.getByText(/máquina\(s\) vinculadas con SAP/).waitFor();
+  paso(`IH06: ${texto.trim()} con su ubicación técnica, centro de coste y grupo`);
+  // Keyes 2 queda sin código para mostrar el aviso de lo que falta.
+  const k2 = maq('KEYES-2');
+  await api(adm, 'PUT', `/admin/maquinas/${k2.id}`, { area_id: k2.area_id, codigo: k2.codigo, nombre: k2.nombre, produccion_por_gpm: String(k2.produccion_por_gpm), piezas_por_golpe: k2.piezas_por_golpe, sap_ubicacion_tecnica: '', sap_centro_coste: '', sap_grupo_planificacion: '' });
+  await adm.reload();
+} else {
+  const pl = (await api(adm, 'GET', '/admin/plantas'))[0];
+  await api(adm, 'PUT', `/admin/plantas/${pl.id}`, { codigo: pl.codigo, nombre: pl.nombre, direccion: pl.direccion, zona_horaria: pl.zona_horaria, sap_centro: '2501' });
+  await adm.getByRole('row', { name: /HARTMANN-1/ }).getByRole('button', { name: 'Editar' }).click();
+  await adm.getByLabel('Ubicación técnica SAP').fill('2501-NV1-410');
+  await adm.getByRole('button', { name: 'Guardar' }).click();
+  paso('admin registra la ubicación técnica SAP de Hartmann 1');
+}
 await adm.getByRole('row', { name: /HARTMANN-1/ }).getByRole('button', { name: 'Editar' }).click();
 await adm.getByLabel('Equipo SAP').fill('10004512');
-await adm.getByLabel('Ubicación técnica SAP').fill('CH01-N1-HART1');
 await shot(adm, '110-codigos-sap-maquina');
 await adm.getByRole('button', { name: 'Guardar' }).click();
-await adm.getByRole('cell', { name: '10004512 · CH01-N1-HART1' }).waitFor();
-paso('admin registra equipo y ubicación técnica SAP de Hartmann 1');
-const h2 = maq('HARTMANN-2');
-await api(adm, 'PUT', `/admin/maquinas/${h2.id}`, { area_id: h2.area_id, codigo: h2.codigo, nombre: h2.nombre, produccion_por_gpm: String(h2.produccion_por_gpm), piezas_por_golpe: h2.piezas_por_golpe, sap_equipo: '10004513', sap_ubicacion_tecnica: 'CH01-N2-HART2' });
+await adm.getByRole('cell', { name: /2501-NV1-410 · 10004512/ }).waitFor();
+paso('ficha de Hartmann 1 con ubicación técnica y equipo SAP');
 const rep = await api(adm, 'POST', '/admin/repuestos', { codigo: `CONT-9A-${sufijo}`, nombre: 'Contactor 9A 220V', unidad: 'UN', sap_material: '300012345' });
 
 // 2. Personas: operador, técnico eléctrico (con N° de personal SAP) y supervisor de electrocontrol.

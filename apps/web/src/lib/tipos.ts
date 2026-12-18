@@ -11,6 +11,8 @@ export interface Yo {
   roles: { codigo: string; nombre: string }[];
   alcances: { id: string; planta: string; nave: string | null; area: string | null; turno: string | null }[];
   permisos: string[];
+  /** Esta instalación usa la integración con SAP (SAP_ACTIVO). Sin SAP no se muestra nada de SAP. */
+  sap?: boolean;
   turnos_actuales: { planta: string; turno: string; codigo: string; hora_inicio: string; hora_fin: string; horario: string | null; fecha: string }[];
   tiene_pin: boolean;
 }

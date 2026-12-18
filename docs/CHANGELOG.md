@@ -12,9 +12,15 @@ Pedido de Luis Sibada (2026-12-18): CMPC lleva el inventario y el mantenimiento 
 - Campos SAP PM estándar por hoja (IW21, IW31, IW41, consumo 261) con fechas DD.MM.AAAA y horas HH:MM:SS en la hora de la planta. Columna "Falta para cargar en SAP" en cada fila.
 - Cada descarga queda en la bitácora (evento `EXPORTACION_SAP` con periodo y filas). Solo se exportan máquinas dentro del alcance del usuario.
 - API: `GET /api/sap/exportacion`, `/api/sap/exportacion.xlsx`, `/api/sap/exportacion.csv?hoja=...`.
+- **SIGI con SAP o sin SAP** (decisión de Luis, 2026-12-18): mismo código, la instalación elige con `SAP_ACTIVO` (por defecto `false`). Sin SAP no aparece nada de SAP (menú, campos, vínculo IH06) y la API de SAP no existe; los códigos guardados se conservan.
+- **Vincular con SAP (IH06)** en Máquinas (ficha): lee la exportación de ubicaciones técnicas, propone la ubicación de cada máquina por nombre y nave (con la IH06 real de la planta 2501 reconoce las 11 máquinas) y guarda ubicación técnica, centro de coste, grupo de planificación y el centro de la planta. Evento `MAQUINA_VINCULADA_SAP`.
+- Centro de coste (KOSTL) en la hoja Órdenes; grupo de planificación por máquina (100 naves, 110 módulo de conversión) con el de la planta como respaldo.
+
+### Corregido
+- Importar carta Gantt: las máquinas se leen en orden fijo (por nombre), así una fila para varias máquinas se divide siempre igual.
 
 ### Pruebas
-- 4 pruebas nuevas en `exportacion-sap.test.ts` (125 en total); recorrido `e2e/recorrido-exportacion-sap.mjs`.
+- 7 pruebas nuevas en `exportacion-sap.test.ts` (124 en total); recorridos `e2e/recorrido-exportacion-sap.mjs` (con SAP, con la IH06) y `e2e/recorrido-sin-sap.mjs`.
 
 ## [0.8.1] "Supervisor de electrocontrol" y especialidad "Eléctrica e instrumentación" · 2026-12-11
 

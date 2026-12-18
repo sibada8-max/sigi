@@ -5,6 +5,7 @@ import { NOMBRES_RESPONSABILIDAD, TIPOS_RESPONSABILIDAD } from '@sigi/shared';
 import { TablaMaestra, type CampoDef } from '../../components/TablaMaestra';
 import { api } from '../../lib/api';
 import type { Catalogo } from '../../lib/tipos';
+import { subirDocumento } from '../Preventivo';
 import { useSesion } from '../../lib/sesion';
 import { MensajeError, Modal } from '../../components/ui';
 
@@ -30,7 +31,7 @@ function Pestanas({ items }: { items: { id: string; texto: string; contenido: JS
 }
 
 export function Estructura() {
-  const { puede } = useSesion();
+  const { puede, sap } = useSesion();
   const edita = puede('admin.estructura.gestionar');
   return (
     <Pestanas items={[
@@ -38,16 +39,16 @@ export function Estructura() {
         <TablaMaestra titulo="Plantas" singular="Planta" femenino endpoint="/admin/plantas" puedeEditar={edita}
           columnas={[{ titulo: 'Código', valor: (f) => t(f.codigo) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
             { titulo: 'Zona horaria', valor: (f) => t(f.zona_horaria) }, { titulo: 'Dirección', valor: (f) => t(f.direccion) },
-            { titulo: 'Centro SAP', valor: (f) => t(f.sap_centro) }]}
+            ...(sap ? [{ titulo: 'Centro SAP', valor: (f: Record<string, unknown>) => t(f.sap_centro) }] : [])]}
           campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
             { nombre: 'zona_horaria', etiqueta: 'Zona horaria', obligatorio: true, porDefecto: 'America/Santiago', ayuda: 'Ej.: America/Santiago. Define el turno vigente.' },
             { nombre: 'direccion', etiqueta: 'Dirección' },
-            { nombre: 'sap_centro', etiqueta: 'Centro SAP', ayuda: 'Para exportar a SAP PM (ej.: CH01). Opcional.' },
+            ...(!sap ? [] : [{ nombre: 'sap_centro', etiqueta: 'Centro SAP', ayuda: 'Para exportar a SAP PM (ej.: CH01). Opcional.' },
             { nombre: 'sap_grupo_planificacion', etiqueta: 'Grupo de planificación SAP', ayuda: 'Hasta 3 caracteres. Opcional.' },
             { nombre: 'sap_clase_aviso_falla', etiqueta: 'Clase de aviso SAP para fallas', porDefecto: 'M1' },
             { nombre: 'sap_clase_orden_correctiva', etiqueta: 'Clase de orden SAP correctiva', porDefecto: 'PM01' },
             { nombre: 'sap_clase_orden_preventiva', etiqueta: 'Clase de orden SAP preventiva', porDefecto: 'PM02' },
-            { nombre: 'sap_clase_orden_programada', etiqueta: 'Clase de orden SAP programada o de contratista', porDefecto: 'PM03' }]} />) },
+            { nombre: 'sap_clase_orden_programada', etiqueta: 'Clase de orden SAP programada o de contratista', porDefecto: 'PM03' }])]} />) },
       { id: 'naves', texto: 'Naves', contenido: (
         <TablaMaestra titulo="Naves" singular="Nave" femenino endpoint="/admin/naves" puedeEditar={edita}
           columnas={[{ titulo: 'Planta', valor: (f, c) => nombre(c.plantas, f.planta_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
@@ -65,7 +66,7 @@ export function Estructura() {
 }
 
 export function Organizacion() {
-  const { puede } = useSesion();
+  const { puede, sap } = useSesion();
   const edita = puede('admin.estructura.gestionar');
   return (
     <Pestanas items={[
@@ -82,15 +83,15 @@ export function Organizacion() {
       { id: 'esp', texto: 'Especialidades', contenido: (
         <TablaMaestra titulo="Especialidades" singular="Especialidad" femenino endpoint="/admin/especialidades" puedeEditar={edita}
           columnas={[{ titulo: 'Código', valor: (f) => t(f.codigo) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
-            { titulo: 'Puesto de trabajo SAP', valor: (f) => t(f.sap_puesto_trabajo) }]}
+            ...(sap ? [{ titulo: 'Puesto de trabajo SAP', valor: (f: Record<string, unknown>) => t(f.sap_puesto_trabajo) }] : [])]}
           campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
-            { nombre: 'sap_puesto_trabajo', etiqueta: 'Puesto de trabajo SAP', ayuda: 'Puesto de trabajo responsable en SAP PM (ej.: ELEC01). Opcional.' }]} />) },
+            ...(sap ? [{ nombre: 'sap_puesto_trabajo', etiqueta: 'Puesto de trabajo SAP', ayuda: 'Puesto de trabajo responsable en SAP PM (ej.: ELEC01). Opcional.' }] : [])]} />) },
     ]} />
   );
 }
 
 export function Turnos() {
-  const { puede } = useSesion();
+  const { puede, sap } = useSesion();
   return (
     <TablaMaestra titulo="Turnos" singular="Turno" endpoint="/admin/turnos" puedeEditar={puede('admin.turnos.gestionar')}
       descripcion={<>Los turnos rotativos (A, B, C y D) siguen el calendario de planta: su horario cambia según el día y se ve en <Link to="/app/turnos">Calendario de turnos</Link>. Un turno de horario fijo cuya hora de término es menor o igual a la de inicio cruza la medianoche.</>}
@@ -113,16 +114,21 @@ function rutaArea(c: Catalogo, areaId: unknown) {
 }
 
 export function MaquinasAdmin() {
-  const { puede } = useSesion();
+  const { puede, sap } = useSesion();
   return (
     <>
-    {puede('admin.maquinas.gestionar') && <MoverMaquinas />}
+    {puede('admin.maquinas.gestionar') && (
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <MoverMaquinas />
+        {sap && <VincularSap />}
+      </div>
+    )}
     <TablaMaestra titulo="Máquinas" singular="Máquina" femenino endpoint="/admin/maquinas" puedeEditar={puede('admin.maquinas.gestionar')}
       descripcion="El código identifica a la máquina de forma única dentro de la planta. Las máquinas no se eliminan: se desactivan y conservan su historial."
       columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
         { titulo: 'Ubicación', valor: (f, c) => rutaArea(c, f.area_id) }, { titulo: 'Fabricante / modelo', valor: (f) => [f.fabricante, f.modelo].filter(Boolean).join(' · ') || '—' },
         { titulo: 'N.º serie', valor: (f) => t(f.numero_serie) },
-        { titulo: 'SAP', valor: (f) => [f.sap_equipo, f.sap_ubicacion_tecnica].filter(Boolean).join(' · ') || '—' },
+        ...(sap ? [{ titulo: 'SAP', valor: (f: Record<string, unknown>) => [f.sap_ubicacion_tecnica, f.sap_equipo].filter(Boolean).join(' · ') || '—' }] : []),
         { titulo: 'Producción', valor: (f) => (f.produccion_por_gpm ? `Golpes por minuto · ${Number(f.piezas_por_golpe)} moldes` : 'Volumen / contador') }]}
       campos={[
         { nombre: 'area_id', etiqueta: 'Área', tipo: 'select', obligatorio: true, opciones: (c) => c.areas.map((a) => ({ valor: a.id, texto: rutaArea(c, a.id) })) },
@@ -134,8 +140,12 @@ export function MaquinasAdmin() {
           ayuda: 'Con golpes por minuto, el operador informa los GPM y sus cambios, y SIGI calcula golpes y bandejas.' },
         { nombre: 'piezas_por_golpe', etiqueta: 'Moldes (bandejas por golpe)', porDefecto: '1',
           ayuda: 'Rige cuando el formato asignado no define sus propias bandejas por golpe.' },
-        { nombre: 'sap_equipo', etiqueta: 'Equipo SAP', ayuda: 'Número de equipo en SAP PM. Para exportar avisos y órdenes a SAP.' },
-        { nombre: 'sap_ubicacion_tecnica', etiqueta: 'Ubicación técnica SAP', ayuda: 'Ej.: CH01-N1-HART1. Basta con el equipo o la ubicación técnica.' },
+        ...(!sap ? [] : [
+          { nombre: 'sap_ubicacion_tecnica', etiqueta: 'Ubicación técnica SAP', ayuda: 'Ej.: 2501-NV1-410. Se puede vincular en bloque con "Vincular con SAP (IH06)".' },
+          { nombre: 'sap_equipo', etiqueta: 'Equipo SAP', ayuda: 'Número de equipo en SAP PM (opcional si hay ubicación técnica).' },
+          { nombre: 'sap_centro_coste', etiqueta: 'Centro de coste SAP', ayuda: 'Ej.: 3CL26M0410.' },
+          { nombre: 'sap_grupo_planificacion', etiqueta: 'Grupo de planificación SAP', ayuda: 'Ej.: 100 naves, 110 módulo de conversión. Vacío = el de la planta.' },
+        ]),
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'textarea' },
       ]} />
     </>
@@ -201,7 +211,7 @@ interface UsuarioLista { id: string; nombres: string; apellidos: string; usernam
 interface MaquinaLista { id: string; nombre: string; area_id: string }
 
 export function Responsabilidades() {
-  const { puede } = useSesion();
+  const { puede, sap } = useSesion();
   const usuarios = useQuery({ queryKey: ['/admin/usuarios', false], queryFn: () => api.get<UsuarioLista[]>('/admin/usuarios') });
   const maquinas = useQuery({ queryKey: ['/admin/maquinas', false], queryFn: () => api.get<MaquinaLista[]>('/admin/maquinas') });
   const u = usuarios.data ?? [];
@@ -236,7 +246,7 @@ const NOMBRE_MODO: Record<string, string> = { SIEMPRE: 'Siempre genera solicitud
 
 /** Tipos de detención (sección 5.2): botones que ve el operador al notificar una falla. */
 export function TiposDetencion() {
-  const { puede } = useSesion();
+  const { puede, sap } = useSesion();
   return (
     <TablaMaestra titulo="Tipos de detención" singular="Tipo de detención" endpoint="/admin/tipos-detencion" puedeEditar={puede('admin.tipos_detencion.gestionar')}
       descripcion="Las fallas técnicas detienen la máquina hasta su reparación y siempre pueden generar solicitud. Las operacionales (limpieza, falta de personal, ajustes) las reanuda el operador."
@@ -256,14 +266,104 @@ export function TiposDetencion() {
 
 /** Catálogo de repuestos para registrar consumos en las intervenciones (el control de stock llega en una etapa posterior). */
 export function Repuestos() {
-  const { puede } = useSesion();
+  const { puede, sap } = useSesion();
   return (
     <TablaMaestra titulo="Repuestos" singular="Repuesto" endpoint="/admin/repuestos" puedeEditar={puede('repuestos.gestionar')}
       descripcion="Los técnicos eligen estos repuestos al finalizar una reparación; también pueden describir uno que no esté en la lista. El inventario y stock se habilitan en una etapa posterior."
       columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) }, { titulo: 'Unidad', valor: (f) => t(f.unidad) },
-        { titulo: 'Material SAP', valor: (f) => <span className="mono">{t(f.sap_material)}</span> }]}
+        ...(sap ? [{ titulo: 'Material SAP', valor: (f: Record<string, unknown>) => <span className="mono">{t(f.sap_material)}</span> }] : [])]}
       campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
-        { nombre: 'unidad', etiqueta: 'Unidad', obligatorio: true, porDefecto: 'unidad', ayuda: 'Para SAP use la unidad de medida del material (ej.: UN, M, KG).' },
-        { nombre: 'sap_material', etiqueta: 'Material SAP', ayuda: 'Número de material en SAP. Para exportar el consumo contra la orden.' }]} />
+        { nombre: 'unidad', etiqueta: 'Unidad', obligatorio: true, porDefecto: 'unidad', ...(sap ? { ayuda: 'Para SAP use la unidad de medida del material (ej.: UN, M, KG).' } : {}) },
+        ...(sap ? [{ nombre: 'sap_material', etiqueta: 'Material SAP', ayuda: 'Número de material en SAP. Para exportar el consumo contra la orden.' }] : [])]} />
+  );
+}
+
+interface PropuestaSap {
+  maquina_id: string; codigo: string; nombre: string; nave: string; actual: string | null;
+  propuesta: string | null; denominacion: string | null; centro_coste: string | null; grupo_planificacion: string | null;
+  confianza: 'exacta' | 'parecida' | 'actual' | 'ninguna';
+}
+interface CandidataSap { codigo: string; denominacion: string; centro_coste: string | null; grupo_planificacion: string | null }
+interface AnalisisSap { total_ubicaciones: number; centro: string | null; propuestas: PropuestaSap[]; candidatas: CandidataSap[] }
+
+const CONFIANZA: Record<PropuestaSap['confianza'], string> = {
+  exacta: 'Mismo nombre', parecida: 'Nombre parecido: revise', actual: 'Ya vinculada', ninguna: 'Sin coincidencia: elija',
+};
+
+/**
+ * Vincular máquinas con SAP desde la exportación IH06 (lista de ubicaciones técnicas). SIGI propone la ubicación de cada
+ * máquina por su nombre y nave; el administrador revisa, corrige y confirma. Guarda ubicación técnica, centro de coste,
+ * grupo de planificación y el centro SAP de la planta.
+ */
+function VincularSap() {
+  const qc = useQueryClient();
+  const [abierto, setAbierto] = useState(false);
+  const [analisis, setAnalisis] = useState<AnalisisSap | null>(null);
+  const [eleccion, setEleccion] = useState<Record<string, string>>({});
+  const [aviso, setAviso] = useState<string | null>(null);
+  const analizar = useMutation({
+    mutationFn: async (f: File) => api.post<AnalisisSap>('/sap/ubicaciones/analizar', { archivo_id: await subirDocumento(f) }),
+    onSuccess: (r) => { setAnalisis(r); setEleccion(Object.fromEntries(r.propuestas.map((p) => [p.maquina_id, p.propuesta ?? '']))); },
+  });
+  const aplicar = useMutation({
+    mutationFn: () => {
+      const cand = new Map(analisis!.candidatas.map((c) => [c.codigo, c]));
+      const asignaciones = Object.entries(eleccion).filter(([, ut]) => ut).map(([maquina_id, ut]) => ({
+        maquina_id, ubicacion_tecnica: ut, centro_coste: cand.get(ut)?.centro_coste ?? null, grupo_planificacion: cand.get(ut)?.grupo_planificacion ?? null }));
+      return api.post<{ vinculadas: number; centro: string | null }>('/sap/ubicaciones/aplicar', { centro: analisis!.centro, asignaciones });
+    },
+    onSuccess: (r) => {
+      setAviso(`${r.vinculadas} máquina(s) vinculadas con SAP${r.centro ? ` (centro ${r.centro})` : ''}.`); setAbierto(false); setAnalisis(null);
+      void qc.invalidateQueries({ queryKey: ['/admin/maquinas'] }); void qc.invalidateQueries({ queryKey: ['/admin/plantas'] });
+    },
+  });
+  const repetidas = (() => {
+    const vistos = Object.values(eleccion).filter(Boolean);
+    return new Set(vistos.filter((v, i) => vistos.indexOf(v) !== i));
+  })();
+  return (
+    <div style={{ marginBottom: 12 }}>
+      {aviso && <div className="alerta ok">{aviso}</div>}
+      <button className="btn secundario" onClick={() => { setAviso(null); setAbierto(true); }}>Vincular con SAP (IH06)</button>
+      {abierto && (
+        <Modal titulo="Vincular máquinas con SAP" alCerrar={() => { setAbierto(false); setAnalisis(null); }}>
+          <p>Suba la exportación de ubicaciones técnicas de SAP (transacción IH06, en Excel). SIGI propone la ubicación de cada máquina; revise y confirme.</p>
+          <div className="campo"><label htmlFor="ih06">Exportación IH06 (.xlsx)</label>
+            <input id="ih06" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) analizar.mutate(f); }} /></div>
+          {analizar.isPending && <p>Leyendo el archivo…</p>}
+          <MensajeError error={analizar.error} />
+          {analisis && (
+            <form onSubmit={(e) => { e.preventDefault(); aplicar.mutate(); }}>
+              <div className="alerta info">{analisis.total_ubicaciones} ubicaciones técnicas leídas · {analisis.candidatas.length} son máquinas
+                {analisis.centro && <> · centro <strong>{analisis.centro}</strong> (se guarda en la planta)</>}.</div>
+              <MensajeError error={aplicar.error} />
+              <div className="tabla-caja"><table>
+                <thead><tr><th>Máquina SIGI</th><th>Ubicación técnica SAP</th><th>Centro de coste</th><th>Grupo planif.</th><th></th></tr></thead>
+                <tbody>{analisis.propuestas.map((p) => {
+                  const ut = eleccion[p.maquina_id] ?? '';
+                  const c = analisis.candidatas.find((x) => x.codigo === ut);
+                  return (
+                    <tr key={p.maquina_id}>
+                      <td>{p.nombre} <span className="mono" style={{ color: 'var(--gris-3)' }}>{p.codigo}</span><div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{p.nave}</div></td>
+                      <td><select aria-label={`Ubicación técnica de ${p.nombre}`} value={ut} onChange={(e) => setEleccion({ ...eleccion, [p.maquina_id]: e.target.value })}>
+                        <option value="">(sin vincular)</option>
+                        {analisis.candidatas.map((x) => <option key={x.codigo} value={x.codigo}>{x.codigo} · {x.denominacion}</option>)}
+                      </select>{repetidas.has(ut) && <div className="error">Asignada a otra máquina</div>}</td>
+                      <td className="mono">{c?.centro_coste ?? '—'}</td>
+                      <td className="mono">{c?.grupo_planificacion ?? '—'}</td>
+                      <td style={{ fontSize: '0.8rem', color: p.confianza === 'exacta' || p.confianza === 'actual' ? 'var(--gris-3)' : 'var(--amarillo-texto)' }}>
+                        {ut === (p.propuesta ?? '') ? CONFIANZA[p.confianza] : 'Elegida a mano'}</td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table></div>
+              <button className="btn" type="submit" style={{ marginTop: 12 }} disabled={aplicar.isPending || repetidas.size > 0 || !Object.values(eleccion).some(Boolean)}>
+                Vincular {Object.values(eleccion).filter(Boolean).length} máquina(s)</button>
+            </form>
+          )}
+        </Modal>
+      )}
+    </div>
   );
 }

@@ -4,10 +4,12 @@
 -- avisos, órdenes, horas, repuestos y detenciones en archivos (Excel / CSV) listos para cargar en SAP PM.
 -- Decisión de Luis (2026-12-18): los códigos SAP se guardan en SIGI una sola vez (campos opcionales):
 --   · planta: centro SAP, grupo de planificación y clases de aviso / orden que usa la planta;
---   · máquina: equipo y ubicación técnica SAP;
+--   · máquina: equipo, ubicación técnica, centro de coste y grupo de planificación SAP (en la planta 2501 el grupo
+--     cambia por sector: 100 en las naves, 110 en el módulo de conversión; por eso va en la máquina y no solo en la planta);
 --   · especialidad: puesto de trabajo SAP (eléctrico, mecánico...);
 --   · usuario: número de personal SAP (para notificar horas);
 --   · repuesto: número de material SAP.
+-- Las ubicaciones técnicas se pueden vincular en bloque desde la exportación IH06 de SAP (Máquinas → Vincular con SAP).
 -- No hay conexión directa con SAP: SIGI no escribe en SAP; solo genera los archivos.
 -- =====================================================================
 
@@ -21,7 +23,9 @@ ALTER TABLE planta
 
 ALTER TABLE maquina
   ADD COLUMN sap_equipo            text CHECK (sap_equipo ~ '^[A-Za-z0-9._-]{1,18}$'),
-  ADD COLUMN sap_ubicacion_tecnica text CHECK (sap_ubicacion_tecnica ~ '^[A-Za-z0-9._/-]{1,40}$');
+  ADD COLUMN sap_ubicacion_tecnica text CHECK (sap_ubicacion_tecnica ~ '^[A-Za-z0-9._/-]{1,40}$'),
+  ADD COLUMN sap_centro_coste text CHECK (sap_centro_coste ~ '^[A-Za-z0-9]{1,10}$'),
+  ADD COLUMN sap_grupo_planificacion text CHECK (sap_grupo_planificacion ~ '^[A-Za-z0-9]{1,3}$');
 
 ALTER TABLE especialidad
   ADD COLUMN sap_puesto_trabajo text CHECK (sap_puesto_trabajo ~ '^[A-Za-z0-9._-]{1,8}$');

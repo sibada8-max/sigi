@@ -7,6 +7,8 @@ interface Sesion {
   yo: Yo | null;
   cargando: boolean;
   puede: (...permisos: string[]) => boolean;
+  /** Integración con SAP activa en esta instalación. */
+  sap: boolean;
   recargar: () => Promise<void>;
   salir: () => Promise<void>;
 }
@@ -33,6 +35,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     yo,
     cargando: q.isLoading,
     puede: (...p) => !!yo && p.some((x) => yo.permisos.includes(x)),
+    sap: !!yo?.sap,
     recargar: async () => { await qc.invalidateQueries({ queryKey: ['yo'] }); },
     salir: async () => {
       await api.post('/auth/logout').catch(() => {});

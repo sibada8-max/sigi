@@ -32,7 +32,7 @@ export interface MaquinaT extends Maestro {
   modelo: string | null; numero_serie: string | null; fecha_instalacion: ColumnType<string | null, string | null | undefined, string | null>;
   descripcion: string | null; produccion_por_gpm: Generated<boolean>;
   piezas_por_golpe: ColumnType<string, number | string | undefined, number | string>;
-  sap_equipo: string | null; sap_ubicacion_tecnica: string | null;
+  sap_equipo: string | null; sap_ubicacion_tecnica: string | null; sap_centro_coste: string | null; sap_grupo_planificacion: string | null;
 }
 export interface PermisoT { codigo: string; modulo: string; descripcion: string; etapa: number }
 export interface RolT extends Maestro { codigo: string; nombre: string; descripcion: string | null; es_sistema: Generated<boolean> }

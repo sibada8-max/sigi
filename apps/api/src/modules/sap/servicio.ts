@@ -75,6 +75,7 @@ export const COLUMNAS: Record<HojaSap, { nombre: string; descripcion: string; co
       ...OBJETO,
       { clave: 'puesto_trabajo', titulo: 'Puesto trabajo resp. (VAPLZ)', ancho: 12 },
       { clave: 'grupo_planificacion', titulo: 'Grupo planificación (INGRP)', ancho: 10 },
+      { clave: 'centro_coste', titulo: 'Centro de coste (KOSTL)', ancho: 13 },
       { clave: 'prioridad', titulo: 'Prioridad (PRIOK)', ancho: 9 },
       { clave: 'aviso_ref', titulo: 'Aviso relacionado (ref. SIGI)', ancho: 16 },
       { clave: 'inicio_extremo', titulo: 'Fecha inicio extrema (GSTRP)', ancho: 12 },
@@ -165,7 +166,7 @@ function joinsMaquina(u: UsuarioSesion, alias: string, f: FiltroSap): RawBuilder
     JOIN area ar ON ar.id = m.area_id JOIN nave nv ON nv.id = ar.nave_id JOIN planta pl ON pl.id = nv.planta_id ${alcance}
     ${f.plantaId ? sql`AND pl.id = ${f.plantaId}::uuid` : sql``}`;
 }
-const colsObjeto = sql`pl.sap_centro AS centro, m.sap_ubicacion_tecnica AS ubicacion_tecnica, m.sap_equipo AS equipo,
+const colsObjeto = sql`pl.sap_centro AS centro, m.sap_ubicacion_tecnica AS ubicacion_tecnica, m.sap_equipo AS equipo, m.sap_centro_coste AS centro_coste,
   m.codigo AS maquina_codigo, m.nombre AS maquina`;
 const enRango = (col: string, f: FiltroSap) =>
   sql`((${sql.raw(col)}) AT TIME ZONE pl.zona_horaria)::date BETWEEN ${f.desde}::date AND ${f.hasta}::date`;
@@ -206,7 +207,7 @@ export async function generarExportacion(db: Db, u: UsuarioSesion, f: FiltroSap)
              ${fecha('d.fin')} AS fin_averia_fecha, ${hora('d.fin')} AS fin_averia_hora,
              CASE WHEN f.estado_maquina = 'DETENIDA' THEN 'X' ELSE '' END AS parada,
              CASE WHEN d.fin IS NOT NULL THEN ${horas('d.inicio', 'd.fin')} END AS duracion_parada_h,
-             pl.sap_grupo_planificacion AS grupo_planificacion,
+             coalesce(m.sap_grupo_planificacion, pl.sap_grupo_planificacion) AS grupo_planificacion,
              coalesce(esp_t.sap_puesto_trabajo, (SELECT es.sap_puesto_trabajo FROM solicitud_especialidad se JOIN especialidad es ON es.id = se.especialidad_id
                                                   WHERE se.solicitud_id = s.id ORDER BY es.nombre LIMIT 1)) AS puesto_trabajo,
              td.nombre AS tipo_detencion, e.nombre AS estado_sigi,
@@ -229,7 +230,7 @@ export async function generarExportacion(db: Db, u: UsuarioSesion, f: FiltroSap)
       SELECT s.codigo AS ref_sigi, pl.sap_clase_orden_correctiva AS clase_orden, s.descripcion, ${colsObjeto},
              coalesce(esp_t.sap_puesto_trabajo, (SELECT es.sap_puesto_trabajo FROM solicitud_especialidad se JOIN especialidad es ON es.id = se.especialidad_id
                                                   WHERE se.solicitud_id = s.id ORDER BY es.nombre LIMIT 1)) AS puesto_trabajo,
-             pl.sap_grupo_planificacion AS grupo_planificacion, ${PRIORIDAD_SAP} AS prioridad, s.codigo AS aviso_ref,
+             coalesce(m.sap_grupo_planificacion, pl.sap_grupo_planificacion) AS grupo_planificacion, ${PRIORIDAD_SAP} AS prioridad, s.codigo AS aviso_ref,
              ${fecha('s.creada_en')} AS inicio_extremo, ${fecha('s.cerrada_en')} AS fin_extremo,
              ${fecha('t.inicio')} AS inicio_real_fecha, ${hora('t.inicio')} AS inicio_real_hora,
              ${fecha('t.fin')} AS fin_real_fecha, ${hora('t.fin')} AS fin_real_hora,
@@ -251,7 +252,7 @@ export async function generarExportacion(db: Db, u: UsuarioSesion, f: FiltroSap)
     sql<Fila & { tipo: string; titulo: string; descripcion: string | null; trabajo: string | null; observaciones: string | null; ejecutores: number }>`
       SELECT o.codigo AS ref_sigi, o.tipo,
              CASE o.tipo WHEN 'PREVENTIVA' THEN pl.sap_clase_orden_preventiva ELSE pl.sap_clase_orden_programada END AS clase_orden,
-             o.titulo, o.descripcion, ${colsObjeto}, es.sap_puesto_trabajo AS puesto_trabajo, pl.sap_grupo_planificacion AS grupo_planificacion,
+             o.titulo, o.descripcion, ${colsObjeto}, es.sap_puesto_trabajo AS puesto_trabajo, coalesce(m.sap_grupo_planificacion, pl.sap_grupo_planificacion) AS grupo_planificacion,
              '' AS prioridad, '' AS aviso_ref,
              to_char(o.fecha_programada, 'DD.MM.YYYY') AS inicio_extremo,
              to_char(o.fecha_programada + ((o.duracion_estimada_min - 1) / 1440), 'DD.MM.YYYY') AS fin_extremo,

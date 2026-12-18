@@ -168,6 +168,7 @@ function FormularioUsuario({ id, alCerrar, alGuardar }: { id: string | null; alC
 function FormularioUsuarioCargado({ id, catalogo: c, roles, detalle, alCerrar, alGuardar }: {
   id: string | null; catalogo: Catalogo; roles: Rol[]; detalle: DetalleUsuario | null; alCerrar: () => void; alGuardar: () => void;
 }) {
+  const { sap } = useSesion();
   const [d, setD] = useState({
     username: detalle?.username ?? '', nombres: detalle?.nombres ?? '', apellidos: detalle?.apellidos ?? '',
     identificacion: detalle?.identificacion ?? '', email: detalle?.email ?? '', telefono: detalle?.telefono ?? '',
@@ -184,7 +185,7 @@ function FormularioUsuarioCargado({ id, catalogo: c, roles, detalle, alCerrar, a
       const cuerpo = {
         username: d.username, nombres: d.nombres, apellidos: d.apellidos, identificacion: d.identificacion, email: d.email, telefono: d.telefono,
         departamento_id: nul(d.departamento_id), puesto_trabajo_id: nul(d.puesto_trabajo_id), especialidad_id: nul(d.especialidad_id),
-        sap_numero_personal: d.sap_numero_personal,
+        ...(sap ? { sap_numero_personal: d.sap_numero_personal } : {}),
         roles: rolesSel, alcances, ...(id ? {} : { password: d.password }),
       };
       return id ? api.put(`/admin/usuarios/${id}`, cuerpo) : api.post('/admin/usuarios', cuerpo);
@@ -228,7 +229,7 @@ function FormularioUsuarioCargado({ id, catalogo: c, roles, detalle, alCerrar, a
             <select id="u-esp" value={d.especialidad_id} onChange={(e) => set('especialidad_id', e.target.value)}>
               <option value="">(ninguna)</option>{c.especialidades.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
             </select></div>
-          {texto('sap_numero_personal', 'N° de personal SAP', { ayuda: 'Para notificar sus horas en SAP PM. Opcional.' })}
+          {sap && texto('sap_numero_personal', 'N° de personal SAP', { ayuda: 'Para notificar sus horas en SAP PM. Opcional.' })}
         </div>
 
         <h3>Perfiles *</h3>

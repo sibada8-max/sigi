@@ -29,6 +29,8 @@ export interface Config {
   /** Ejecuta en este proceso la revisión periódica de alertas (repeticiones, push y escalamiento). */
   trabajadorAlertas: boolean;
   alertasIntervaloSeg: number;
+  /** Integración con SAP PM (códigos SAP, exportación, vínculo IH06). Se activa por instalación con SAP_ACTIVO=true. */
+  sapActivo: boolean;
 }
 
 export function cargarConfig(sobre: Partial<Config> = {}): Config {
@@ -53,5 +55,6 @@ export function cargarConfig(sobre: Partial<Config> = {}): Config {
     vapidContacto: sobre.vapidContacto ?? process.env.VAPID_CONTACTO ?? 'mailto:mantenimiento@localhost',
     trabajadorAlertas: sobre.trabajadorAlertas ?? process.env.TRABAJADOR_ALERTAS !== 'false',
     alertasIntervaloSeg: sobre.alertasIntervaloSeg ?? entero('ALERTAS_INTERVALO_SEG', 5),
+    sapActivo: sobre.sapActivo ?? process.env.SAP_ACTIVO === 'true',
   };
 }

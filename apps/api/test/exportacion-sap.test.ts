@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import ExcelJS from 'exceljs';
 import { Cliente, clienteCon, crearEstructura, nuevaApp, PASS } from './ayudas';
+import { proponerVinculos, type UbicacionSap } from '../src/modules/sap/ubicaciones';
 
 let app: FastifyInstance;
 let admin: Cliente;
 beforeAll(async () => {
-  app = await nuevaApp();
+  app = await nuevaApp({ sapActivo: true });
   admin = (await clienteCon(app, ['ADMIN'])).c;
 });
 afterAll(async () => { await app.close(); });
@@ -151,5 +152,102 @@ describe('Exportación a SAP PM (v0.10.0)', () => {
     const d = (await c.get(`/api/sap/exportacion?desde=${hoy()}&hasta=${hoy()}&alcance=todos`)).json();
     const codigos = d.hojas.flatMap((h: { filas: { maquina_codigo?: string }[] }) => h.filas.map((f) => f.maquina_codigo));
     expect(codigos).not.toContain('SAPB-1');
+  });
+});
+
+/** Exportación IH06 mínima con la estructura real de la planta 2501 (raíz → nave/módulo → máquina → sistemas). */
+async function ih06(): Promise<Buffer> {
+  const libro = new ExcelJS.Workbook();
+  const ws = libro.addWorksheet('Sheet1');
+  ws.addRow(['Ubicación técnica', 'Denominación de la ubicación técnica', 'Grupo planificación', 'Centro planificación', 'Perfil de catálogo', 'Centro de coste', 'Ubicación técnica superior', 'Status del sistema']);
+  for (const r of [
+    ['2501', 'PLANTA MOLDEADOS', '', '2501', '', '', '', 'CREA'],
+    ['2501-NV1', 'NAVE 1', '100', '2501', '', '', '2501', 'CREA'],
+    ['2501-NV1-410', 'HARTMAN 1', '100', '2501', '4F-HARTM', '3CL26M0410', '2501-NV1', 'CREA'],
+    ['2501-NV1-410-ELE', 'SISTEMA ELÉCTRICO', '100', '2501', '4F-HARTM', '3CL26M0410', '2501-NV1-410', 'CREA'],
+    ['2501-NV1-416', 'KEYES 2', '100', '2501', '4F-KEYES', '3CL26M0416', '2501-NV1', 'CREA'],
+    ['2501-NV1-AUX', 'EQUIPOS AUXILIARES', '100', '2501', '', '3CL26M0470', '2501-NV1', 'CREA'],
+    ['2501-MCO', 'MÓDULO DE CONVERSIÓN', '110', '2501', '', '', '2501', 'CREA'],
+    ['2501-MCO-423', 'PLANCHADORA 1', '110', '2501', '4F-PLANC', '3CL26M0423', '2501-MCO', 'CREA'],
+    ['2501-MCO-424', 'PLANCHADORA 2', '110', '2501', '4F-PLANC', '3CL26M0424', '2501-MCO', 'CREA'],
+  ]) ws.addRow(r);
+  return Buffer.from(await libro.xlsx.writeBuffer());
+}
+const subir = (c: Cliente, contenido: Buffer) => {
+  const limite = '----sigi';
+  const cuerpo = Buffer.concat([Buffer.from(`--${limite}\r\nContent-Disposition: form-data; name="archivo"; filename="EXPORT.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`), contenido, Buffer.from(`\r\n--${limite}--\r\n`)]);
+  return app.inject({ method: 'POST', url: '/api/archivos', payload: cuerpo, headers: { cookie: c.cookie, 'x-sigi': '1', 'content-type': `multipart/form-data; boundary=${limite}` } });
+};
+
+describe('Vincular máquinas con ubicaciones técnicas SAP (IH06)', () => {
+  it('propone por nombre y nave (Hartmann = HARTMAN, Plancha = PLANCHADORA) sin repetir ubicaciones', () => {
+    const u = (codigo: string, denominacion: string, superior: string): UbicacionSap => ({ codigo, denominacion, superior, centro: '2501', grupo_planificacion: null,
+      centro_coste: null, perfil_catalogo: null, estado: 'CREA', nivel: codigo.split('-').length });
+    const lista = [u('2501-NV1', 'NAVE 1', '2501'), u('2501-NV2', 'NAVE 2', '2501'), u('2501-MCO', 'MÓDULO DE CONVERSIÓN', '2501'),
+      u('2501-NV1-410', 'HARTMAN 1', '2501-NV1'), u('2501-NV2-411', 'HARTMAN 2', '2501-NV2'), u('2501-NV2-413', 'TPM1', '2501-NV2'),
+      u('2501-MCO-420', 'IMPRESORA 1', '2501-MCO'), u('2501-MCO-422', 'ETIQUETADORA', '2501-MCO'), u('2501-MCO-423', 'PLANCHADORA 1', '2501-MCO'),
+      u('2501-MCO-423-PLA', 'SISTEMA DE PLANCHADO', '2501-MCO-423')];
+    const m = (id: string, codigo: string, nombre: string, nave: string) => ({ id, codigo, nombre, nave, sap_ubicacion_tecnica: null });
+    const r = proponerVinculos([m('1', 'HARTMANN-1', 'Hartmann 1', 'Nave 1'), m('2', 'HARTMANN-2', 'Hartmann 2', 'Nave 2'), m('3', 'TPM-1', 'TPM 1', 'Nave 2'),
+      m('4', 'IMPRESORA-1', 'Impresora', 'Módulo de conversión'), m('5', 'ETIQUETADORA-1', 'Etiquetadora', 'Módulo de conversión'),
+      m('6', 'PLANCHA-1', 'Plancha 1', 'Módulo de conversión'), m('7', 'PLANCHA-2', 'Plancha 2', 'Módulo de conversión')], lista);
+    expect(Object.fromEntries(r.map((x) => [x.codigo, x.propuesta]))).toEqual({ 'HARTMANN-1': '2501-NV1-410', 'HARTMANN-2': '2501-NV2-411', 'TPM-1': '2501-NV2-413',
+      'IMPRESORA-1': '2501-MCO-420', 'ETIQUETADORA-1': '2501-MCO-422', 'PLANCHA-1': '2501-MCO-423', 'PLANCHA-2': null });
+    expect(r.find((x) => x.codigo === 'PLANCHA-1')!.confianza).toBe('parecida');
+  });
+
+  it('lee la exportación, el administrador confirma y quedan ubicación, centro de coste, grupo y centro de la planta', async () => {
+    const e = await crearEstructura(admin, 'IH6');
+    const h1 = (await admin.post('/api/admin/maquinas', { area_id: e.area.id, codigo: 'HARTMANN-1', nombre: 'Hartmann 1' })).json();
+    const k2 = (await admin.post('/api/admin/maquinas', { area_id: e.area.id, codigo: 'KEYES-2', nombre: 'Keyes 2' })).json();
+    const arch = await subir(admin, await ih06());
+    expect(arch.statusCode).toBe(201);
+    const sup = await clienteCon(app, ['SUPERVISOR_ELECTRICO'], { alcances: [{ planta_id: e.planta.id }] });
+    expect((await sup.c.post('/api/sap/ubicaciones/analizar', { archivo_id: arch.json().id })).statusCode).toBe(403);
+    const a = await admin.post('/api/sap/ubicaciones/analizar', { archivo_id: arch.json().id });
+    expect(a.statusCode).toBe(200);
+    const d = a.json();
+    expect(d).toMatchObject({ total_ubicaciones: 9, centro: '2501' });
+    expect(d.candidatas.map((c: { codigo: string }) => c.codigo)).toEqual(['2501-NV1-410', '2501-NV1-416', '2501-MCO-423', '2501-MCO-424']);
+    const p = (id: string) => d.propuestas.find((x: { maquina_id: string }) => x.maquina_id === id);
+    expect(p(h1.id)).toMatchObject({ propuesta: '2501-NV1-410', centro_coste: '3CL26M0410', grupo_planificacion: '100', confianza: 'exacta' });
+    // Nada se guarda hasta confirmar.
+    expect((await app.db.selectFrom('maquina').select('sap_ubicacion_tecnica').where('id', '=', h1.id).executeTakeFirstOrThrow()).sap_ubicacion_tecnica).toBeNull();
+    const dup = await admin.post('/api/sap/ubicaciones/aplicar', { centro: '2501', asignaciones: [
+      { maquina_id: h1.id, ubicacion_tecnica: '2501-NV1-410' }, { maquina_id: k2.id, ubicacion_tecnica: '2501-NV1-410' }] });
+    expect(dup.statusCode).toBe(400);
+    const ok = await admin.post('/api/sap/ubicaciones/aplicar', { centro: '2501', asignaciones: [
+      { maquina_id: h1.id, ubicacion_tecnica: '2501-NV1-410', centro_coste: '3CL26M0410', grupo_planificacion: '100' },
+      { maquina_id: k2.id, ubicacion_tecnica: '2501-NV1-416', centro_coste: '3CL26M0416', grupo_planificacion: '100' }] });
+    expect(ok.statusCode).toBe(200);
+    const mq = await app.db.selectFrom('maquina').select(['sap_ubicacion_tecnica', 'sap_centro_coste', 'sap_grupo_planificacion']).where('id', '=', k2.id).executeTakeFirstOrThrow();
+    expect(mq).toEqual({ sap_ubicacion_tecnica: '2501-NV1-416', sap_centro_coste: '3CL26M0416', sap_grupo_planificacion: '100' });
+    expect((await app.db.selectFrom('planta').select('sap_centro').where('id', '=', e.planta.id).executeTakeFirstOrThrow()).sap_centro).toBe('2501');
+    expect((await app.db.selectFrom('evento').select('id').where('tipo', '=', 'MAQUINA_VINCULADA_SAP').where('maquina_id', '=', h1.id).execute()).length).toBe(1);
+
+    // La orden correctiva exporta el centro de coste y el grupo de la máquina.
+    const op = await clienteCon(app, ['OPERADOR'], { alcances: [{ planta_id: e.planta.id }] });
+    const tipo = (await app.db.selectFrom('tipo_detencion').select('id').where('codigo', '=', 'F-ELEC').executeTakeFirstOrThrow()).id;
+    await op.c.post('/api/fallas', { maquina_id: h1.id, tipo_detencion_id: tipo, descripcion: 'Bomba de vacío detenida', prioridad: 'MEDIA', estado_maquina: 'DETENIDA' });
+    const x = (await sup.c.get(`/api/sap/exportacion?desde=${hoy()}&hasta=${hoy()}&alcance=todos&planta_id=${e.planta.id}`)).json();
+    const orden = x.hojas.find((h: { clave: string }) => h.clave === 'ordenes').filas[0];
+    expect(orden).toMatchObject({ ubicacion_tecnica: '2501-NV1-410', centro: '2501', centro_coste: '3CL26M0410', grupo_planificacion: '100' });
+  });
+});
+
+describe('Instalación sin SAP', () => {
+  it('no existen las rutas de SAP, la sesión lo indica y editar sin campos SAP conserva los códigos guardados', async () => {
+    const sinSap = await nuevaApp({ sapActivo: false });
+    try {
+      const u = await clienteCon(sinSap, ['ADMIN']);
+      expect((await u.c.get(`/api/sap/exportacion?desde=${hoy()}&hasta=${hoy()}`)).statusCode).toBe(404);
+      expect((await u.c.get('/api/auth/me')).json().sap).toBe(false);
+      const e = await crearEstructura(u.c, 'NOSAP');
+      await sinSap.db.updateTable('planta').set({ sap_centro: '2501', sap_clase_orden_correctiva: 'ZP01' }).where('id', '=', e.planta.id).execute();
+      const r = await u.c.put(`/api/admin/plantas/${e.planta.id}`, { codigo: e.planta.codigo, nombre: 'Planta renombrada' });
+      expect(r.statusCode).toBe(200);
+      expect(r.json()).toMatchObject({ nombre: 'Planta renombrada', sap_centro: '2501', sap_clase_orden_correctiva: 'ZP01' });
+      expect((await admin.get('/api/auth/me')).json().sap).toBe(true);
+    } finally { await sinSap.close(); }
   });
 });
