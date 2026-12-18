@@ -29,18 +29,34 @@ export const esquemaCambioPassword = z.object({
   nueva: esquemaPassword,
 });
 
+/** Código SAP opcional: vacío = sin código. Se guarda tal cual (SAP distingue el formato que use la planta). */
+const codigoSap = (patron: RegExp, mensaje: string) =>
+  z.string().trim().regex(patron, mensaje).nullable().optional().or(z.literal('').transform(() => null));
+const claseSap = (largo: number, porDefecto: string) =>
+  z.preprocess((v) => (v === '' || v === null || v === undefined ? porDefecto : v),
+    z.string().trim().toUpperCase().regex(new RegExp(`^[A-Z0-9]{1,${largo}}$`), `Clase SAP: letras o números (máx. ${largo})`));
+
 export const esquemaPlanta = z.object({
   codigo: codigo(),
   nombre: texto(120),
   direccion: textoOpcional(200),
   zona_horaria: z.string().trim().min(1).max(60).default('America/Santiago'),
+  sap_centro: codigoSap(/^[A-Za-z0-9]{1,4}$/, 'Centro SAP: hasta 4 letras o números'),
+  sap_grupo_planificacion: codigoSap(/^[A-Za-z0-9]{1,3}$/, 'Grupo de planificación SAP: hasta 3 letras o números'),
+  sap_clase_aviso_falla: claseSap(2, 'M1'),
+  sap_clase_orden_correctiva: claseSap(4, 'PM01'),
+  sap_clase_orden_preventiva: claseSap(4, 'PM02'),
+  sap_clase_orden_programada: claseSap(4, 'PM03'),
 });
 
 export const esquemaNave = z.object({ planta_id: uuid, codigo: codigo(), nombre: texto(120) });
 export const esquemaArea = z.object({ nave_id: uuid, codigo: codigo(), nombre: texto(120) });
 export const esquemaDepartamento = z.object({ planta_id: uuid, nombre: texto(120) });
 export const esquemaPuesto = z.object({ departamento_id: uuid, nombre: texto(120), descripcion: textoOpcional(500) });
-export const esquemaEspecialidad = z.object({ codigo: codigo(), nombre: texto(80) });
+export const esquemaEspecialidad = z.object({
+  codigo: codigo(), nombre: texto(80),
+  sap_puesto_trabajo: codigoSap(/^[A-Za-z0-9._-]{1,8}$/, 'Puesto de trabajo SAP: hasta 8 caracteres'),
+});
 
 export const esquemaTurno = z.object({
   planta_id: uuid,
@@ -69,6 +85,9 @@ export const esquemaMaquina = z.object({
   /** Moldes: bandejas (piezas) que salen en cada golpe. Producción bruta en bandejas = golpes × moldes. */
   piezas_por_golpe: z.preprocess((v) => (v === '' || v === null || v === undefined ? 1 : v),
     z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(10000)).default(1),
+  // Códigos SAP PM (exportación a SAP, v0.10.0).
+  sap_equipo: codigoSap(/^[A-Za-z0-9._-]{1,18}$/, 'Equipo SAP: hasta 18 letras o números'),
+  sap_ubicacion_tecnica: codigoSap(/^[A-Za-z0-9._\/-]{1,40}$/, 'Ubicación técnica SAP: hasta 40 caracteres (letras, números, - . /)'),
 });
 
 export const TIPOS_RESPONSABILIDAD = [
@@ -115,6 +134,7 @@ const usuarioBase = {
   departamento_id: uuidOpcional,
   puesto_trabajo_id: uuidOpcional,
   especialidad_id: uuidOpcional,
+  sap_numero_personal: codigoSap(/^[0-9]{1,8}$/, 'N° de personal SAP: hasta 8 dígitos'),
   roles: z.array(uuid).min(1, 'Asigne al menos un perfil'),
   alcances: z.array(esquemaAlcance).default([]),
 };
@@ -364,6 +384,7 @@ export const esquemaRepuesto = z.object({
   nombre: texto(120),
   unidad: z.string().trim().min(1).max(20).default('unidad'),
   descripcion: textoOpcional(500),
+  sap_material: codigoSap(/^[A-Za-z0-9._-]{1,40}$/, 'Material SAP: hasta 40 letras o números'),
 });
 
 export const esquemaPoliticaAlerta = z.object({

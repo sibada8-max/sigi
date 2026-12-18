@@ -15,7 +15,7 @@ interface Permiso { codigo: string; modulo: string; descripcion: string; etapa: 
 interface Alcance { planta_id: string; nave_id: string | null; area_id: string | null; turno_id: string | null }
 interface DetalleUsuario {
   id: string; username: string; nombres: string; apellidos: string; identificacion: string | null; email: string | null; telefono: string | null;
-  departamento_id: string | null; puesto_trabajo_id: string | null; especialidad_id: string | null;
+  departamento_id: string | null; puesto_trabajo_id: string | null; especialidad_id: string | null; sap_numero_personal: string | null;
   roles: string[]; alcances: Alcance[]; permisos: { codigo: string; concedido: boolean }[];
 }
 
@@ -172,7 +172,7 @@ function FormularioUsuarioCargado({ id, catalogo: c, roles, detalle, alCerrar, a
     username: detalle?.username ?? '', nombres: detalle?.nombres ?? '', apellidos: detalle?.apellidos ?? '',
     identificacion: detalle?.identificacion ?? '', email: detalle?.email ?? '', telefono: detalle?.telefono ?? '',
     departamento_id: detalle?.departamento_id ?? '', puesto_trabajo_id: detalle?.puesto_trabajo_id ?? '',
-    especialidad_id: detalle?.especialidad_id ?? '', password: '',
+    especialidad_id: detalle?.especialidad_id ?? '', sap_numero_personal: detalle?.sap_numero_personal ?? '', password: '',
   });
   const [rolesSel, setRolesSel] = useState<string[]>(detalle?.roles ?? []);
   const [alcances, setAlcances] = useState<Alcance[]>(detalle?.alcances ?? []);
@@ -184,6 +184,7 @@ function FormularioUsuarioCargado({ id, catalogo: c, roles, detalle, alCerrar, a
       const cuerpo = {
         username: d.username, nombres: d.nombres, apellidos: d.apellidos, identificacion: d.identificacion, email: d.email, telefono: d.telefono,
         departamento_id: nul(d.departamento_id), puesto_trabajo_id: nul(d.puesto_trabajo_id), especialidad_id: nul(d.especialidad_id),
+        sap_numero_personal: d.sap_numero_personal,
         roles: rolesSel, alcances, ...(id ? {} : { password: d.password }),
       };
       return id ? api.put(`/admin/usuarios/${id}`, cuerpo) : api.post('/admin/usuarios', cuerpo);
@@ -227,6 +228,7 @@ function FormularioUsuarioCargado({ id, catalogo: c, roles, detalle, alCerrar, a
             <select id="u-esp" value={d.especialidad_id} onChange={(e) => set('especialidad_id', e.target.value)}>
               <option value="">(ninguna)</option>{c.especialidades.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
             </select></div>
+          {texto('sap_numero_personal', 'N° de personal SAP', { ayuda: 'Para notificar sus horas en SAP PM. Opcional.' })}
         </div>
 
         <h3>Perfiles *</h3>

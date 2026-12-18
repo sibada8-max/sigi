@@ -64,7 +64,7 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
   app.get('/usuarios/:id', { preHandler: lectura }, async (req) => {
     const { id } = idParam.parse(req.params);
     const u = await db.selectFrom('usuario').select(['id', 'username', 'nombres', 'apellidos', 'identificacion', 'email', 'telefono',
-      'departamento_id', 'puesto_trabajo_id', 'especialidad_id', 'activo', 'debe_cambiar_password', 'bloqueado_hasta', 'ultimo_acceso_en', 'creado_en'])
+      'departamento_id', 'puesto_trabajo_id', 'especialidad_id', 'sap_numero_personal', 'activo', 'debe_cambiar_password', 'bloqueado_hasta', 'ultimo_acceso_en', 'creado_en'])
       .where('id', '=', id).executeTakeFirst();
     if (!u) throw noEncontrado('Usuario');
     const [roles, alcances, permisos] = await Promise.all([
@@ -86,6 +86,7 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
         username: d.username, nombres: d.nombres, apellidos: d.apellidos, identificacion: d.identificacion ?? null,
         email: d.email ?? null, telefono: d.telefono ?? null, password_hash: hash, debe_cambiar_password: true,
         departamento_id: d.departamento_id ?? null, puesto_trabajo_id: d.puesto_trabajo_id ?? null, especialidad_id: d.especialidad_id ?? null,
+        sap_numero_personal: d.sap_numero_personal ?? null,
       }).returning(['id', 'username']).executeTakeFirstOrThrow();
       await reemplazarRolesYAlcances(trx, u.id, d.roles, d.alcances);
       await registrarEvento(trx, { tipo: 'USUARIO_CREADO', usuarioId: yo.id, entidad: 'usuario', entidadId: u.id, ip: req.ip });
@@ -109,6 +110,7 @@ export const rutasUsuarios: FastifyPluginAsync = async (app) => {
         username: d.username, nombres: d.nombres, apellidos: d.apellidos, identificacion: d.identificacion ?? null,
         email: d.email ?? null, telefono: d.telefono ?? null, departamento_id: d.departamento_id ?? null,
         puesto_trabajo_id: d.puesto_trabajo_id ?? null, especialidad_id: d.especialidad_id ?? null,
+        sap_numero_personal: d.sap_numero_personal ?? null,
       }).where('id', '=', id).returning(['id', 'username']).executeTakeFirst();
       if (!u) throw noEncontrado('Usuario');
       await reemplazarRolesYAlcances(trx, id, d.roles, d.alcances);

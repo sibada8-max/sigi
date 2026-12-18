@@ -22,6 +22,7 @@
     "@fastify/websocket": "^11.3.8",
     "@node-rs/argon2": "^2.0.0",
     "@sigi/shared": "*",
+    "exceljs": "^4.4.0",
     "fastify": "^5.2.0",
     "kysely": "^0.27.5",
     "pdfjs-dist": "^6.5.438",

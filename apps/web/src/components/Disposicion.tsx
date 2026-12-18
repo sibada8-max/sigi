@@ -22,6 +22,7 @@ const MENU: { grupo: string; items: Item[] }[] = [
     { a: '/app/turnos', texto: 'Calendario de turnos' },
     { a: '/app/notificaciones', texto: 'Notificaciones' },
     { a: '/app/maquinas', texto: 'Máquinas', permisos: ['maquinas.ver', 'maquinas.ver_todas'] },
+    { a: '/app/sap', texto: 'Exportar a SAP', permisos: ['reportes.exportar'] },
   ] },
   { grupo: 'Administración', items: [
     { a: '/app/admin/usuarios', texto: 'Usuarios', permisos: ['admin.usuarios.ver', 'admin.usuarios.gestionar'] },

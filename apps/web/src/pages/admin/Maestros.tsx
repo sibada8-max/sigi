@@ -37,10 +37,17 @@ export function Estructura() {
       { id: 'plantas', texto: 'Plantas', contenido: (
         <TablaMaestra titulo="Plantas" singular="Planta" femenino endpoint="/admin/plantas" puedeEditar={edita}
           columnas={[{ titulo: 'Código', valor: (f) => t(f.codigo) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
-            { titulo: 'Zona horaria', valor: (f) => t(f.zona_horaria) }, { titulo: 'Dirección', valor: (f) => t(f.direccion) }]}
+            { titulo: 'Zona horaria', valor: (f) => t(f.zona_horaria) }, { titulo: 'Dirección', valor: (f) => t(f.direccion) },
+            { titulo: 'Centro SAP', valor: (f) => t(f.sap_centro) }]}
           campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
             { nombre: 'zona_horaria', etiqueta: 'Zona horaria', obligatorio: true, porDefecto: 'America/Santiago', ayuda: 'Ej.: America/Santiago. Define el turno vigente.' },
-            { nombre: 'direccion', etiqueta: 'Dirección' }]} />) },
+            { nombre: 'direccion', etiqueta: 'Dirección' },
+            { nombre: 'sap_centro', etiqueta: 'Centro SAP', ayuda: 'Para exportar a SAP PM (ej.: CH01). Opcional.' },
+            { nombre: 'sap_grupo_planificacion', etiqueta: 'Grupo de planificación SAP', ayuda: 'Hasta 3 caracteres. Opcional.' },
+            { nombre: 'sap_clase_aviso_falla', etiqueta: 'Clase de aviso SAP para fallas', porDefecto: 'M1' },
+            { nombre: 'sap_clase_orden_correctiva', etiqueta: 'Clase de orden SAP correctiva', porDefecto: 'PM01' },
+            { nombre: 'sap_clase_orden_preventiva', etiqueta: 'Clase de orden SAP preventiva', porDefecto: 'PM02' },
+            { nombre: 'sap_clase_orden_programada', etiqueta: 'Clase de orden SAP programada o de contratista', porDefecto: 'PM03' }]} />) },
       { id: 'naves', texto: 'Naves', contenido: (
         <TablaMaestra titulo="Naves" singular="Nave" femenino endpoint="/admin/naves" puedeEditar={edita}
           columnas={[{ titulo: 'Planta', valor: (f, c) => nombre(c.plantas, f.planta_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
@@ -74,8 +81,10 @@ export function Organizacion() {
             { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }, { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'textarea' }]} />) },
       { id: 'esp', texto: 'Especialidades', contenido: (
         <TablaMaestra titulo="Especialidades" singular="Especialidad" femenino endpoint="/admin/especialidades" puedeEditar={edita}
-          columnas={[{ titulo: 'Código', valor: (f) => t(f.codigo) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) }]}
-          campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }]} />) },
+          columnas={[{ titulo: 'Código', valor: (f) => t(f.codigo) }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
+            { titulo: 'Puesto de trabajo SAP', valor: (f) => t(f.sap_puesto_trabajo) }]}
+          campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
+            { nombre: 'sap_puesto_trabajo', etiqueta: 'Puesto de trabajo SAP', ayuda: 'Puesto de trabajo responsable en SAP PM (ej.: ELEC01). Opcional.' }]} />) },
     ]} />
   );
 }
@@ -113,6 +122,7 @@ export function MaquinasAdmin() {
       columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
         { titulo: 'Ubicación', valor: (f, c) => rutaArea(c, f.area_id) }, { titulo: 'Fabricante / modelo', valor: (f) => [f.fabricante, f.modelo].filter(Boolean).join(' · ') || '—' },
         { titulo: 'N.º serie', valor: (f) => t(f.numero_serie) },
+        { titulo: 'SAP', valor: (f) => [f.sap_equipo, f.sap_ubicacion_tecnica].filter(Boolean).join(' · ') || '—' },
         { titulo: 'Producción', valor: (f) => (f.produccion_por_gpm ? `Golpes por minuto · ${Number(f.piezas_por_golpe)} moldes` : 'Volumen / contador') }]}
       campos={[
         { nombre: 'area_id', etiqueta: 'Área', tipo: 'select', obligatorio: true, opciones: (c) => c.areas.map((a) => ({ valor: a.id, texto: rutaArea(c, a.id) })) },
@@ -124,6 +134,8 @@ export function MaquinasAdmin() {
           ayuda: 'Con golpes por minuto, el operador informa los GPM y sus cambios, y SIGI calcula golpes y bandejas.' },
         { nombre: 'piezas_por_golpe', etiqueta: 'Moldes (bandejas por golpe)', porDefecto: '1',
           ayuda: 'Rige cuando el formato asignado no define sus propias bandejas por golpe.' },
+        { nombre: 'sap_equipo', etiqueta: 'Equipo SAP', ayuda: 'Número de equipo en SAP PM. Para exportar avisos y órdenes a SAP.' },
+        { nombre: 'sap_ubicacion_tecnica', etiqueta: 'Ubicación técnica SAP', ayuda: 'Ej.: CH01-N1-HART1. Basta con el equipo o la ubicación técnica.' },
         { nombre: 'descripcion', etiqueta: 'Descripción', tipo: 'textarea' },
       ]} />
     </>
@@ -248,8 +260,10 @@ export function Repuestos() {
   return (
     <TablaMaestra titulo="Repuestos" singular="Repuesto" endpoint="/admin/repuestos" puedeEditar={puede('repuestos.gestionar')}
       descripcion="Los técnicos eligen estos repuestos al finalizar una reparación; también pueden describir uno que no esté en la lista. El inventario y stock se habilitan en una etapa posterior."
-      columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) }, { titulo: 'Unidad', valor: (f) => t(f.unidad) }]}
+      columnas={[{ titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) }, { titulo: 'Unidad', valor: (f) => t(f.unidad) },
+        { titulo: 'Material SAP', valor: (f) => <span className="mono">{t(f.sap_material)}</span> }]}
       campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
-        { nombre: 'unidad', etiqueta: 'Unidad', obligatorio: true, porDefecto: 'unidad' }]} />
+        { nombre: 'unidad', etiqueta: 'Unidad', obligatorio: true, porDefecto: 'unidad', ayuda: 'Para SAP use la unidad de medida del material (ej.: UN, M, KG).' },
+        { nombre: 'sap_material', etiqueta: 'Material SAP', ayuda: 'Número de material en SAP. Para exportar el consumo contra la orden.' }]} />
   );
 }

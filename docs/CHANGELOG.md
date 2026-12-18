@@ -2,6 +2,20 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.10.0] Exportación a SAP PM · 2026-12-18
+
+Pedido de Luis Sibada (2026-12-18): CMPC lleva el inventario y el mantenimiento oficial en SAP, pero SAP no hace todo lo que hace SIGI. Luis eligió exportar archivos (Excel/CSV) desde SIGI, sin conexión directa a SAP, y guardar en SIGI los códigos SAP una sola vez. Detalle en `docs/EXPORTACION-SAP.md`.
+
+### Agregado
+- **Códigos SAP opcionales** (migración 021): centro, grupo de planificación y clases de aviso/orden por planta (por defecto M1, PM01 correctiva, PM02 preventiva, PM03 programada o de contratista); equipo y ubicación técnica por máquina; puesto de trabajo por especialidad; N° de personal por usuario; material por repuesto. Se editan en las fichas de administración.
+- **Pantalla "Exportar a SAP"** (permiso `reportes.exportar`: supervisores de electrocontrol y mecánico, gerente, administrador): periodo, planta, "solo terminados" o todo; vista previa por hoja; aviso de los códigos SAP que faltan; descarga Excel (hoja Léame + Avisos, Órdenes, Notificaciones, Repuestos, Detenciones) o CSV por hoja (punto y coma, coma decimal, UTF-8 con BOM).
+- Campos SAP PM estándar por hoja (IW21, IW31, IW41, consumo 261) con fechas DD.MM.AAAA y horas HH:MM:SS en la hora de la planta. Columna "Falta para cargar en SAP" en cada fila.
+- Cada descarga queda en la bitácora (evento `EXPORTACION_SAP` con periodo y filas). Solo se exportan máquinas dentro del alcance del usuario.
+- API: `GET /api/sap/exportacion`, `/api/sap/exportacion.xlsx`, `/api/sap/exportacion.csv?hoja=...`.
+
+### Pruebas
+- 4 pruebas nuevas en `exportacion-sap.test.ts` (125 en total); recorrido `e2e/recorrido-exportacion-sap.mjs`.
+
 ## [0.8.1] "Supervisor de electrocontrol" y especialidad "Eléctrica e instrumentación" · 2026-12-11
 
 Pedidos de Luis Sibada (2026-12-11): el perfil "Supervisor eléctrico" pasa a llamarse "Supervisor de electrocontrol", y las especialidades Eléctrica e Instrumentación se unen, porque en la planta los eléctricos (de turno y de horario administrativo) también ven instrumentación.
