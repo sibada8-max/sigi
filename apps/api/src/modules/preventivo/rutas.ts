@@ -318,7 +318,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const [sol, pts, regs, mia] = await Promise.all([
         solicitanteBloqueo(db, id), puntosABloquear(db, id, activo?.id),
         activo ? db.selectFrom('loto_bloqueo_especialidad as b').innerJoin('usuario as x', 'x.id', 'b.usuario_id')
-          .select(['b.especialidad', 'b.candados', 'b.registrado_en', sql<string>`x.nombres || ' ' || x.apellidos`.as('tecnico')])
+          .select(['b.especialidad', 'b.candados', 'b.registrado_en', 'b.equipos', 'b.pide_otra', sql<string>`x.nombres || ' ' || x.apellidos`.as('tecnico')])
           .where('b.permiso_loto_id', '=', activo.id).$if(!!activo.rechazado_en, (q) => q.where('b.registrado_en', '>', activo.rechazado_en as never)).execute() : [],
         db.selectFrom('usuario as x').leftJoin('especialidad as e', 'e.id', 'x.especialidad_id').select('e.codigo').where('x.id', '=', u.id).executeTakeFirst(),
       ]);
@@ -327,7 +327,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
         contratista_codigo: sol.contratista?.codigo ?? null, personas: sol.contratista?.personas ?? null, ubicacion: sol.ubicacion_trabajo,
         origen: pts.origen, puntos: pts.puntos, registros: regs, mi_especialidad: esp,
         solo_bloqueo: soloBloqueo, puede_registrar: soloBloqueo && !!esp && !!activo && !activo.terminado_en && !activo.firmado_en
-          && (pts.origen === 'SIN_FICHA' || pts.puntos.some((x) => x.especialidad === esp)) && !regs.some((r) => r.especialidad === esp) };
+          && (pts.origen === 'TECNICO' || pts.puntos.some((x) => x.especialidad === esp)) && !regs.some((r) => r.especialidad === esp) };
     }
     return { ...o, loto, repuestos, eventos, plan, hora_servidor: new Date().toISOString(), ejecutores_lista: ejecutores, bloqueo_pedido: bloqueoPedido,
       matriz: matriz ? { ...matriz, peligros } : null, procedimiento: procedimiento ?? null,
@@ -653,30 +653,39 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const esp = mia as Especialidad;
       const { puntos, origen } = await puntosABloquear(trx, id, p.id);
       const mios = puntos.filter((x) => x.especialidad === esp);
-      if (origen !== 'SIN_FICHA' && !mios.length) throw new ErrorSigi(409, 'SIN_PUNTOS', `Este trabajo no tiene puntos que bloquee el técnico ${NOMBRE_ESPECIALIDAD[esp]} de turno`);
+      // Con procedimiento: solo sus equipos. Sin procedimiento con equipos: el técnico indica qué bloquea (Luis, 2026-12-19).
+      if (origen === 'PROCEDIMIENTO' && !mios.length) throw new ErrorSigi(409, 'SIN_PUNTOS', `El procedimiento no tiene equipos que bloquee el técnico ${NOMBRE_ESPECIALIDAD[esp]} de turno`);
+      if (origen === 'PROCEDIMIENTO' && d.equipos.length) throw new ErrorSigi(400, 'VALIDACION', 'Este trabajo tiene procedimiento: bloquee los equipos que indica prevención', { campos: { equipos: 'No corresponde' } });
+      if (origen === 'TECNICO' && !d.puntos.length && !d.equipos.length) throw new ErrorSigi(400, 'VALIDACION', 'Indique qué equipos bloqueó, con un candado por cada uno', { campos: { equipos: 'Indique los equipos' } });
       for (const x of d.puntos) {
         const pt = puntos.find((q) => q.id === x.punto_id);
         if (!pt) throw new ErrorSigi(400, 'VALIDACION', 'Uno de los puntos no pertenece a lo que hay que bloquear en este trabajo', { campos: { puntos: 'Punto inválido' } });
         if (pt.especialidad !== esp) throw new ErrorSigi(403, 'OTRA_ESPECIALIDAD', `El punto ${pt.codigo} lo bloquea el técnico ${NOMBRE_ESPECIALIDAD[pt.especialidad]} de turno`);
       }
       const faltan = mios.filter((x) => x.obligatorio && !d.puntos.some((q) => q.punto_id === x.id));
-      if (faltan.length) throw new ErrorSigi(400, 'VALIDACION', `Anote el candado de ${faltan.map((x) => x.codigo).join(', ')}`, { campos: { puntos: 'Faltan candados' } });
-      if (!d.puntos.length && !d.candados) throw new ErrorSigi(400, 'VALIDACION', 'Anote los números de los candados que instaló', { campos: { candados: 'Anote los números de candado' } });
+      if (faltan.length) throw new ErrorSigi(400, 'VALIDACION', `Anote el candado de ${faltan.map((x) => x.codigo).join(', ')} (un candado por cada equipo)`, { campos: { puntos: 'Faltan candados' } });
+      const repetidos = [...d.puntos, ...d.equipos].map((x) => x.candado.toUpperCase()).filter((c, i, a) => a.indexOf(c) !== i);
+      if (repetidos.length) throw new ErrorSigi(400, 'VALIDACION', `Cada equipo lleva su propio candado: el ${repetidos[0]} está repetido`, { campos: { puntos: 'Candado repetido' } });
       const verificacion = 'Energía cero verificada (confirmado al registrar los candados del bloqueo pedido)';
       for (const x of d.puntos) {
         const valores = { candado: x.candado, energia_cero: true, verificacion, foto_id: null, registrado_por: u.id, registrado_en: sql`clock_timestamp()` as never };
         await trx.insertInto('loto_punto_bloqueo').values({ permiso_loto_id: p.id, punto_id: x.punto_id, ...valores })
           .onConflict((oc) => oc.columns(['permiso_loto_id', 'punto_id']).doUpdateSet(valores)).execute();
       }
-      const resumen = [...d.puntos.map((x) => `${puntos.find((q) => q.id === x.punto_id)!.codigo}: ${x.candado}`), ...(d.candados ? [d.candados] : [])].join(', ');
-      await trx.insertInto('loto_bloqueo_especialidad').values({ permiso_loto_id: p.id, especialidad: esp, usuario_id: u.id, candados: resumen.slice(0, 300) })
-        .onConflict((oc) => oc.columns(['permiso_loto_id', 'especialidad']).doUpdateSet({ usuario_id: u.id, candados: resumen.slice(0, 300), registrado_en: sql`clock_timestamp()` as never })).execute();
+      const resumen = [...d.puntos.map((x) => `${puntos.find((q) => q.id === x.punto_id)!.codigo}: ${x.candado}`), ...d.equipos.map((x) => `${x.equipo}: ${x.candado}`)].join(', ');
+      const pideOtra = origen === 'TECNICO' && d.otra_especialidad;
+      const fila = { usuario_id: u.id, candados: resumen.slice(0, 300), equipos: JSON.stringify(d.equipos), pide_otra: pideOtra };
+      await trx.insertInto('loto_bloqueo_especialidad').values({ permiso_loto_id: p.id, especialidad: esp, ...fila })
+        .onConflict((oc) => oc.columns(['permiso_loto_id', 'especialidad']).doUpdateSet({ ...fila, registrado_en: sql`clock_timestamp()` as never })).execute();
       await registrarEvento(trx, { tipo: 'LOTO_CANDADOS_ESPECIALIDAD', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
         observaciones: `Técnico ${NOMBRE_ESPECIALIDAD[esp]} de turno: ${resumen}. Energía cero verificada y llaves en la caja departamental.`, datos: { orden: id, especialidad: esp }, ip: req.ip });
-      // ¿Faltan especialidades? Con puntos definidos, las de esos puntos; sin ficha, basta quien registra.
-      const requeridas = origen === 'SIN_FICHA' ? [esp] : [...new Set(puntos.map((x) => x.especialidad))];
-      const hechas = (await trx.selectFrom('loto_bloqueo_especialidad').select('especialidad').where('permiso_loto_id', '=', p.id)
-        .$if(!!p.rechazado_en, (q) => q.where('registrado_en', '>', p.rechazado_en as never)).execute()).map((x) => x.especialidad);
+      // ¿Faltan especialidades? Con procedimiento, las que tienen equipos; sin él, las que registraron y las que un técnico pidió.
+      const registros = await trx.selectFrom('loto_bloqueo_especialidad').select(['especialidad', 'pide_otra']).where('permiso_loto_id', '=', p.id)
+        .$if(!!p.rechazado_en, (q) => q.where('registrado_en', '>', p.rechazado_en as never)).execute();
+      const hechas = registros.map((x) => x.especialidad);
+      const otra = (e: Especialidad): Especialidad => (e === 'ELEC' ? 'MEC' : 'ELEC');
+      const requeridas = origen === 'PROCEDIMIENTO' ? [...new Set(puntos.map((x) => x.especialidad))]
+        : [...new Set([...hechas, ...registros.filter((x) => x.pide_otra).map((x) => otra(x.especialidad))])];
       const pendientes = requeridas.filter((x) => !hechas.includes(x));
       await publicarAviso(trx, { t: 'orden', id });
       if (pendientes.length) {

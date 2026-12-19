@@ -270,6 +270,7 @@ export interface LotoPuntoBloqueoT {
 }
 export interface LotoBloqueoEspecialidadT {
   permiso_loto_id: string; especialidad: 'ELEC' | 'MEC'; usuario_id: string; candados: string; registrado_en: Auto<Date>;
+  equipos: ColumnType<{ equipo: string; candado: string }[], string | undefined, string>; pide_otra: Generated<boolean>;
 }
 export interface LotoCandadoPersonalT {
   id: Auto<string>; permiso_loto_id: string; usuario_id: string | null; trabajador_contratista_id: Generated<string | null>; candado: string; colocado_en: Auto<Date>; retirado_en: TsNull;
