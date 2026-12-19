@@ -276,6 +276,14 @@ export const rutasPermisosTrabajo: FastifyPluginAsync = async (app) => {
       if (p.estado !== 'SOLICITADO') throw new ErrorSigi(409, 'ESTADO', p.estado === 'CORRECCION' ? 'El permiso espera la corrección del solicitante' : 'El permiso no está pendiente de autorización');
       if (p.solicitado_por === u.id || (await trabajadores(trx, id)).includes(u.id)) throw new ErrorSigi(409, 'FIRMA_PROPIA', 'Quien solicita o trabaja bajo el permiso no lo autoriza');
       const tipo = await trx.selectFrom('tipo_permiso_trabajo').selectAll().where('id', '=', p.tipo_id).executeTakeFirstOrThrow();
+      // Trabajo de contratista con LOTO: primero los candados de bloqueo de los técnicos de turno, después la autorización (v0.16.0).
+      if (p.orden_id) {
+        const o = await trx.selectFrom('orden_trabajo').select(['tipo', 'requiere_loto']).where('id', '=', p.orden_id).executeTakeFirstOrThrow();
+        if (o.tipo === 'CONTRATISTA' && (o.requiere_loto || tipo.exige_loto)) {
+          const l = await trx.selectFrom('permiso_loto').select('terminado_en').where('id', '=', sql<string>`sigi_permiso_activo_orden(${p.orden_id}::uuid)`).executeTakeFirst();
+          if (!l?.terminado_en) throw new ErrorSigi(409, 'BLOQUEOS_PENDIENTES', 'Primero los técnicos de turno instalan los bloqueos LOTO; revíselos en terreno y luego autorice');
+        }
+      }
       const faltan = p.requisitos.filter((r) => !r.cumple).map((r) => r.requisito);
       if (faltan.length) throw new ErrorSigi(409, 'REQUISITOS', `Hay medidas de control sin responder: ${faltan.join('; ')}. Pida la corrección al solicitante.`);
       const formato = await faltantesFormato(trx, p, u.id);
