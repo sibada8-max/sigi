@@ -1,3 +1,4 @@
+import { CamposVerificador, metodologiaCuerpo, metodologiaVacia } from '../components/VerificadorLoto';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -229,7 +230,9 @@ function DialogoSimple({ titulo, ruta, ayuda, campo, alListo, alCerrar }: { titu
 
 function DialogoBloqueos({ ruta, alListo, alCerrar }: { ruta: string; alListo: () => void; alCerrar: () => void }) {
   const [candados, setCandados] = useState(''); const [llaves, setLlaves] = useState(false); const [personal, setPersonal] = useState('');
-  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, candado_personal: personal || undefined, llaves_en_caja: llaves }), onSuccess: alListo });
+  const [metodologia, setMetodologia] = useState(metodologiaVacia()); const [area, setArea] = useState(''); const [empresa, setEmpresa] = useState('PLANTA');
+  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, candado_personal: personal || undefined, llaves_en_caja: llaves,
+    metodologia: metodologiaCuerpo(metodologia), area_solicitante: area || null, empresa: empresa || null }), onSuccess: alListo });
   const e = erroresDeCampo(m.error);
   return (
     <Modal titulo="Bloqueos terminados" alCerrar={alCerrar}>
@@ -240,6 +243,7 @@ function DialogoBloqueos({ ruta, alListo, alCerrar }: { ruta: string; alListo: (
           {e.candado_personal && <span className="error">{e.candado_personal}</span>}
           <small style={{ color: 'var(--gris-3)' }}>Las llaves de sus bloqueos quedan dentro de la caja. Los ejecutores ponen su candado personal en las argollas.</small></div>
         <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required /> Dejé las llaves en la caja de bloqueo departamental</label>
+        <CamposVerificador metodologia={metodologia} alCambiar={setMetodologia} area={area} alCambiarArea={setArea} empresa={empresa} alCambiarEmpresa={setEmpresa} error={e.metodologia} />
         <button className="btn peligro" type="submit" disabled={m.isPending}>Declarar bloqueos terminados</button>
       </form>
     </Modal>

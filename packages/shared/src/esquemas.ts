@@ -748,7 +748,7 @@ export const esquemaIngresoPortal = z.object({
 export const esquemaEnvioPortal = z.object({
   trabajadores_ids: z.array(uuid).min(1, 'Indique quiénes trabajan').max(50),
   instruccion_declarada: z.literal(true, { errorMap: () => ({ message: 'Declare que el personal conoce la matriz de riesgo y el procedimiento' }) }),
-  requisitos: z.array(z.object({ requisito: z.string().max(300), cumple: z.boolean() })).max(50).default([]),
+  requisitos: z.array(z.object({ requisito: z.string().max(300), cumple: z.boolean().optional(), respuesta: z.enum(['SI', 'NA']).optional().nullable() })).max(50).default([]),
   observaciones: textoOpcional(2000),
 });
 /** Una empresa nueva pide su registro desde el portal; la planta la revisa y aprueba. */

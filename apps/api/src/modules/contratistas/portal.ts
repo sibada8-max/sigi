@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { sql } from 'kysely';
 import { z } from 'zod';
+import { requisitosDelTipo } from '../prevencion/permisos-trabajo';
 import multipart from '@fastify/multipart';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -166,7 +167,6 @@ export const rutasPortal: FastifyPluginAsync = async (app) => {
           throw new ErrorSigi(400, 'VALIDACION', 'Hay personas que no son de la empresa, no están activas o no tienen la inducción de seguridad vigente', { campos: { trabajadores_ids: 'Personal no habilitado' } });
         }
       }
-      const mapa = new Map(d.requisitos.map((r) => [r.requisito, r.cumple]));
       const nombres = (await trx.selectFrom('trabajador_contratista').select(['nombres', 'apellidos', 'rut']).where('id', 'in', ids).execute())
         .map((w) => `${w.nombres} ${w.apellidos} (${w.rut})`).join(', ');
       const descripcion = `Contratista ${t.empresa}: ${t.titulo}. Personal: ${nombres}.${d.observaciones ? ` Observaciones: ${d.observaciones}` : ''}`.slice(0, 2000);
@@ -174,7 +174,7 @@ export const rutasPortal: FastifyPluginAsync = async (app) => {
       // Un permiso de trabajo por cada tipo que exige el trabajo (v0.9.0). En una corrección se reenvían los devueltos.
       const enviados: { id: string; codigo: string; tipo: string }[] = [];
       for (const x of permisos) {
-        const requisitos = JSON.stringify(x.requisitos.map((requisito) => ({ requisito, cumple: mapa.get(requisito) === true })));
+        const requisitos = JSON.stringify(requisitosDelTipo(x, d.requisitos));
         if (x.permiso_trabajo_id) {
           if (x.permiso_estado !== 'CORRECCION') continue;
           await trx.updateTable('permiso_trabajo').set({ descripcion, requisitos, estado: 'SOLICITADO' }).where('id', '=', x.permiso_trabajo_id).execute();

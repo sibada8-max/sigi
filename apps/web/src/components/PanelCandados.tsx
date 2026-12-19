@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_ENERGIA } from '@sigi/shared';
@@ -44,6 +45,7 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
   const personales = activos.filter((c) => c.tipo === 'PERSONAL').length;
   return (
     <div className="panel-candados">
+      <div className="acciones" style={{ marginBottom: 8 }}><Link className="btn secundario chico" to={`/app/loto/${permisoId}/verificador`}>Ver verificador LOTO (formato de prevención)</Link></div>
       {q.data.ordenes.length > 1 && (
         <div className="alerta info">Bloqueo grupal: cubre {q.data.ordenes.length} trabajos ({q.data.ordenes.map((o) => `${o.codigo} ${o.titulo}`).join(' · ')}). Prevención firma una vez y el permiso se cierra cuando todos terminan y no queda candado en la caja.</div>
       )}
