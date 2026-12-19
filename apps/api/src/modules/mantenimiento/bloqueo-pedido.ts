@@ -26,10 +26,21 @@ const normal = (t: string | null | undefined) => (t ?? '').normalize('NFD').repl
  * Partes de la máquina que interviene la orden (v0.17.0, Luis Sibada 2026-12-19: "si voy a trabajar en el stacker no es
  * necesario bloquear la moldeadora"). Se reconoce la parte por el equipo de la carta Gantt o, si no, por el título.
  */
+/**
+ * Otras formas de nombrar cada parte en la carta Gantt y en el plano eléctrico de Hartmann 2/3 (secciones =STOCK, =VACWT,
+ * =MM, =DRYING y =AT del plano): "P.Pasta", "moldeador", "secado", "apilador"...
+ */
+const ALIAS_PARTE: Record<string, string[]> = {
+  moldeadora: ['moldeador', 'moldeo', 'formacion', 'moulding machine'], secador: ['secado', 'pre secado', 'dryer', 'drying'],
+  stacker: ['apilador', 'stacker line', 'comprimator', 'separador de bandejas'], 'preparacion de pasta': ['p pasta', 'pasta', 'pulper', 'stock'],
+  'vacio y agua': ['vacio', 'bomba de vacio', 'agua blanca', 'white water'], 'calentador de aire': ['air heater', 'quemador'],
+};
+
 export function partesDelTrabajo(o: { equipo: string | null; titulo: string }, partes: (string | null)[]): string[] {
   const enEquipo = ` ${normal(o.equipo)} `; const enTitulo = ` ${normal(o.titulo)} `;
   const unicas = [...new Set(partes.filter((x): x is string => !!x && normal(x).length > 1))];
-  const en = (texto: string) => unicas.filter((x) => texto.includes(` ${normal(x)} `));
+  const nombres = (x: string) => [normal(x), ...(ALIAS_PARTE[normal(x)] ?? [])];
+  const en = (texto: string) => unicas.filter((x) => nombres(x).some((n) => texto.includes(` ${n} `)));
   const porEquipo = en(enEquipo);
   return porEquipo.length ? porEquipo : en(enTitulo);
 }

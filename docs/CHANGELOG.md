@@ -18,6 +18,7 @@ Pedido de Luis Sibada (2026-12-19): cada trabajo de la carta Gantt debe llevar s
 ### Agregado
 - Caja departamental de cada trabajo (número o ubicación), obligatoria en órdenes al declarar los bloqueos ("Terminé los bloqueos" o "Registrar mis candados"). Se muestra en la orden, en el aviso a prevención y a los ejecutores, en "Permisos LOTO" y en el programa.
 - Parte de la máquina en cada punto de aislamiento (Moldeadora, Secador, Stacker...), editable por prevención en la ficha de la máquina.
+- Partes sugeridas según el plano eléctrico de las líneas Hartmann (preparación de pasta, vacío y agua, moldeadora, secador, stacker, calentador de aire) y nombres alternativos de la carta Gantt ("P.Pasta", "moldeador", "formación", "secado", "apilador").
 - Migración 030 (`permiso_loto.caja_departamental`, `punto_aislamiento.parte`, regla de ficha obligatoria por trabajo).
 
 ## [0.16.2] La carta Gantt "PLANIFICACIÓN DETENCIÓN TPM 2" se lee completa · 2026-12-19
