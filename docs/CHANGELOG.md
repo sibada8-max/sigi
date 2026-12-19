@@ -2,6 +2,15 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [Sin versión] Historial del supervisor: trabajos a su cargo y técnicos de turno · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): al supervisor le deben aparecer todos los trabajos de los que es responsable, hechos por contratistas o por personal de planta de su especialidad (eléctrica o mecánica), y un apartado con los trabajos de los técnicos de turno.
+
+### Agregado
+- **Mantenimiento → "Trabajos a mi cargo"** (perfiles con panel de supervisión): órdenes preventivas, programadas y de contratistas de la especialidad del supervisor, más las que él creó, programó o tiene como responsable. Muestra quién lo hizo (empresa y responsable de la contratista, o el técnico de planta), estado, hora de término y trabajo realizado. Filtros: rango de fechas, quién lo hizo (planta / contratistas) y estado (terminados / pendientes). Sin especialidad (matricería, jefaturas): solo las órdenes a su nombre.
+- **Mantenimiento → "Técnicos de turno"**: fallas cerradas por los técnicos de turno de su especialidad, con resumen por técnico (intervenciones, como responsable, provisorias, tiempo en máquina) y detalle (solicitud, turno, máquina, falla, causa, trabajo realizado, estado final). Filtro por fechas y técnico.
+- API: `GET /api/mantenimiento/supervisor/trabajos` y `GET /api/mantenimiento/supervisor/tecnicos-turno` (permiso `supervision.panel`). Sin migraciones.
+
 ## [0.13.1] Ciclos por minuto en las TPM, panel por naves y formatos para supervisores · 2026-12-19
 
 ### Agregado

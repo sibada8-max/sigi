@@ -7,6 +7,8 @@ import { Cargando, MensajeError } from '../components/ui';
 import { duracion } from './Produccion';
 import { useEspera } from './Solicitudes';
 import { EstadoOrden } from './Ordenes';
+import { useSesion } from '../lib/sesion';
+import { TecnicosDeTurno, TrabajosACargo } from './HistorialSupervisor';
 
 interface FilaPanel {
   id: string; codigo: string; prioridad: keyof typeof NOMBRES_PRIORIDAD; estado: string; estado_nombre: string; descripcion: string; creada_en: string;
@@ -26,7 +28,9 @@ const clase = (p: string) => (p === 'CRITICA' || p === 'ALTA' ? 'rojo' : p === '
 export function Mantenimiento() {
   const q = useQuery({ queryKey: ['panel-tecnico'], queryFn: () => api.get<Panel>('/mantenimiento/panel'), refetchInterval: 30_000 });
   const espera = useEspera(q.dataUpdatedAt);
-  const [pestana, setPestana] = useState<'trabajo' | 'historial'>('trabajo');
+  const { puede } = useSesion();
+  const supervisor = puede('supervision.panel');
+  const [pestana, setPestana] = useState<'trabajo' | 'historial' | 'a-cargo' | 'turno'>('trabajo');
   if (q.isLoading) return <Cargando />;
   if (q.error) return <MensajeError error={q.error} />;
   const p = q.data!;
@@ -49,8 +53,10 @@ export function Mantenimiento() {
       <div className="pestanas">
         <button className={pestana === 'trabajo' ? 'activa' : ''} onClick={() => setPestana('trabajo')}>Trabajo actual</button>
         <button className={pestana === 'historial' ? 'activa' : ''} onClick={() => setPestana('historial')}>Mi historial</button>
+        {supervisor && <button className={pestana === 'a-cargo' ? 'activa' : ''} onClick={() => setPestana('a-cargo')}>Trabajos a mi cargo</button>}
+        {supervisor && <button className={pestana === 'turno' ? 'activa' : ''} onClick={() => setPestana('turno')}>Técnicos de turno</button>}
       </div>
-      {pestana === 'trabajo' ? (
+      {pestana === 'a-cargo' ? <TrabajosACargo /> : pestana === 'turno' ? <TecnicosDeTurno /> : pestana === 'trabajo' ? (
         <>
           <h2>Mis intervenciones ({p.mias.length})</h2>
           {p.mias.length === 0 ? <p className="vacio">No tiene intervenciones abiertas.</p>
