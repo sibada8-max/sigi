@@ -71,7 +71,7 @@ describe('Tareas tipo cargadas por prevención (v0.9.0)', () => {
 
     // 3. Programa el trabajo de contratista con la tarea: los permisos de prevención se agregan solos.
     const emp = (await prev.c.post('/api/contratistas/empresas', { rut: rut(), razon_social: 'Limpiezas Industriales SpA', contacto_nombre: 'Ana' })).json();
-    const resp = (await prev.c.post(`/api/contratistas/empresas/${emp.id}/trabajadores`, { rut: rut(), nombres: 'Ana', apellidos: 'Rojas', induccion_vigente_hasta: '2030-12-31' })).json();
+    const resp = (await sup.c.post(`/api/contratistas/empresas/${emp.id}/trabajadores`, { rut: rut(), nombres: 'Ana', apellidos: 'Rojas', induccion_vigente_hasta: '2030-12-31' })).json();
     const base = { empresa_id: emp.id, responsable_id: resp.id, maquina_id: maquina.id, titulo: 'Limpieza pulper',
       inicio_previsto: new Date().toISOString(), fin_previsto: new Date(Date.now() + 6 * 3600_000).toISOString() };
     expect((await sup.c.post('/api/contratistas/trabajos', { ...base, titulo: 'Pintura de barandas' })).json().error.codigo).toBe('VALIDACION'); // sin tarea ni permisos

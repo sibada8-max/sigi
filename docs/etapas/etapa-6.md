@@ -24,7 +24,7 @@ Referencia: SIGI_DOCUMENTO_MAESTRO, sección 3 (acceso de personal externo) y se
 | Autorización de prevención (11.3) | Hecho en 0.6.1 | Permiso de trabajo del tipo programado |
 | Inicio, FINALIZAR TRABAJO, inspección y entrega del área (11.4) | Pendiente | Parte 3 |
 
-Permisos: prevención y administración gestionan el registro (`admin.contratistas.gestionar`); los supervisores lo consultan.
+Permisos: prevención y administración gestionan el registro (`admin.contratistas.gestionar`). Desde 0.15.0 activan al personal los supervisores de electrocontrol, mecánico y de matricería (`contratistas.personal.habilitar`), no prevención, que autoriza el inicio del trabajo tras verificar los bloqueos.
 
 Pruebas: `apps/api/test/contratistas.test.ts`, recorrido `e2e/recorrido-contratistas.mjs`.
 

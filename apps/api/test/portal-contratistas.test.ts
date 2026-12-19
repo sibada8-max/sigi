@@ -39,7 +39,7 @@ async function escenario() {
   const sup = await clienteCon(app, ['SUPERVISOR_MECANICO'], { alcances: alc, especialidad: 'MEC' });
   const tec = await clienteCon(app, ['TECNICO_MECANICO'], { alcances: alc, especialidad: 'MEC' });
   const emp = (await prev.c.post('/api/contratistas/empresas', { rut: rut(), razon_social: `Montajes ${n} SpA`, contacto_nombre: 'Pedro Soto' })).json();
-  const alta = (r: string, nombres: string, ind: string | null) => prev.c.post(`/api/contratistas/empresas/${emp.id}/trabajadores`, { rut: r, nombres, apellidos: 'Contratista', induccion_vigente_hasta: ind });
+  const alta = (r: string, nombres: string, ind: string | null) => sup.c.post(`/api/contratistas/empresas/${emp.id}/trabajadores`, { rut: r, nombres, apellidos: 'Contratista', induccion_vigente_hasta: ind });
   const resp = (await alta(rut(), 'Pedro', '2030-12-31')).json();
   const sold = (await alta(rut(), 'Jorge', '2030-12-31')).json();
   const vencido = (await alta(rut(), 'Luis', '2020-01-01')).json();

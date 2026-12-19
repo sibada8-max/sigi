@@ -109,6 +109,8 @@ export function DetalleContratista() {
   const { id } = useParams();
   const { puede } = useSesion();
   const gestiona = puede('admin.contratistas.gestionar');
+  const habilita = puede('contratistas.personal.habilitar');
+  const editaPersonal = gestiona || habilita;
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['contratista', id], queryFn: () => api.get<DetalleEmpresa>(`/contratistas/empresas/${id}`) });
   const [editar, setEditar] = useState(false);
@@ -149,9 +151,10 @@ export function DetalleContratista() {
       </div>
 
       <h2>Personal autorizado</h2>
-      {gestiona && <div className="acciones" style={{ marginBottom: 8 }}><button className="btn" onClick={() => setTrab('nuevo')}>Agregar trabajador</button></div>}
+      <p style={{ color: 'var(--gris-3)' }}>Activa al personal el supervisor de electrocontrol, mecánico o de matricería. Solo una persona activa y con inducción vigente puede trabajar en planta.</p>
+      {editaPersonal && <div className="acciones" style={{ marginBottom: 8 }}><button className="btn" onClick={() => setTrab('nuevo')}>Agregar trabajador</button></div>}
       <div className="tabla-caja"><table>
-        <thead><tr><th>RUT</th><th>Nombre</th><th>Cargo</th><th>Inducción vigente hasta</th><th>Estado</th>{gestiona && <th />}</tr></thead>
+        <thead><tr><th>RUT</th><th>Nombre</th><th>Cargo</th><th>Inducción vigente hasta</th><th>Estado</th>{editaPersonal && <th />}</tr></thead>
         <tbody>
           {e.trabajadores.length === 0 && <tr><td colSpan={6} className="vacio">Sin personal registrado.</td></tr>}
           {e.trabajadores.map((t) => (
@@ -159,7 +162,7 @@ export function DetalleContratista() {
               <td className="mono">{rutConPuntos(t.rut)}</td><td>{t.nombres} {t.apellidos}</td><td>{t.cargo ?? '—'}</td>
               <td>{t.induccion_vigente_hasta ? (t.induccion_vencida ? <span className="estado rojo">Vencida {dia(t.induccion_vigente_hasta)}</span> : dia(t.induccion_vigente_hasta)) : <span className="estado amarillo">Sin inducción</span>}</td>
               <td>{t.activo ? 'Activo' : 'Inactivo'}</td>
-              {gestiona && <td><button className="btn secundario" onClick={() => setTrab(t)}>Editar</button></td>}
+              {editaPersonal && <td><button className="btn secundario" onClick={() => setTrab(t)}>{!t.activo && habilita ? 'Editar o activar' : 'Editar'}</button></td>}
             </tr>
           ))}
         </tbody>
@@ -185,7 +188,7 @@ export function DetalleContratista() {
       </table></div>
 
       {editar && <DialogoEmpresa empresa={e} alCerrar={() => setEditar(false)} />}
-      {trab && <DialogoTrabajador empresaId={e.id} trabajador={trab === 'nuevo' ? undefined : trab} alCerrar={() => setTrab(null)} />}
+      {trab && <DialogoTrabajador habilita={habilita} empresaId={e.id} trabajador={trab === 'nuevo' ? undefined : trab} alCerrar={() => setTrab(null)} />}
       {doc && <DialogoDocumento empresa={e} alCerrar={() => setDoc(false)} />}
       {suspender && <DialogoSuspender pendiente={estado.isPending} error={estado.error} alCerrar={() => setSuspender(false)} alConfirmar={(motivo) => estado.mutate({ estado: 'SUSPENDIDA', motivo })} />}
     </div>
@@ -205,11 +208,11 @@ function DialogoSuspender({ pendiente, error, alCerrar, alConfirmar }: { pendien
   );
 }
 
-function DialogoTrabajador({ empresaId, trabajador, alCerrar }: { empresaId: string; trabajador?: Trabajador; alCerrar: () => void }) {
+function DialogoTrabajador({ empresaId, trabajador, habilita, alCerrar }: { empresaId: string; habilita: boolean; trabajador?: Trabajador; alCerrar: () => void }) {
   const qc = useQueryClient();
   const [d, setD] = useState({
     rut: trabajador?.rut ?? '', nombres: trabajador?.nombres ?? '', apellidos: trabajador?.apellidos ?? '', cargo: trabajador?.cargo ?? '', telefono: trabajador?.telefono ?? '',
-    induccion_vigente_hasta: trabajador?.induccion_vigente_hasta?.slice(0, 10) ?? '', activo: trabajador?.activo ?? true,
+    induccion_vigente_hasta: trabajador?.induccion_vigente_hasta?.slice(0, 10) ?? '', activo: trabajador?.activo ?? habilita,
   });
   const m = useMutation({
     mutationFn: () => {
@@ -233,7 +236,8 @@ function DialogoTrabajador({ empresaId, trabajador, alCerrar }: { empresaId: str
           <div className="campo"><label htmlFor="tc-tel">Teléfono</label><input id="tc-tel" value={d.telefono} onChange={(x) => setD({ ...d, telefono: x.target.value })} /></div>
         </div>
         <div className="campo"><label htmlFor="tc-ind">Inducción de seguridad vigente hasta</label><input id="tc-ind" type="date" value={d.induccion_vigente_hasta} onChange={(x) => setD({ ...d, induccion_vigente_hasta: x.target.value })} /></div>
-        {trabajador && <label className="casilla"><input type="checkbox" checked={d.activo} onChange={(x) => setD({ ...d, activo: x.target.checked })} /> Activo (autorizado a ingresar)</label>}
+        {trabajador && <label className="casilla"><input type="checkbox" checked={d.activo} disabled={!habilita && !trabajador.activo} onChange={(x) => setD({ ...d, activo: x.target.checked })} /> Activo (autorizado a ingresar)</label>}
+        {!habilita && !trabajador?.activo && <div className="alerta aviso">Queda inactivo hasta que lo active el supervisor de electrocontrol, mecánico o de matricería.</div>}
         <div className="acciones"><button type="submit" className="btn" disabled={m.isPending}>{m.isPending ? 'Guardando…' : 'Guardar'}</button></div>
       </form>
     </Modal>

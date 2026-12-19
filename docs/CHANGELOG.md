@@ -2,6 +2,18 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.15.0] Los supervisores activan al personal contratista · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): al personal contratista lo activan los supervisores eléctrico, mecánico y de matricería, no el prevencionista. Prevención da el permiso para iniciar el trabajo después de verificar los bloqueos.
+
+### Cambiado
+- Permiso nuevo `contratistas.personal.habilitar` (supervisores de electrocontrol, mecánico y de matricería; el administrador como respaldo; migración 027): registrar, editar y activar al personal de una empresa, con la fecha de su inducción.
+- Prevención sigue gestionando empresas y documentos, y puede registrar, corregir o desactivar personal, pero no activarlo: lo que registra queda inactivo hasta que un supervisor lo active.
+- Sin cambios en el inicio del trabajo: con LOTO comienza solo cuando prevención firma el bloqueo, con los bloqueos terminados y los candados de todo el personal.
+
+### Agregado
+- Al programar un trabajo, si la empresa no tiene personal activo, el formulario explica el motivo y enlaza a la ficha de la empresa.
+
 ## [Sin versión] Historial del supervisor: trabajos a su cargo y técnicos de turno · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): al supervisor le deben aparecer todos los trabajos de los que es responsable, hechos por contratistas o por personal de planta de su especialidad (eléctrica o mecánica), y un apartado con los trabajos de los técnicos de turno.
