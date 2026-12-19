@@ -26,7 +26,7 @@ async function escenario() {
   return { ...e, maquina, prev, tec, tec2, sup, mec };
 }
 
-const punto = { codigo: 'P1', ubicacion: 'Tablero TF-1', descripcion: 'Interruptor principal', tipo_energia: 'ELECTRICA', dispositivo: 'Q1',
+const punto = { codigo: 'P1', parte: 'Contactores', ubicacion: 'Tablero TF-1', descripcion: 'Interruptor principal', tipo_energia: 'ELECTRICA', dispositivo: 'Q1',
   instrucciones: 'Abrir Q1 y colocar pinza', metodo_verificacion: 'Detector de tensión' };
 
 describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisiones de planta)', () => {
@@ -42,9 +42,8 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
     const pl = (await x.tec.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).json();
     const terminar = { candados: 'Pinza PZ-1', candado_personal: 'CP-ROJO-07', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: METODOLOGIA_OK };
-    // Ficha obligatoria: sin el punto no se terminan los bloqueos (API y base de datos).
+    // Ficha obligatoria: sin los puntos de la parte que interviene el trabajo ("contactores") no se terminan los bloqueos.
     expect((await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, terminar)).json().error.codigo).toBe('PUNTOS_PENDIENTES');
-    await expect(app.db.updateTable('permiso_loto').set({ terminado_en: new Date(), candados: 'x', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: JSON.stringify(METODOLOGIA_OK) }).where('id', '=', pl.id).execute()).rejects.toThrow(/obligatoria/);
     expect((await x.tec.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1' })).statusCode).toBe(400); // sin energía cero
     expect((await x.sup.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1', energia_cero: true })).statusCode).toBe(403); // no es técnico de turno
     expect((await x.tec2.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1', energia_cero: true })).json().error.codigo).toBe('NO_TURNO'); // horario administrativo
@@ -259,5 +258,29 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const prog = (await x.sup.c.get(`/api/programas/${pid}`)).json();
     expect(prog.bloqueos).toHaveLength(3);
     expect(prog.bloqueos.find((k: { orden_id: string }) => k.orden_id === o('Revisión sensores puertas')).caja_departamental).toBe('Caja 2 · puertas');
+  });
+  it('v0.17.0: sin procedimiento se bloquea solo la parte de la máquina que se interviene, no la máquina entera', async () => {
+    const x = await escenario();
+    const base = { tipo_energia: 'ELECTRICA', dispositivo: 'Interruptor', instrucciones: 'Abrir y bloquear', metodo_verificacion: 'Detector de tensión' };
+    const pS = (await x.prev.c.post(`/api/maquinas/${x.maquina.id}/seguridad/puntos`, { ...base, codigo: 'S1', parte: 'Stacker', ubicacion: 'TG-5', descripcion: 'Motor del stacker' })).json();
+    const pM = (await x.prev.c.post(`/api/maquinas/${x.maquina.id}/seguridad/puntos`, { ...base, codigo: 'M1', parte: 'Moldeadora', ubicacion: 'TG-1', descripcion: 'Motor de la moldeadora' })).json();
+    expect(pS.parte).toBe('Stacker');
+    expect((await x.prev.c.put(`/api/maquinas/${x.maquina.id}/seguridad/ficha`, { energias: ['ELECTRICA'], obligatoria: true })).statusCode).toBe(200);
+    const pid = (await x.sup.c.post('/api/programas', { titulo: 'Detención partes', fecha: '2030-02-03' })).json().id;
+    const oid = (await x.sup.c.post('/api/ordenes', { maquina_id: x.maquina.id, titulo: 'Revisión de reductor del stacker', requiere_loto: true, responsable_id: x.tec2.id,
+      fecha_programada: '2030-02-03', duracion_estimada_min: 60, programa_id: pid })).json().id;
+    await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
+    expect((await x.sup.c.post(`/api/programas/${pid}/bloqueos`, { ordenes_ids: [oid] })).statusCode).toBe(201);
+    // El técnico ve que se interviene solo el stacker: su punto es obligatorio, el de la moldeadora no.
+    const bp = (await x.tec.c.get(`/api/ordenes/${oid}`)).json().bloqueo_pedido;
+    expect(bp.partes).toEqual(['Stacker']);
+    expect(bp.puntos.find((q: { id: string }) => q.id === pS.id)).toMatchObject({ de_la_parte: true, obligatorio: true });
+    expect(bp.puntos.find((q: { id: string }) => q.id === pM.id)).toMatchObject({ de_la_parte: false, obligatorio: false });
+    const url = `/api/ordenes/${oid}/loto/candados-bloqueo`;
+    expect((await x.tec.c.post(url, { puntos: [{ punto_id: pM.id, candado: '9' }], caja_departamental: 'Caja stacker', confirmado: true })).json().error.mensaje).toMatch(/S1/);
+    // Basta el stacker: la moldeadora no se bloquea y los bloqueos quedan terminados.
+    const r = (await x.tec.c.post(url, { puntos: [{ punto_id: pS.id, candado: '5' }], caja_departamental: 'Caja stacker', confirmado: true })).json();
+    expect(r).toMatchObject({ terminado: true });
+    expect(r.advertencia).toBeNull();
   });
 });

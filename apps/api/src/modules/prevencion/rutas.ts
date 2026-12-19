@@ -381,7 +381,7 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
       await asegurarFicha(trx, u, id);
       const p = await trx.insertInto('punto_aislamiento').values({ maquina_id: id, codigo: d.codigo, orden: d.orden, ubicacion: d.ubicacion, descripcion: d.descripcion,
         tipo_energia: d.tipo_energia, dispositivo: d.dispositivo, foto_id: d.foto_id ?? null, instrucciones: d.instrucciones, metodo_verificacion: d.metodo_verificacion,
-        activo: true, creado_por: u.id }).returningAll().executeTakeFirstOrThrow().catch(codigoDuplicado);
+        activo: true, parte: d.parte ?? null, creado_por: u.id }).returningAll().executeTakeFirstOrThrow().catch(codigoDuplicado);
       await marcarRevision(trx, u, id);
       await registrarEvento(trx, { tipo: 'PUNTO_AISLAMIENTO_CREADO', usuarioId: u.id, entidad: 'punto_aislamiento', entidadId: p.id, maquinaId: id, observaciones: `${p.codigo} · ${p.descripcion}`, ip: req.ip });
       return p;
@@ -402,7 +402,7 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
         if (f?.obligatoria && n.n <= 1) throw new ErrorSigi(409, 'FICHA_OBLIGATORIA', 'La ficha es obligatoria: la máquina debe conservar al menos un punto de aislamiento activo');
       }
       const act = await trx.updateTable('punto_aislamiento').set({ codigo: d.codigo, orden: d.orden, ubicacion: d.ubicacion, descripcion: d.descripcion, tipo_energia: d.tipo_energia,
-        dispositivo: d.dispositivo, foto_id: d.foto_id ?? null, instrucciones: d.instrucciones, metodo_verificacion: d.metodo_verificacion, activo: d.activo })
+        dispositivo: d.dispositivo, foto_id: d.foto_id ?? null, instrucciones: d.instrucciones, metodo_verificacion: d.metodo_verificacion, activo: d.activo, parte: d.parte ?? null })
         .where('id', '=', id).returningAll().executeTakeFirstOrThrow().catch(codigoDuplicado);
       await marcarRevision(trx, u, p.maquina_id);
       await registrarEvento(trx, { tipo: p.activo && !d.activo ? 'PUNTO_AISLAMIENTO_DESACTIVADO' : 'PUNTO_AISLAMIENTO_ACTUALIZADO', usuarioId: u.id, entidad: 'punto_aislamiento',

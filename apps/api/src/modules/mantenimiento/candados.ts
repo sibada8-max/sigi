@@ -9,6 +9,7 @@ import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
 import { crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino } from '../notificaciones/servicio';
+import { puntosABloquear } from './bloqueo-pedido';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
@@ -196,22 +197,23 @@ export async function revisarPuntos(trx: Trx, p: Permiso): Promise<string | null
   if (exigidos.length) {
     throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `El procedimiento de prevención exige bloquear ${exigidos.map((x) => x.codigo).join(', ')}`);
   }
+  // Trabajo de una orden (v0.17.0, Luis Sibada): se bloquea solo el entorno del trabajo. Con procedimiento, sus equipos;
+  // sin él, los puntos de la parte de la máquina que se interviene (obligatorios con ficha obligatoria) y lo que decida el
+  // técnico de turno. Las demás partes (moldeadora, secador, stacker...) no se bloquean ni se advierten.
+  if (p.orden_id && !p.grupal) {
+    const { origen, puntos, partes } = await puntosABloquear(trx, p.orden_id, p.id);
+    if (origen === 'PROCEDIMIENTO') return null;
+    const pendientes = puntos.filter((x) => x.obligatorio && !x.candado);
+    if (pendientes.length) {
+      throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `La ficha de la máquina es obligatoria: falta registrar el bloqueo de ${pendientes.map((x) => x.codigo).join(', ')} (${partes.join(' y ')})`);
+    }
+    if (!total.n) return 'La máquina no tiene ficha de puntos de aislamiento: el bloqueo se registró sin puntos.';
+    const sinParte = puntos.filter((x) => x.de_la_parte && !x.candado);
+    if (sinParte.length) return `Sin procedimiento con equipos: el técnico de turno decidió qué bloquear (no bloqueó ${sinParte.map((x) => x.codigo).join(', ')} de ${partes.join(' y ')}); prevención lo revisa en terreno.`;
+    return partes.length ? null : 'Sin procedimiento con equipos ni parte de la máquina reconocida: el técnico de turno decidió qué bloquear; prevención lo revisa en terreno.';
+  }
   if (f?.obligatoria && faltan.length) {
     throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `La ficha de la máquina es obligatoria: falta registrar el bloqueo de ${faltan.map((x) => x.codigo).join(', ')}`);
-  }
-  // Trabajo de una orden (v0.17.0, Luis Sibada): se bloquea lo que dice su procedimiento o, si no hay procedimiento con
-  // equipos, lo que decide el técnico de turno. Los demás puntos de la máquina pueden ser de otra zona y de otro trabajo,
-  // así que no se advierten. La ficha obligatoria que marque prevención sigue rigiendo (arriba y en la base).
-  if (p.orden_id && !p.grupal) {
-    const delProcedimiento = (await sql<{ n: number }>`
-      SELECT count(*)::int AS n FROM orden_trabajo o
-        JOIN procedimiento_trabajo pr ON pr.familia_id = o.procedimiento_familia_id AND pr.estado = 'VIGENTE'
-        JOIN procedimiento_punto pp ON pp.procedimiento_id = pr.id
-        JOIN punto_aislamiento pa ON pa.id = pp.punto_id AND pa.activo AND pa.maquina_id = ${p.maquina_id}
-       WHERE o.id = ${p.orden_id}::uuid`.execute(trx)).rows[0]!.n;
-    if (delProcedimiento) return null;
-    if (!total.n) return 'La máquina no tiene ficha de puntos de aislamiento: el bloqueo se registró sin puntos.';
-    return faltan.length ? `Sin procedimiento con equipos: el técnico de turno decidió qué bloquear (no bloqueó ${faltan.map((x) => x.codigo).join(', ')} de la ficha); prevención lo revisa en terreno.` : null;
   }
   if (!total.n) return 'La máquina no tiene ficha de puntos de aislamiento: el bloqueo se registró sin puntos.';
   if (faltan.length) return `No se registró el bloqueo de los puntos ${faltan.map((x) => x.codigo).join(', ')} de la ficha.`;

@@ -260,7 +260,7 @@ export interface MaquinaFichaLotoT {
 }
 export interface PuntoAislamientoT {
   id: Auto<string>; maquina_id: string; codigo: string; orden: Generated<number>; ubicacion: string; descripcion: string; tipo_energia: string; dispositivo: string;
-  foto_id: string | null; instrucciones: string; metodo_verificacion: string; activo: Generated<boolean>; creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  foto_id: string | null; instrucciones: string; metodo_verificacion: string; activo: Generated<boolean>; parte: string | null; creado_por: string; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
 export interface OrdenEjecutorT { orden_id: string; usuario_id: string; asignado_por: string; asignado_en: Auto<Date> }
 

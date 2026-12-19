@@ -373,7 +373,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const esp = mia?.codigo === 'ELEC' || mia?.codigo === 'MEC' ? mia.codigo as Especialidad : null;
       bloqueoPedido = { quien: o.tipo === 'CONTRATISTA' ? sol.quien : (activo ? sol.quien : null), empresa: sol.empresa, pedido_en: sol.pedido_en,
         contratista_codigo: sol.contratista?.codigo ?? null, personas: sol.contratista?.personas ?? null, ubicacion: sol.ubicacion_trabajo,
-        origen: pts.origen, puntos: pts.puntos, registros: regs, mi_especialidad: esp, caja_departamental: activo?.caja_departamental ?? null,
+        origen: pts.origen, puntos: pts.puntos, partes: pts.partes, registros: regs, mi_especialidad: esp, caja_departamental: activo?.caja_departamental ?? null,
         solo_bloqueo: soloBloqueo, puede_registrar: soloBloqueo && !!esp && !!activo && !activo.terminado_en && !activo.firmado_en
           && (pts.origen === 'TECNICO' || pts.puntos.some((x) => x.especialidad === esp)) && !regs.some((r) => r.especialidad === esp) };
     }

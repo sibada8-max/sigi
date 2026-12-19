@@ -608,6 +608,8 @@ export const esquemaPuntoAislamiento = z.object({
   ubicacion: textoReq(2, 300), descripcion: textoReq(2, 1000), tipo_energia: z.enum(TIPOS_ENERGIA), dispositivo: textoReq(2, 300),
   foto_id: uuidOpcional, instrucciones: textoReq(3, 4000, 'Indique cómo aislar'), metodo_verificacion: textoReq(3, 2000, 'Indique cómo verificar energía cero'),
   activo: z.boolean().default(true),
+  /** Parte de la máquina (v0.17.0): moldeadora, secador, stacker... Un trabajo bloquea solo la parte que interviene. */
+  parte: textoOpcional(80),
 });
 
 // ------------------------------------------------------------------ Permisos de trabajo (9.3; decisión 4 de la etapa 5)

@@ -11,12 +11,14 @@ Pedido de Luis Sibada (2026-12-19): cada trabajo de la carta Gantt debe llevar s
 - Los técnicos de turno reciben un aviso por trabajo con lo que hay que bloquear en ese trabajo: los equipos del procedimiento de prevención o, sin procedimiento con equipos, ellos deciden qué bloquear (un candado por equipo). Prevención recibe un solo aviso con la lista de permisos.
 - Quien pide los bloqueos desde la carta Gantt (por ejemplo, el supervisor) no queda como trabajador del permiso: puede poner su candado de supervisor en cada caja.
 - La firma de prevención de un trabajo inicia solo ese trabajo. Los candados de una caja no se mezclan con los de otra.
-- En trabajos con procedimiento ya no se advierte por los demás puntos de la ficha de la máquina (pueden ser de otra zona). La ficha obligatoria que marque prevención sigue rigiendo.
+- Se bloquea solo el entorno del trabajo, no la máquina entera (Luis Sibada: "si voy a trabajar en el stacker no es necesario bloquear la moldeadora"). Con procedimiento, sus equipos. Sin procedimiento, los puntos de la parte de la máquina que se interviene, reconocida por el equipo de la carta Gantt o el nombre del trabajo, más lo que decida el técnico de turno. Con ficha obligatoria, los puntos de esa parte son obligatorios; las demás partes no.
+- En fallas y en bloqueos grupales antiguos la ficha obligatoria sigue exigiendo todos los puntos de la máquina.
 - Los bloqueos grupales que ya existan siguen funcionando hasta cerrarse; no se crean nuevos.
 
 ### Agregado
 - Caja departamental de cada trabajo (número o ubicación), obligatoria en órdenes al declarar los bloqueos ("Terminé los bloqueos" o "Registrar mis candados"). Se muestra en la orden, en el aviso a prevención y a los ejecutores, en "Permisos LOTO" y en el programa.
-- Migración 030 (`permiso_loto.caja_departamental`).
+- Parte de la máquina en cada punto de aislamiento (Moldeadora, Secador, Stacker...), editable por prevención en la ficha de la máquina.
+- Migración 030 (`permiso_loto.caja_departamental`, `punto_aislamiento.parte`, regla de ficha obligatoria por trabajo).
 
 ## [0.16.2] La carta Gantt "PLANIFICACIÓN DETENCIÓN TPM 2" se lee completa · 2026-12-19
 
