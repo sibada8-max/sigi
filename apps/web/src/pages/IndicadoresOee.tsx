@@ -143,7 +143,7 @@ export function IndicadoresOee() {
             <ul style={{ fontSize: '0.9rem' }}>
               <li><b>Disponibilidad</b> = tiempo operativo / tiempo planificado. El tiempo operativo descuenta todas las detenciones no planificadas registradas (fallas técnicas y operacionales). Las detenciones de tipo planificado (Administración → Tipos de detención) salen del tiempo planificado.</li>
               <li><b>Rendimiento</b> = golpes reales / golpes a velocidad nominal, en el tiempo en marcha. Los golpes reales salen de los GPM que informa el operador.</li>
-              <li><b>Calidad</b> = (bandejas brutas − rechazo) / bandejas brutas. El rechazo lo informa el operador al cerrar el registro de producción.</li>
+              <li><b>Calidad</b> = (bandejas brutas − rechazo) / bandejas brutas. El rechazo lo registra control de calidad por máquina y turno (menú Control de calidad).</li>
               <li><b>OEE</b> = disponibilidad × rendimiento × calidad. Solo en máquinas con producción por GPM y velocidad nominal. El total suma los tiempos y golpes de las máquinas (no promedia porcentajes).</li>
               <li><b>MTBF</b> = tiempo operativo / número de fallas técnicas. <b>MTTR</b> = tiempo detenido por fallas técnicas / número de fallas técnicas (desde el aviso hasta la puesta en marcha).</li>
               <li>Tiempo operativo sin registro de producción abierto en el periodo: {horas(i[vista].seg_sin_registro)}.</li>

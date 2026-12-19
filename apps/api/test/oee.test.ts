@@ -44,11 +44,25 @@ async function escenario() {
 describe('OEE e indicadores de mantenimiento (BEST / Plan K2)', () => {
   it('calcula disponibilidad, rendimiento, calidad, MTBF y MTTR con las detenciones, el GPM y el rechazo', async () => {
     const x = await escenario();
-    // El rechazo no puede superar lo producido.
-    expect((await x.op.c.post(`/api/produccion/registros/${x.reg.id}/cerrar`, { piezas_rechazadas: 99_999 })).statusCode).toBe(400);
-    const cierre = await x.op.c.post(`/api/produccion/registros/${x.reg.id}/cerrar`, { piezas_rechazadas: 900, causa_rechazo: 'Bandejas deformes' });
-    expect(cierre.statusCode).toBe(200);
-    expect(Number(cierre.json().piezas_rechazadas)).toBe(900);
+    // Solo control de calidad registra el rechazo, y solo con el registro cerrado.
+    const calidad = await clienteCon(app, ['CONTROL_CALIDAD']);
+    expect((await calidad.c.post(`/api/calidad/registros/${x.reg.id}/rechazo`, { piezas_rechazadas: 900 })).statusCode).toBe(409);
+    expect((await x.op.c.post(`/api/produccion/registros/${x.reg.id}/cerrar`, {})).statusCode).toBe(200);
+    expect((await x.op.c.post(`/api/calidad/registros/${x.reg.id}/rechazo`, { piezas_rechazadas: 900 })).statusCode).toBe(403);
+    expect((await x.sup.c.post(`/api/calidad/registros/${x.reg.id}/rechazo`, { piezas_rechazadas: 900 })).statusCode).toBe(403);
+    expect((await admin.post(`/api/calidad/registros/${x.reg.id}/rechazo`, { piezas_rechazadas: 900 })).statusCode).toBe(403);
+    expect((await calidad.c.post(`/api/calidad/registros/${x.reg.id}/rechazo`, { piezas_rechazadas: 99_999 })).statusCode).toBe(400);
+    expect((await calidad.c.post(`/api/calidad/registros/${x.reg.id}/rechazo`, { piezas_rechazadas: 500, causa_rechazo: 'Humedad' })).statusCode).toBe(200);
+    const corr = await calidad.c.post(`/api/calidad/registros/${x.reg.id}/rechazo`, { piezas_rechazadas: 900, causa_rechazo: 'Bandejas deformes' });
+    expect(corr.statusCode).toBe(200);
+    expect(Number(corr.json().piezas_rechazadas)).toBe(900);
+    expect(corr.json().rechazo_registrado_por).toBe(calidad.id);
+    const ev = await app.db.selectFrom('evento').select(['tipo', 'datos']).where('entidad_id', '=', x.reg.id).where('tipo', 'like', 'RECHAZO_%').orderBy('ocurrido_en').execute();
+    expect(ev.map((e) => e.tipo)).toEqual(['RECHAZO_REGISTRADO', 'RECHAZO_CORREGIDO']);
+    const lista = (await calidad.c.get(`/api/calidad/registros?fecha=${x.reg.fecha_turno}`)).json();
+    const fila = lista.find((r: { id: string }) => r.id === x.reg.id);
+    expect(fila.unidad).toBe('bandejas');
+    expect(fila.causa_rechazo).toBe('Bandejas deformes');
 
     const c = await componentes(x.maquina.id);
     cerca(c.seg_calendario, 5400, 2);

@@ -39,6 +39,7 @@ export const PERMISOS = [
   { codigo: 'falla.registrar', modulo: 'Producción', descripcion: 'Notificar fallas y detenciones', etapa: 2 },
   { codigo: 'produccion.formato.asignar', modulo: 'Producción', descripcion: 'Crear formatos de fabricación y asignarlos a las máquinas (jefe de turno)', etapa: 2 },
   { codigo: 'puesta_marcha.confirmar', modulo: 'Producción', descripcion: 'Confirmar la puesta en marcha de una máquina', etapa: 2 },
+  { codigo: 'calidad.rechazo.registrar', modulo: 'Calidad', descripcion: 'Registrar el rechazo de producción por máquina y turno (control de calidad)', etapa: 2 },
 
   // Mantenimiento (etapa 3)
   { codigo: 'solicitud.ver', modulo: 'Mantenimiento', descripcion: 'Consultar solicitudes de mantenimiento', etapa: 2 },
@@ -87,7 +88,7 @@ const SEGURIDAD = PERMISOS_SEGURIDAD;
  * Permisos que el administrador no tiene por separación de funciones pero que puede entregar a OTRAS personas mediante perfiles:
  * los de seguridad y la atención de solicitudes (el administrador no acepta reparaciones; decisión de Luis Sibada, 0.4.0).
  */
-export const PERMISOS_FUNCION_SEPARADA: readonly CodigoPermiso[] = [...PERMISOS_SEGURIDAD, 'solicitud.atender', 'orden.ejecutar'];
+export const PERMISOS_FUNCION_SEPARADA: readonly CodigoPermiso[] = [...PERMISOS_SEGURIDAD, 'solicitud.atender', 'orden.ejecutar', 'calidad.rechazo.registrar'];
 
 const SUPERVISOR_TURNO: CodigoPermiso[] = [
   'maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver',
@@ -125,7 +126,8 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
     codigo: 'ADMIN', nombre: 'Administrador general',
     descripcion: 'Administra usuarios, perfiles, estructura de planta, turnos y máquinas.',
     // Sin permisos de seguridad ni atención de solicitudes: el administrador no acepta reparaciones (decisión de Luis Sibada, 0.4.0).
-    permisos: CODIGOS_PERMISO.filter((c) => !SEGURIDAD.includes(c) && c !== 'solicitud.atender' && c !== 'orden.ejecutar'),
+    // Tampoco registra el rechazo: solo control de calidad (decisión de Luis Sibada, 0.13.0).
+    permisos: CODIGOS_PERMISO.filter((c) => !SEGURIDAD.includes(c) && c !== 'solicitud.atender' && c !== 'orden.ejecutar' && c !== 'calidad.rechazo.registrar'),
   },
   {
     codigo: 'GERENTE', nombre: 'Gerente', descripcion: 'Consulta general, dashboards y reportes.',
@@ -155,6 +157,11 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
     permisos: ['maquinas.ver', 'maquinas.ver_todas', 'solicitud.ver', 'prevencion.matrices.gestionar', 'prevencion.procedimientos.gestionar',
       'permiso_trabajo.aprobar', 'inspeccion.registrar', 'loto.puntos.gestionar', 'loto.autorizar', 'loto.ver', 'contratistas.revisar', 'indicadores.ver',
       'loto.retiro.aprobar_prevencion', 'admin.contratistas.gestionar'],
+  },
+  {
+    codigo: 'CONTROL_CALIDAD', nombre: 'Control de calidad',
+    descripcion: 'Registra el rechazo de producción por máquina y turno: da la calidad del OEE. Solo calidad registra el rechazo.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'calidad.rechazo.registrar', 'indicadores.ver'],
   },
   {
     codigo: 'CONTRATISTA', nombre: 'Personal contratista',

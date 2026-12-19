@@ -253,8 +253,11 @@ export const esquemaCierreProduccion = z.object({
   contador_final: numeroContador.nullable().optional(),
   volumen_producido: numeroContador.nullable().optional(),
   observaciones: textoOpcional(1000),
-  /** Rechazo del turno (bandejas o unidades no conformes): da la calidad del OEE. */
-  piezas_rechazadas: z.preprocess((v) => (v === '' ? null : v), numeroContador.nullable().optional()),
+});
+
+/** Rechazo de un registro de producción (bandejas o unidades no conformes). Lo registra solo control de calidad; da la calidad del OEE. */
+export const esquemaRechazoCalidad = z.object({
+  piezas_rechazadas: z.coerce.number({ invalid_type_error: 'Ingrese el rechazo' }).min(0, 'No puede ser negativo').max(999_999_999_999, 'Valor demasiado grande'),
   causa_rechazo: textoOpcional(300),
 });
 

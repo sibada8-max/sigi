@@ -179,28 +179,17 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
         hora_fin: sql`greatest(now(), hora_inicio + interval '1 second')` as never, contador_final: final, volumen_producido: Math.max(volumen, 0), cerrado_por: u.id,
         observaciones: d.observaciones ? [r.observaciones, d.observaciones].filter(Boolean).join('\n') : r.observaciones,
       }).where('id', '=', id).execute();
-      let brutaPiezas: number | null = null;
       if (porGpm) {
         // Producción bruta: GPM × minutos en marcha de cada tramo, hasta la hora de cierre del servidor.
         const b = (await sql<{ golpes: string; piezas: string; segundos_marcha: number }>`SELECT golpes, piezas, segundos_marcha FROM sigi_produccion_bruta(${id}::uuid)`.execute(trx)).rows[0]!;
-        brutaPiezas = Number(b.piezas);
-        if (volumen < 0) volumen = brutaPiezas;
+        if (volumen < 0) volumen = Number(b.piezas);
         await trx.updateTable('registro_produccion').set({ golpes_brutos: b.golpes, produccion_bruta: b.piezas, segundos_marcha: b.segundos_marcha, volumen_producido: volumen })
           .where('id', '=', id).execute();
-      }
-      // Rechazo del turno (calidad del OEE): no puede superar lo producido.
-      if (d.piezas_rechazadas != null) {
-        const producido = brutaPiezas ?? Math.max(volumen, 0);
-        if (d.piezas_rechazadas > producido + 0.001) {
-          throw new ErrorSigi(400, 'VALIDACION', `El rechazo (${d.piezas_rechazadas}) no puede superar lo producido (${Math.round(producido)})`, { campos: { piezas_rechazadas: 'Mayor que lo producido' } });
-        }
-        await trx.updateTable('registro_produccion').set({ piezas_rechazadas: d.piezas_rechazadas, causa_rechazo: d.causa_rechazo ?? null }).where('id', '=', id).execute();
       }
       const cerrado = await trx.selectFrom('registro_produccion as r').selectAll('r').select(columnasTiempos()).where('r.id', '=', id).executeTakeFirstOrThrow();
       await registrarEvento(trx, {
         tipo: 'PRODUCCION_CERRADA', usuarioId: u.id, entidad: 'registro_produccion', entidadId: id, maquinaId: r.maquina_id,
         datos: { volumen, contador_final: final, segundos_totales: cerrado.segundos_totales, segundos_detenido: cerrado.segundos_detenido,
-          ...(d.piezas_rechazadas != null ? { piezas_rechazadas: d.piezas_rechazadas, causa_rechazo: d.causa_rechazo ?? null } : {}),
           ...(porGpm ? { golpes_brutos: Number(cerrado.golpes_brutos), produccion_bruta: Number(cerrado.produccion_bruta), segundos_marcha: cerrado.segundos_marcha } : {}) }, ip: req.ip,
       });
       return cerrado;

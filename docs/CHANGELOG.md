@@ -10,14 +10,14 @@ Pedido de Luis Sibada (2026-12-19): CHIMOLSA (Biopackaging CMPC) gestiona con el
 - **Supervisión → Indicadores → "OEE, MTBF y MTTR (BEST)"**: OEE, disponibilidad, rendimiento, calidad, MTBF y MTTR del día y del mes; OEE y disponibilidad por día del mes; tablas por máquina y por turno (A, B, C, D según el calendario rotativo), del día o del mes; filtros por nave y máquina.
   - Disponibilidad = tiempo operativo / tiempo planificado (detenciones registradas; las planificadas salen del tiempo planificado).
   - Rendimiento = golpes reales (GPM informado × marcha) / golpes a velocidad nominal.
-  - Calidad = (bandejas brutas − rechazo) / bandejas brutas.
+  - Calidad = (bandejas brutas − rechazo registrado por control de calidad) / bandejas brutas.
   - OEE = disponibilidad × rendimiento × calidad. MTBF = tiempo operativo / fallas técnicas; MTTR = tiempo detenido por fallas técnicas / fallas técnicas.
   - Los totales suman tiempos y golpes de las máquinas (no promedian porcentajes).
 - **GPM nominal** por máquina (Administración → Máquinas) y, opcional, por formato (Producción → Formatos).
 - **Detención planificada** por tipo de detención (solo operacionales).
-- **Rechazo del turno** y su causa al cerrar el registro de producción (no puede superar lo producido).
+- **Control de calidad** (decisión de Luis: solo calidad registra el rechazo, no el operador): perfil "Control de calidad", departamento "Control de calidad" y menú **Control de calidad**, donde se registra o corrige el rechazo y su causa por máquina y turno, con el registro de producción ya cerrado (no puede superar lo producido; cada corrección guarda el valor anterior). El administrador no registra rechazo.
 - **Tiempo planificado del OEE** por planta: 24 h menos detenciones planificadas (por defecto) o solo con registro de producción abierto.
-- Migración 024 (`sigi_oee_componentes`), endpoint `GET /api/supervision/indicadores/oee`, 3 pruebas nuevas (133 en total).
+- Migración 024 (`sigi_oee_componentes`, perfil y permiso `calidad.rechazo.registrar`), endpoints `GET /api/supervision/indicadores/oee`, `GET /api/calidad/registros` y `POST /api/calidad/registros/:id/rechazo`; 3 pruebas nuevas (133 en total).
 
 ## [0.11.0] Permisos de trabajo y verificador LOTO según los formatos de prevención · 2026-12-19
 

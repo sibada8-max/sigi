@@ -88,7 +88,7 @@ export interface RegistroProduccionT {
   volumen_producido: Num; unidad: Generated<string>; observaciones: string | null; origen_datos: Generated<string>;
   cerrado_por: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
   golpes_brutos: Num; produccion_bruta: Num; segundos_marcha: ColumnType<number | null, number | null | undefined, number | null>;
-  piezas_rechazadas: Num; causa_rechazo: string | null;
+  piezas_rechazadas: Num; causa_rechazo: string | null; rechazo_registrado_por: string | null; rechazo_registrado_en: TsNull;
 }
 export interface RegistroGpmT {
   id: Auto<string>; registro_produccion_id: string; maquina_id: string; gpm: ColumnType<string, number | string, never>; piezas_por_golpe: ColumnType<string, number | string, never>; formato_id: string | null; color: string | null;

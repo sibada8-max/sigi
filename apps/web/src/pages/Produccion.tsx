@@ -319,13 +319,10 @@ function CerrarRegistro({ maquina, registro, alCerrar, alGuardar }: { maquina: M
   const [final, setFinal] = useState('');
   const [volumen, setVolumen] = useState('');
   const [obs, setObs] = useState('');
-  const [rechazo, setRechazo] = useState('');
-  const [causa, setCausa] = useState('');
   const calculado = conContador && final !== '' ? Number(final) - Number(registro.contador_inicial) : null;
   const cerrar = useMutation({
     mutationFn: () => api.post<{ volumen_producido: string; segundos_totales: number; segundos_detenido: number; unidad: string; golpes_brutos: string | null; produccion_bruta: string | null; segundos_marcha: number | null }>(`/produccion/registros/${registro.id}/cerrar`, {
       contador_final: conContador && final !== '' ? Number(final) : null, volumen_producido: !conContador && volumen !== '' ? Number(volumen) : null, observaciones: obs,
-      piezas_rechazadas: rechazo !== '' ? Number(rechazo) : null, causa_rechazo: rechazo !== '' && Number(rechazo) > 0 ? causa : '',
     }),
     onSuccess: (r) => alGuardar(r.golpes_brutos !== null
       ? `Registro cerrado. Producción bruta: ${cifra(r.golpes_brutos)} golpes = ${cifra(r.produccion_bruta)} bandejas en ${duracion(r.segundos_marcha ?? 0)} de marcha (detenido ${duracion(r.segundos_detenido)}).`
@@ -350,15 +347,6 @@ function CerrarRegistro({ maquina, registro, alCerrar, alGuardar }: { maquina: M
             <input id="c-vol" type="number" min="0" step="any" inputMode="decimal" required={!porGpm} value={volumen} onChange={(e) => setVolumen(e.target.value)} />
             {porGpm && <small style={{ color: 'var(--gris-3)' }}>Vacío = se registra la producción bruta calculada en bandejas.</small>}</div>
         )}
-        <div className="rejilla">
-          <div className="campo"><label htmlFor="c-rech">Rechazo del turno ({porGpm ? 'bandejas' : registro.unidad})</label>
-            <input id="c-rech" type="number" min="0" step="any" inputMode="decimal" value={rechazo} onChange={(e) => setRechazo(e.target.value)} placeholder="0" />
-            <small style={{ color: 'var(--gris-3)' }}>No conformes. Da la calidad del OEE.</small></div>
-          {rechazo !== '' && Number(rechazo) > 0 && (
-            <div className="campo"><label htmlFor="c-causa">Causa del rechazo</label>
-              <input id="c-causa" maxLength={300} value={causa} onChange={(e) => setCausa(e.target.value)} placeholder="Ej.: bandejas deformes, humedad" /></div>
-          )}
-        </div>
         <div className="campo"><label htmlFor="c-obs">Observaciones</label><textarea id="c-obs" value={obs} onChange={(e) => setObs(e.target.value)} /></div>
         <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>La hora de término la registra el servidor. El tiempo detenido se descuenta automáticamente del tiempo efectivo.</p>
         <div className="acciones">

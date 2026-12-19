@@ -4,7 +4,7 @@
 -- y los indicadores de mantenimiento (MTBF, MTTR). SIGI los calcula con lo que ya registra:
 --   Disponibilidad = tiempo operativo / tiempo planificado (detenciones registradas)
 --   Rendimiento    = golpes reales / golpes a velocidad nominal (GPM informado vs GPM nominal, en tiempo de marcha)
---   Calidad        = bandejas buenas / bandejas brutas (rechazo informado al cerrar el registro de producción)
+--   Calidad        = bandejas buenas / bandejas brutas (rechazo que registra control de calidad por registro de producción)
 --   OEE            = Disponibilidad × Rendimiento × Calidad
 --   MTBF = tiempo operativo / fallas técnicas · MTTR = tiempo detenido por fallas técnicas / fallas técnicas
 -- =====================================================================
@@ -19,10 +19,35 @@ ALTER TABLE formato_fabricacion ADD COLUMN gpm_nominal numeric(8,2) CHECK (gpm_n
 ALTER TABLE tipo_detencion ADD COLUMN planificada boolean NOT NULL DEFAULT false;
 ALTER TABLE tipo_detencion ADD CONSTRAINT tipo_detencion_planificada_ck CHECK (NOT planificada OR categoria = 'OPERACIONAL');
 
--- Rechazo informado por el operador al cerrar el registro (bandejas o unidades no conformes).
+-- Rechazo de cada registro de producción (bandejas o unidades no conformes). Lo registra SOLO control de calidad
+-- (decisión de Luis, 2026-12-19), no el operador. Se puede corregir: cada cambio queda en el evento y en la auditoría.
 ALTER TABLE registro_produccion
   ADD COLUMN piezas_rechazadas numeric(14,2) CHECK (piezas_rechazadas >= 0),
-  ADD COLUMN causa_rechazo text CHECK (causa_rechazo IS NULL OR length(trim(causa_rechazo)) BETWEEN 1 AND 300);
+  ADD COLUMN causa_rechazo text CHECK (causa_rechazo IS NULL OR length(trim(causa_rechazo)) BETWEEN 1 AND 300),
+  ADD COLUMN rechazo_registrado_por uuid REFERENCES usuario(id) ON DELETE RESTRICT,
+  ADD COLUMN rechazo_registrado_en timestamptz,
+  ADD CONSTRAINT registro_rechazo_ck CHECK (piezas_rechazadas IS NULL OR (rechazo_registrado_por IS NOT NULL AND rechazo_registrado_en IS NOT NULL));
+
+-- Control de calidad: permiso, perfil y departamento (en una base nueva los carga la semilla).
+INSERT INTO permiso (codigo, modulo, descripcion, etapa) VALUES
+  ('calidad.rechazo.registrar', 'Calidad', 'Registrar el rechazo de producción por máquina y turno (control de calidad)', 2)
+ON CONFLICT (codigo) DO NOTHING;
+DO $$
+DECLARE nuevo uuid;
+BEGIN
+  IF EXISTS (SELECT 1 FROM rol WHERE es_sistema) AND NOT EXISTS (SELECT 1 FROM rol WHERE codigo = 'CONTROL_CALIDAD') THEN
+    INSERT INTO rol (codigo, nombre, descripcion, es_sistema)
+    VALUES ('CONTROL_CALIDAD', 'Control de calidad', 'Registra el rechazo de producción por máquina y turno: da la calidad del OEE. Solo calidad registra el rechazo.', true)
+    RETURNING id INTO nuevo;
+    INSERT INTO rol_permiso (rol_id, permiso_codigo)
+    SELECT nuevo, p FROM unnest(ARRAY['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'calidad.rechazo.registrar', 'indicadores.ver']) AS p
+     WHERE EXISTS (SELECT 1 FROM permiso WHERE codigo = p);
+  END IF;
+END $$;
+INSERT INTO departamento (planta_id, nombre)
+SELECT p.id, 'Control de calidad' FROM planta p
+ WHERE EXISTS (SELECT 1 FROM departamento d WHERE d.planta_id = p.id)
+   AND NOT EXISTS (SELECT 1 FROM departamento d WHERE d.planta_id = p.id AND lower(d.nombre) IN ('control de calidad', 'calidad'));
 
 -- Base del tiempo planificado (configurable por planta):
 --   CALENDARIO = 24 h del día menos detenciones planificadas.
