@@ -26,6 +26,7 @@ import { rutasSistema } from './modules/sistema/rutas';
 import { rutasSap } from './modules/sap/rutas';
 import { procesarPreventivo } from './modules/preventivo/servicio';
 import { rutasNotificaciones } from './modules/notificaciones/rutas';
+import { rutasRecurrencia } from './modules/recurrencia/rutas';
 import { procesarAlertas } from './modules/notificaciones/servicio';
 import websocket from '@fastify/websocket';
 import { CentroTiempoReal } from './core/tiempo-real';
@@ -94,6 +95,7 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasPortal, { prefix: '/api' });
   await app.register(rutasSistema, { prefix: '/api' });
   await app.register(rutasNotificaciones, { prefix: '/api' });
+  await app.register(rutasRecurrencia, { prefix: '/api' });
   // SIGI con SAP o sin SAP: el mismo código; la instalación decide con SAP_ACTIVO (decisión de Luis Sibada, 2026-12-18).
   if (config.sapActivo) await app.register(rutasSap, { prefix: '/api' });
 

@@ -138,6 +138,7 @@ export interface DB {
   tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
   permiso_trabajo_firma: PermisoTrabajoFirmaT; permiso_trabajo_medicion: PermisoTrabajoMedicionT; loto_firma: LotoFirmaT;
   empresa_contratista: EmpresaContratistaT; trabajador_contratista: TrabajadorContratistaT; empresa_contratista_documento: EmpresaContratistaDocumentoT;
+  configuracion_recurrencia: ConfiguracionRecurrenciaT; recurrencia_grupo: RecurrenciaGrupoT; falla_recurrente: FallaRecurrenteT; falla_recurrente_falla: FallaRecurrenteFallaT;
   trabajo_contratista: TrabajoContratistaT; trabajo_contratista_trabajador: TrabajoContratistaTrabajadorT; sesion_contratista: SesionContratistaT; trabajo_contratista_archivo: TrabajoContratistaArchivoT;
 }
 
@@ -180,7 +181,7 @@ export interface ConfiguracionLotoT { id: Generated<boolean>; autoverificacion_a
 export interface PoliticaAlertaT { prioridad: string; repetir_seg: number; escalar_seg: number; max_repeticiones: number; actualizado_en: Auto<Date> }
 export interface NotificacionT {
   id: Auto<string>; tipo: string; solicitud_id: string | null; orden_id: string | null; maquina_id: string | null; prioridad: string; titulo: string; cuerpo: string;
-  requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>; permiso_trabajo_id: Generated<string | null>; trabajo_contratista_id: Generated<string | null>;
+  requiere_reconocimiento: Generated<boolean>; creada_en: Auto<Date>; permiso_trabajo_id: Generated<string | null>; trabajo_contratista_id: Generated<string | null>; falla_recurrente_id: Generated<string | null>;
 }
 export interface NotificacionDestinatarioT {
   id: Generated<string>; notificacion_id: string; usuario_id: string; motivo: string; enviada_en: Auto<Date>; push_enviado_en: TsNull; push_error: string | null;
@@ -338,3 +339,20 @@ export interface SesionContratistaT {
   id: Generated<string>; trabajo_id: string; trabajador_id: string; token_hash: string; expira_en: Ts; revocada_en: TsNull; ip: string | null; user_agent: string | null;
   creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
+
+/** Fallas recurrentes (migración 025, v0.14.0). */
+export interface ConfiguracionRecurrenciaT {
+  id: Generated<boolean>; activo: Generated<boolean>; ventana_horas: Generated<number>; repeticiones_permitidas: Generated<number>;
+  palabras_ignoradas: Generated<string[]>; actualizado_por: string | null; actualizado_en: Auto<Date>;
+}
+export interface RecurrenciaGrupoT {
+  id: Auto<string>; nombre: string; palabras: string[]; activo: Generated<boolean>; creado_por: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export type EstadoFallaRecurrente = 'ABIERTA' | 'EN_REVISION' | 'EN_CARTA_GANTT' | 'CERRADA' | 'DESCARTADA';
+export interface FallaRecurrenteT {
+  id: Auto<string>; codigo: string; maquina_id: string; especialidad_id: string | null; termino: string; nombre: string; palabras: Generated<string[]>;
+  estado: Generated<EstadoFallaRecurrente>; cantidad: number; primera_en: Ts; ultima_en: Ts; ventana_horas: number; repeticiones_permitidas: number;
+  orden_id: string | null; revisada_por: string | null; revisada_en: TsNull; nota_revision: string | null;
+  cerrada_por: string | null; cerrada_en: TsNull; motivo_cierre: string | null; detectada_en: Auto<Date>; actualizado_en: Auto<Date>;
+}
+export interface FallaRecurrenteFallaT { falla_recurrente_id: string; falla_id: string; agregada_en: Auto<Date> }

@@ -2,6 +2,20 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.14.0] Fallas recurrentes con aviso al supervisor · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): si una falla eléctrica o mecánica se repite más de 5 veces dentro de 3 días, SIGI avisa directo al supervisor para que la incluya en la carta Gantt o la revise a fondo. SIGI asocia palabras: "falla de calefactor" y "calefactor dañado" son la misma falla.
+
+### Agregado
+- **Detección automática** al registrar cada falla técnica (o que pide mantenimiento): se cuentan los reportes de la misma máquina y la misma especialidad en las últimas 72 h; varios reportes de una misma detención cuentan una vez. Con más de 5 se crea el aviso `REC-AAAA-NNNNNN`. Corre después de guardar la falla: si algo falla en la detección, la falla igual queda registrada.
+- **Asociación de palabras**: minúsculas sin tildes, plurales a singular, errores de tipeo ("calefator") y raíz común ("calefaccion") se reconocen; palabras de estado ("falla", "dañado", "malo", "no funciona", "revisar"...) y el nombre de la máquina no cuentan. **Grupos de palabras asociadas** editables (21 iniciales: Calefactor = calefactor, resistencia, calefacción, calentador; Rodamiento = rodamiento, cojinete, descanso; etc.) y prueba en pantalla de cómo entiende SIGI un texto.
+- **Aviso al supervisor**: eléctricas, instrumentación y automatización al supervisor de electrocontrol; mecánicas al supervisor mecánico; sin especialidad a ambos (responsabilidad configurada sobre la máquina o perfil con alcance). Notificación `FALLA_RECURRENTE` con push, banda roja en el panel de Supervisión y menú "Fallas recurrentes".
+- **Decisiones del supervisor**: "Incluir en carta Gantt" crea una orden programada prellenada (en un programa de mantención o con fecha libre, con LOTO, tarea tipo y permisos como cualquier orden) y deja el aviso "En carta Gantt"; "Revisar a fondo" con nota; "Cerrar aviso" con motivo o "Descartar" si no era la misma falla. Mientras está vigente, los reportes nuevos se suman al mismo aviso sin volver a notificar; después de cerrado se cuenta desde cero. El detalle muestra cada reporte, la detención y lo que encontró el técnico al cerrar.
+- **Regla editable** (quien gestiona el preventivo): activar/desactivar, cantidad de veces, días y palabras extra que no cuentan.
+- Migración 025 (`configuracion_recurrencia`, `recurrencia_grupo`, `falla_recurrente`, `falla_recurrente_falla`, `notificacion.falla_recurrente_id`). Todo con auditoría y eventos (`FALLA_RECURRENTE_DETECTADA`, `_REPETIDA`, `_EN_REVISION`, `_EN_CARTA_GANTT`, `_CERRADA`, `_DESCARTADA`).
+- API: `GET /fallas-recurrentes`, `GET /fallas-recurrentes/:id`, `POST /fallas-recurrentes/:id/revisar`, `/cerrar`, `GET|PUT /fallas-recurrentes/configuracion`, `POST|PUT /fallas-recurrentes/grupos[/:id]`, `POST /fallas-recurrentes/grupos/:id/desactivar`, `POST /fallas-recurrentes/probar`; `POST /ordenes` acepta `falla_recurrente_id`; `POST /fallas` devuelve `recurrencia`.
+- 8 pruebas nuevas (`fallas-recurrentes.test.ts`).
+
 ## [0.11.0] Permisos de trabajo y verificador LOTO según los formatos de prevención · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): que los permisos de SIGI sigan los formatos en papel que usa prevención de riesgos de CHIMOLSA ("Permisos y verificadores 3.xlsx" y "Verificador Operacional - LOTO.pdf", V 0.2). Luis eligió "Sí, todo como en el papel"; prevención sigue firmando siempre y ningún control anterior se quita. Prevención usa las dos versiones (permiso de trabajo CHIMOLSA y verificador operacional CMPC 2024) "cada uno dependiendo el trabajo": quedan como tipos separados.

@@ -474,6 +474,8 @@ const camposOrdenManual = z.object({
   procedimiento_familia_id: uuidOpcional,
   hora_inicio: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
   hora_fin: z.string().regex(/^\d{2}:\d{2}$/, 'Formato HH:MM').nullable().optional(),
+  /** Aviso de falla recurrente que el supervisor lleva a la carta Gantt con esta orden (v0.14.0). */
+  falla_recurrente_id: uuidOpcional,
 });
 const horarioValido = (d: { hora_inicio?: string | null; hora_fin?: string | null }) => !d.hora_inicio || !d.hora_fin || d.hora_fin > d.hora_inicio;
 const errorHorario = { message: 'La hora de término debe ser posterior al inicio', path: ['hora_fin'] };
@@ -775,4 +777,23 @@ export const esquemaRecibirArea = z.object({
   credencial: esquemaCredencial,
   area_inspeccionada: z.literal(true, { errorMap: () => ({ message: 'Confirme que inspeccionó el área y el equipo' }) }),
   observaciones: textoOpcional(2000),
+});
+
+// ---------------------------------------------------------------- Fallas recurrentes (v0.14.0)
+const palabraRecurrencia = z.string().trim().min(2, 'Mínimo 2 letras').max(60);
+export const esquemaConfiguracionRecurrencia = z.object({
+  activo: z.boolean(),
+  ventana_horas: z.coerce.number().int().min(1, 'Mínimo 1 hora').max(720, 'Máximo 30 días'),
+  repeticiones_permitidas: z.coerce.number().int().min(1).max(100),
+  palabras_ignoradas: z.array(palabraRecurrencia).max(200).default([]),
+});
+export const esquemaGrupoRecurrencia = z.object({
+  nombre: z.string().trim().min(2, 'Mínimo 2 caracteres').max(80),
+  palabras: z.array(palabraRecurrencia).min(1, 'Agregue al menos una palabra').max(50),
+});
+export const esquemaRevisarRecurrencia = z.object({ nota: z.string().trim().min(3, 'Indique qué se revisará').max(2000) });
+export const esquemaCerrarRecurrencia = z.object({
+  motivo: z.string().trim().min(3, 'Indique el motivo').max(2000),
+  /** true: no era la misma falla (SIGI asoció mal las palabras). */
+  descartar: z.boolean().default(false),
 });

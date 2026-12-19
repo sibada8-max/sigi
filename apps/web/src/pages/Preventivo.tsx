@@ -129,23 +129,43 @@ function SelectorMaquina({ valor, alCambiar, id }: { valor: string; alCambiar: (
   );
 }
 
-function DialogoOrden({ programa, alCerrar }: { programa?: Programa; alCerrar: () => void }) {
+/**
+ * Nueva orden programada. Desde una falla recurrente (v0.14.0) viene prellenada y el supervisor elige en qué programa
+ * de mantención (carta Gantt) la incluye.
+ */
+export function DialogoOrden({ programa: fijo, alCerrar, inicial, fallaRecurrenteId }: {
+  programa?: Programa; alCerrar: () => void; fallaRecurrenteId?: string;
+  inicial?: { maquina_id?: string; titulo?: string; descripcion?: string; especialidad_id?: string };
+}) {
   const qc = useQueryClient();
   const cat = useQuery({ queryKey: ['catalogo'], queryFn: () => api.get<Catalogo>('/catalogo') });
-  const [d, setD] = useState({ maquina_id: '', titulo: '', descripcion: '', especialidad_id: '', responsable_id: '', fecha_programada: programa?.fecha ?? hoyLocal(),
-    duracion_estimada_min: '60', requiere_loto: true, equipo: '', ejecutores: '', hora_inicio: '', hora_fin: '' });
+  const hoy = hoyLocal();
+  const programas = useQuery({ queryKey: ['programas'], queryFn: () => api.get<Programa[]>('/programas'), enabled: !!fallaRecurrenteId });
+  const [programaId, setProgramaId] = useState('');
+  const programa = fijo ?? programas.data?.find((p) => p.id === programaId);
+  const [d, setD] = useState({ maquina_id: '', titulo: '', descripcion: '', especialidad_id: '', responsable_id: '', fecha_programada: fijo?.fecha ?? hoy,
+    duracion_estimada_min: '60', requiere_loto: true, equipo: '', ejecutores: '', hora_inicio: '', hora_fin: '', ...inicial });
   const [tarea, setTarea] = useState<TareaTipo | null>(null);
   const m = useMutation({
     mutationFn: () => api.post('/ordenes', { ...d, requiere_loto: d.requiere_loto || !!tarea?.exige_loto,
       procedimiento_familia_id: tarea?.familia_id ?? null, matriz_familia_id: tarea?.matriz_familia_id ?? null, descripcion: d.descripcion || null, especialidad_id: d.especialidad_id || null, responsable_id: d.responsable_id || null,
-      programa_id: programa?.id ?? null, equipo: d.equipo || null, ejecutores: d.ejecutores || null, hora_inicio: d.hora_inicio || null, hora_fin: d.hora_fin || null }),
-    onSuccess: () => { for (const k of ['ordenes', 'programa', 'programas']) void qc.invalidateQueries({ queryKey: [k] }); alCerrar(); },
+      programa_id: programa?.id ?? null, equipo: d.equipo || null, ejecutores: d.ejecutores || null, hora_inicio: d.hora_inicio || null, hora_fin: d.hora_fin || null,
+      fecha_programada: programa?.fecha ?? d.fecha_programada, falla_recurrente_id: fallaRecurrenteId ?? null }),
+    onSuccess: () => { for (const k of ['ordenes', 'programa', 'programas', 'fallas-recurrentes']) void qc.invalidateQueries({ queryKey: [k] }); alCerrar(); },
   });
   const e = erroresDeCampo(m.error);
   return (
-    <Modal titulo={programa ? `Agregar trabajo a ${programa.codigo}` : 'Nueva orden programada'} alCerrar={alCerrar}>
+    <Modal titulo={fallaRecurrenteId ? 'Incluir la falla recurrente en la carta Gantt' : programa ? `Agregar trabajo a ${programa.codigo}` : 'Nueva orden programada'} alCerrar={alCerrar}>
       <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
         <MensajeError error={m.error} />
+        {fallaRecurrenteId && (
+          <div className="campo"><label htmlFor="o-prg">Programa de mantención (carta Gantt)</label>
+            <select id="o-prg" value={programaId} onChange={(x) => setProgramaId(x.target.value)}>
+              <option value="">Sin programa: orden programada para la fecha que elija</option>
+              {programas.data?.filter((p) => p.fecha >= hoy).map((p) => <option key={p.id} value={p.id}>{p.fecha} · {p.codigo} · {p.titulo}</option>)}
+            </select>
+            <span style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>Si la carta Gantt de la próxima detención aún no está en SIGI, créela en Preventivo → Programas de mantención o deje la orden sin programa.</span></div>
+        )}
         <div className="rejilla">
           <div className="campo"><label htmlFor="o-maq">Máquina *</label><SelectorMaquina id="o-maq" valor={d.maquina_id} alCambiar={(v) => { setD({ ...d, maquina_id: v, responsable_id: '' }); setTarea(null); }} /></div>
           {programa && <div className="campo"><label htmlFor="o-eq">Equipo o sección</label><input id="o-eq" value={d.equipo} placeholder="Stacker H2" onChange={(x) => setD({ ...d, equipo: x.target.value })} /></div>}
@@ -155,7 +175,7 @@ function DialogoOrden({ programa, alCerrar }: { programa?: Programa; alCerrar: (
         {tarea && <ResumenTareaTipo t={tarea} />}
         <div className="campo"><label htmlFor="o-desc">Descripción</label><textarea id="o-desc" value={d.descripcion} onChange={(x) => setD({ ...d, descripcion: x.target.value })} /></div>
         <div className="rejilla">
-          <div className="campo"><label htmlFor="o-fec">Fecha *</label><input id="o-fec" type="date" required disabled={!!programa} value={d.fecha_programada} onChange={(x) => setD({ ...d, fecha_programada: x.target.value })} />{e.fecha_programada && <span className="error">{e.fecha_programada}</span>}</div>
+          <div className="campo"><label htmlFor="o-fec">Fecha *</label><input id="o-fec" type="date" required disabled={!!programa} value={programa?.fecha ?? d.fecha_programada} onChange={(x) => setD({ ...d, fecha_programada: x.target.value })} />{e.fecha_programada && <span className="error">{e.fecha_programada}</span>}</div>
           {programa && <>
             <div className="campo"><label htmlFor="o-hi">Desde</label><input id="o-hi" type="time" value={d.hora_inicio} onChange={(x) => setD({ ...d, hora_inicio: x.target.value })} /></div>
             <div className="campo"><label htmlFor="o-hf">Hasta</label><input id="o-hf" type="time" value={d.hora_fin} onChange={(x) => setD({ ...d, hora_fin: x.target.value })} />{e.hora_fin && <span className="error">{e.hora_fin}</span>}</div>

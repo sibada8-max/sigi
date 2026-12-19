@@ -5,7 +5,7 @@ import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 
 export interface Notificacion {
-  id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; orden_id?: string | null; permiso_trabajo_id?: string | null; maquina_id: string | null;
+  id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; orden_id?: string | null; permiso_trabajo_id?: string | null; falla_recurrente_id?: string | null; maquina_id: string | null;
   creada_en: string; requiere_reconocimiento: boolean; motivo: string; vista_en: string | null; reconocida_en: string | null;
   repeticiones: number; push_enviado_en: string | null; repetir_seg: number | null; alerta_activa: boolean;
 }
@@ -29,6 +29,10 @@ export function useTiempoReal() {
       ws.onmessage = (ev) => {
         const m = JSON.parse(String(ev.data)) as { t: string; id?: string };
         if (m.t === 'notificacion') void qc.invalidateQueries({ queryKey: ['notificaciones'] });
+        if (m.t === 'notificacion' || m.t === 'falla_recurrente') {
+          void qc.invalidateQueries({ queryKey: ['fallas-recurrentes'] });
+          if (m.t === 'falla_recurrente' && m.id) void qc.invalidateQueries({ queryKey: ['falla-recurrente', m.id] });
+        }
         if (m.t === 'solicitud' || m.t === 'notificacion' || m.t === 'orden') {
           for (const k of ['solicitudes', 'panel', 'panel-tecnico', 'panel-supervision', 'loto-pendientes', 'maquinas', 'ordenes']) void qc.invalidateQueries({ queryKey: [k] });
           if (m.t === 'orden' && m.id) void qc.invalidateQueries({ queryKey: ['orden', m.id] });

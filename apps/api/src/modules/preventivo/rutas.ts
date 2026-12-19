@@ -21,6 +21,7 @@ import { tecnicosPlanta } from '../supervision/rutas';
 import { claveTexto, interpretarCartaGantt, resolverCarta, textosPdf, type Conocimiento } from './carta-gantt';
 import { actualizarBaseContador, codigoOrden, codigoPlan, destinatariosOrden, esContador, generarOrdenes, ultimaLectura } from './servicio';
 import { reconocerTareaTipo, tareaDeFamilia, tareaTipo } from '../prevencion/tarea-tipo';
+import { vincularOrdenRecurrencia } from '../recurrencia/rutas';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
@@ -315,6 +316,8 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     await registrarEvento(trx, { tipo: 'ORDEN_CREADA', usuarioId: u.id, entidad: 'orden_trabajo', entidadId: o.id, maquinaId: o.maquina_id, observaciones: `${o.codigo} · ${o.titulo}`, ip });
     if (ejecutores.length) await trx.insertInto('orden_ejecutor').values(ejecutores.map((e) => ({ orden_id: o.id, usuario_id: e, asignado_por: u.id }))).execute();
     await avisarAsignacion(trx, o, u, ejecutores);
+    // Falla recurrente llevada a la carta Gantt por el supervisor (v0.14.0).
+    if (d.falla_recurrente_id) await vincularOrdenRecurrencia(trx, u, d.falla_recurrente_id, o, ip);
     return o;
   }
 
