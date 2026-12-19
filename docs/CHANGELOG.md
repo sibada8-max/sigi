@@ -2,6 +2,11 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.13.1] Supervisores de electrocontrol y mecánico pueden asignar formatos · 2026-12-19
+
+### Corregido
+- Migración 026: los supervisores de electrocontrol y mecánico reciben "Crear formatos de fabricación y asignarlos a las máquinas", que su perfil ya definía pero la migración 016 (v0.7.0) no les dio en bases existentes. Quedan iguales al supervisor de matricería (pedido de Luis).
+
 ## [0.13.0] OEE e indicadores de mantenimiento (sistema BEST / Plan K2) · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): CHIMOLSA (Biopackaging CMPC) gestiona con el sistema BEST / Plan K2, que usa el OEE e indicadores de mantenimiento. SIGI los calcula con lo que ya registra. Luis entregará la velocidad nominal de cada máquina y qué detenciones son planificadas; mientras tanto, los campos quedan vacíos y el OEE avisa qué falta.
