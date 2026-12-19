@@ -110,7 +110,7 @@ function DialogoFicha({ maquinaId, ficha, alCerrar }: { maquinaId: string; ficha
  * Partes sugeridas según los planos eléctricos: línea Hartmann (preparación de pasta, vacío y agua, moldeadora, secador,
  * stacker) y termoformadora TPM de 3 estaciones (formación U1/D1, pre-secado U2/D2, secado U3/D3, regadera, hidráulica, stacker).
  */
-const PARTES_HARTMANN = ['Moldeadora', 'Secador', 'Stacker', 'Preparación de pasta', 'Vacío y agua', 'Calentador de aire'];
+const PARTES_HARTMANN = ['Moldeadora', 'Secador', 'Stacker', 'Preparación de pasta', 'Disgregación', 'Depuración', 'Vacío y agua', 'Calentador de aire'];
 const PARTES_TPM = ['Formación', 'Pre-secado', 'Secado', 'Regadera', 'Hidráulica', 'Stacker', 'Pasta y circulación'];
 const partesSugeridas = (maquina: string) => (/tpm/i.test(maquina) ? PARTES_TPM : /hartmann|keyes/i.test(maquina) ? PARTES_HARTMANN : [...PARTES_HARTMANN, ...PARTES_TPM]);
 

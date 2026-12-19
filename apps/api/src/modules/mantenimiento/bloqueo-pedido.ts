@@ -32,8 +32,14 @@ const normal = (t: string | null | undefined) => (t ?? '').normalize('NFD').repl
  */
 const ALIAS_PARTE: Record<string, string[]> = {
   moldeadora: ['moldeador', 'moldeo', 'formacion', 'moulding machine'], secador: ['secado', 'pre secado', 'dryer', 'drying'],
-  stacker: ['apilador', 'stacker line', 'comprimator', 'separador de bandejas'], 'preparacion de pasta': ['p pasta', 'pasta', 'pulper', 'stock'],
-  'vacio y agua': ['vacio', 'bomba de vacio', 'agua blanca', 'white water'], 'calentador de aire': ['air heater', 'quemador'],
+  stacker: ['apilador', 'stacker line', 'comprimator', 'separador de bandejas'], // Flow-sheet de la Nave 1 (CH-002-PRO-001, líneas Keyes y Hartmann): pulper, pera de vaciado, cajas de nivel y de mezcla,
+  // turbo refinador; agua blanca, agua clarificada, clarificador y separador de agua de la bomba de vacío.
+  'preparacion de pasta': ['p pasta', 'pasta', 'pulper', 'stock', 'pera de vaciado', 'caja de nivel', 'caja de mezcla', 'turbo refiner', 'turbo refinador', 'refinador', 'turbo separador', 'belcor', 'zaranda', 'despastillador', 'hdc', 'cuba', 'agitador'],
+  // Presentación de preparación de pasta (Keyes I, Hartmann, Keyes II): disgregación y depuración son áreas aparte,
+  // cada equipo con su motor.
+  disgregacion: ['pulper', 'pera de vaciado', 'pera', 'p 01', 'b 01'],
+  depuracion: ['hdc', 'high density cleaner', 'belcor', 'zaranda', 'harnero', 'despastillador', 'turbo separador', 'clasificador horizontal', 'ch3', 'diabolo', 'diabolo finer', 'cuba', 'agitador'],
+  'vacio y agua': ['vacio', 'bomba de vacio', 'separador de agua', 'agua blanca', 'agua clarificada', 'clarificador', 'white water'], 'calentador de aire': ['air heater', 'quemador'],
   // TPM (termoformadora de 3 estaciones, plano CMPC-TM1500C-01): formación U1/D1, pre-secado U2/D2, secado U3/D3.
   formacion: ['estacion de formacion', 'formado', 'forming', 'u1', 'd1'], 'pre secado': ['presecado', 'u2', 'd2'], secado: ['u3', 'd3'],
   regadera: ['regaderas', 'rociado', 'spray', 'aspersion'], hidraulica: ['hidraulico', 'hydraulic', 'bomba hidraulica', 'central hidraulica'],
