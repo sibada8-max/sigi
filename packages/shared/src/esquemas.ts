@@ -367,12 +367,16 @@ export const esquemaBloqueoPunto = z.object({
 });
 /**
  * Bloqueo pedido por otro (contratista o ejecutor de día), v0.16.0: el técnico de turno que solo bloquea registra únicamente
- * los números de candado de los puntos de su especialidad (o, si la máquina no tiene ficha, los candados que puso).
+ * el número de candado de cada equipo de su especialidad que indica el procedimiento de prevención (un candado por equipo).
  */
 export const esquemaCandadosBloqueo = z.object({
   puntos: z.array(z.object({ punto_id: uuid, candado: z.string().trim().max(100) })).max(100).default([])
     .transform((v) => v.filter((x) => x.candado.length > 0)),
-  candados: z.string().trim().max(300).optional().transform((v) => v || undefined),
+  /** Sin procedimiento con equipos (Luis, 2026-12-19): el técnico indica qué bloqueó, un candado por cada equipo. */
+  equipos: z.array(z.object({ equipo: z.string().trim().max(200), candado: z.string().trim().max(100) })).max(50).default([])
+    .transform((v) => v.filter((x) => x.equipo.length > 0 || x.candado.length > 0))
+    .superRefine((v, ctx) => { if (v.some((x) => !x.equipo || !x.candado)) ctx.addIssue({ code: 'custom', message: 'Cada equipo lleva su nombre y su número de candado' }); }),
+  otra_especialidad: z.boolean().default(false),
   confirmado: z.literal(true, { errorMap: () => ({ message: 'Confirme que verificó energía cero y dejó las llaves en la caja de bloqueo departamental' }) }),
 });
 export const esquemaCandadoPersonal = z.object({ candado: z.string().trim().min(1, 'Identifique su candado personal').max(100) });

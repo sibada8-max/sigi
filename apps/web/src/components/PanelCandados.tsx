@@ -15,6 +15,7 @@ interface Retiro { id: string; codigo: string; candado_id: string; estado: 'SOLI
   rechazado_por: string | null; motivo_rechazo: string | null; ejecutado_por: string | null; ejecutado_en: string | null; observaciones_ejecucion: string | null; aprobe: boolean }
 interface Detalle {
   permiso: { id: string; terminado_en: string | null; firmado_en: string | null; retiro_declarado_en: string | null; grupal: boolean; solicitud_id: string | null };
+  caja: { lista: boolean; faltan: string[]; avisada_en: string | null };
   ordenes: { id: string; codigo: string; titulo: string; estado: string }[];
   ficha: { obligatoria: boolean } | null; puntos: Punto[]; candados: Candado[]; retiros: Retiro[];
   yo: { trabajador: boolean; candado_activo: string | null; puede_bloquear_puntos: boolean; puede_poner_candado: boolean; puede_poner_supervisor: boolean;
@@ -43,6 +44,7 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
   const activos = candados.filter((c) => !c.retirado_en);
   const supervisorPuesto = activos.some((c) => c.tipo === 'SUPERVISOR');
   const personales = activos.filter((c) => c.tipo === 'PERSONAL').length;
+  const caja = q.data.caja;
   return (
     <div className="panel-candados">
       <div className="acciones" style={{ marginBottom: 8 }}><Link className="btn secundario chico" to={`/app/loto/${permisoId}/verificador`}>Ver verificador LOTO (formato de prevención)</Link></div>
@@ -102,6 +104,15 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
         {yo.puede_poner_candado && <button className="btn secundario chico" onClick={() => setDialogo({ t: 'poner' })}>Poner mi candado personal</button>}
         {yo.puede_poner_supervisor && <button className="btn secundario chico" onClick={() => setDialogo({ t: 'supervisor' })}>Poner candado de supervisor{yo.exige_supervisor ? '' : ' (opcional)'}</button>}
       </div>
+      {p.terminado_en && !p.firmado_en && !p.retiro_declarado_en && (caja.lista
+        ? (
+          <div className="alerta ok" data-caja="lista">
+            <b>Todo listo para la firma de prevención.</b> Los bloqueos están terminados y todos los candados están en la caja.{' '}
+            {caja.avisada_en ? `Prevención fue avisada a las ${fechaHora(caja.avisada_en)}.` : 'Avise a prevención para que revise en terreno y firme.'}
+            {!yo.aprueba_prevencion && <div className="acciones" style={{ marginTop: 6 }}><AvisarPrevencion permisoId={permisoId} otraVez={!!caja.avisada_en} alListo={listo} /></div>}
+          </div>
+        )
+        : caja.faltan.length > 0 && <div className="alerta info" data-caja="incompleta">Para avisar a prevención que está todo listo falta {caja.faltan.join(', ')}.</div>)}
       {retiros.length > 0 && (
         <>
           <h4>Retiros excepcionales</h4>
@@ -229,5 +240,17 @@ function DialogoPunto({ permisoId, p, alListo, alCerrar }: { permisoId: string; 
         <button className="btn" type="submit" disabled={m.isPending}>Registrar bloqueo</button>
       </form>
     </Modal>
+  );
+}
+
+/** Botón "Avisar a prevención": con la caja completa, avisa (otra vez) que puede revisar en terreno y firmar. */
+function AvisarPrevencion({ permisoId, otraVez, alListo }: { permisoId: string; otraVez: boolean; alListo: () => void }) {
+  const m = useMutation({ mutationFn: () => api.post(`/loto/${permisoId}/avisar-prevencion`, {}), onSuccess: alListo });
+  return (
+    <>
+      <button className="btn chico" disabled={m.isPending} onClick={() => m.mutate()}>{otraVez ? 'Volver a avisar a prevención' : 'Avisar a prevención: todo listo'}</button>
+      {m.isSuccess && <span style={{ fontSize: '0.85rem' }}> Aviso enviado a prevención.</span>}
+      <MensajeError error={m.error} />
+    </>
   );
 }

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_ENERGIA, NOMBRES_ESTADO_DOCUMENTO, TIPOS_ENERGIA } from '@sigi/shared';
@@ -37,10 +38,13 @@ function EditorTareaTipo({ maquinas, v, alCambiar }: { maquinas: string[]; v: Bl
   const fichas = useQueries({ queries: maquinas.map((m) => ({ queryKey: ['seguridad-maquina', m],
     queryFn: () => api.get<{ maquina: { id: string; nombre: string }; puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; activo: boolean }[] }>(`/maquinas/${m}/seguridad`) })) });
   const alternar = (lista: string[], x: string, si: boolean) => (si ? [...lista, x] : lista.filter((y) => y !== x));
+  const { puede } = useSesion();
+  const qc = useQueryClient();
+  const [nuevo, setNuevo] = useState<string | null>(null);
   return (
     <div className="tarjeta bloque-seguridad" style={{ margin: '12px 0' }}>
       <h2 style={{ marginTop: 0 }}>Bloqueos y permisos de esta tarea</h2>
-      <p style={{ marginTop: 0, fontSize: '0.9rem', color: 'var(--gris-3)' }}>Cuando un supervisor escriba este trabajo, SIGI cargará solo lo que marque aquí y quien ejecute lo verá en su orden. Los puntos marcados serán obligatorios al bloquear.</p>
+      <p style={{ marginTop: 0, fontSize: '0.9rem', color: 'var(--gris-3)' }}>Cuando un supervisor escriba este trabajo, SIGI cargará solo lo que marque aquí y quien ejecute lo verá en su orden. Cada equipo marcado lleva su candado al bloquear.</p>
       <fieldset className="campo"><legend>Permisos de trabajo que exige</legend>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
           {tipos.data?.filter((t) => t.activo || v.tipos_permiso.includes(t.id)).map((t) => <label key={t.id} className="casilla" style={{ margin: 0 }}>
@@ -53,19 +57,48 @@ function EditorTareaTipo({ maquinas, v, alCambiar }: { maquinas: string[]; v: Bl
             <input type="checkbox" checked={v.energias.includes(en)} onChange={(x) => alCambiar({ ...v, energias: alternar(v.energias, en, x.target.checked) })} /> {NOMBRES_ENERGIA[en]}</label>)}
         </div>
       </fieldset>
-      <fieldset className="campo"><legend>Puntos de aislamiento a bloquear</legend>
-        {maquinas.length === 0 && <p style={{ margin: 0 }}>Asocie máquinas al procedimiento para elegir sus puntos.</p>}
+      <fieldset className="campo"><legend>Equipos a bloquear (bombas, válvulas, interruptores): un candado por cada uno</legend>
+        <p style={{ margin: '0 0 6px', fontSize: '0.9rem' }}>El técnico de turno anotará un número de candado por cada equipo marcado. Si falta un equipo, agréguelo aquí.</p>
+        {maquinas.length === 0 && <p style={{ margin: 0 }}>Asocie máquinas al procedimiento para elegir sus equipos.</p>}
         {fichas.map((f, i) => f.data && (
-          <div key={maquinas[i]}><b>{f.data.maquina.nombre}</b>
-            {f.data.puntos.filter((pt) => pt.activo).length === 0 ? <div style={{ fontSize: '0.9rem' }}>Sin puntos registrados en su ficha de energías.</div>
+          <div key={maquinas[i]} style={{ marginBottom: 8 }}><b>{f.data.maquina.nombre}</b>{' '}
+            <span style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>({v.puntos.filter((x) => f.data!.puntos.some((pt) => pt.id === x)).length} candado(s))</span>
+            {f.data.puntos.filter((pt) => pt.activo).length === 0 ? <div style={{ fontSize: '0.9rem' }}>Sin equipos registrados en su ficha de energías.</div>
               : f.data.puntos.filter((pt) => pt.activo).map((pt) => <label key={pt.id} className="casilla">
                 <input type="checkbox" checked={v.puntos.includes(pt.id)} onChange={(x) => alCambiar({ ...v, puntos: alternar(v.puntos, pt.id, x.target.checked) })} />
                 {' '}<span className="mono">{pt.codigo}</span> · {NOMBRES_ENERGIA[pt.tipo_energia as keyof typeof NOMBRES_ENERGIA] ?? pt.tipo_energia} · {pt.descripcion} ({pt.ubicacion})</label>)}
+            {puede('loto.puntos.gestionar') && <button type="button" className="btn secundario" style={{ marginTop: 4 }} onClick={() => setNuevo(maquinas[i]!)}>Agregar equipo a bloquear</button>}
           </div>
         ))}
       </fieldset>
+      {nuevo && <DialogoNuevoEquipo maquinaId={nuevo} alListo={(id) => { setNuevo(null); void qc.invalidateQueries({ queryKey: ['seguridad-maquina', nuevo] }); alCambiar({ ...v, puntos: [...v.puntos, id] }); }} alCerrar={() => setNuevo(null)} />}
     </div>
   );
+}
+
+/** Equipo a bloquear nuevo (queda en la ficha de energías de la máquina y marcado en la tarea). */
+function DialogoNuevoEquipo({ maquinaId, alListo, alCerrar }: { maquinaId: string; alListo: (id: string) => void; alCerrar: () => void }) {
+  const [d, setD] = useState({ codigo: '', descripcion: '', tipo_energia: 'ELECTRICA', ubicacion: '', dispositivo: 'Candado y tarjeta', instrucciones: '', metodo_verificacion: '' });
+  const m = useMutation({ mutationFn: () => api.post<{ id: string }>(`/maquinas/${maquinaId}/seguridad/puntos`, d), onSuccess: (r) => alListo(r.id) });
+  const e = erroresDeCampo(m.error);
+  const campo = (k: keyof typeof d, etiqueta: string, ayuda?: string) => (
+    <div className="campo"><label htmlFor={`ne-${k}`}>{etiqueta} *</label><input id={`ne-${k}`} required placeholder={ayuda} value={d[k]} onChange={(x) => setD({ ...d, [k]: x.target.value })} />{e[k] && <span className="error">{e[k]}</span>}</div>);
+  // Se abre dentro del formulario del procedimiento: va en un portal para no enviar ese formulario.
+  return createPortal(
+    <Modal titulo="Agregar equipo a bloquear" alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); x.stopPropagation(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        {campo('codigo', 'Identificador (TAG)', 'Ej.: B-101, V-12, TG-2/Q3')}
+        {campo('descripcion', 'Equipo', 'Ej.: Bomba de pasta, válvula de vapor')}
+        <div className="campo"><label htmlFor="ne-en">Energía *</label><select id="ne-en" value={d.tipo_energia} onChange={(x) => setD({ ...d, tipo_energia: x.target.value })}>
+          {TIPOS_ENERGIA.map((en) => <option key={en} value={en}>{NOMBRES_ENERGIA[en]}{en === 'ELECTRICA' ? ' (técnico eléctrico)' : ' (técnico mecánico)'}</option>)}</select></div>
+        {campo('ubicacion', 'Dónde está', 'Ej.: Sala eléctrica, tablero TG-2')}
+        {campo('dispositivo', 'Dispositivo de bloqueo')}
+        {campo('instrucciones', 'Cómo aislar', 'Ej.: Bajar interruptor Q3 y poner candado')}
+        {campo('metodo_verificacion', 'Cómo verificar energía cero', 'Ej.: Intento de partida desde el panel')}
+        <button className="btn" type="submit" disabled={m.isPending}>Agregar y marcar</button>
+      </form>
+    </Modal>, document.body);
 }
 
 const claseEstado = (e: Estado) => (e === 'VIGENTE' ? 'verde' : e === 'BORRADOR' ? 'amarillo' : 'gris');
@@ -281,8 +314,12 @@ export function DetalleProcedimiento() {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [publicar, setPublicar] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
+  // El formulario se carga una vez por versión (y de nuevo al guardar): una actualización en segundo plano, por ejemplo al
+  // agregar un equipo a la ficha, no debe borrar lo que se está editando.
+  const cargado = useRef<string | null>(null);
   useEffect(() => {
-    const p = q.data; if (!p) return;
+    const p = q.data; if (!p || cargado.current === p.id) return;
+    cargado.current = p.id;
     setD({ nombre_actividad: p.nombre_actividad, descripcion: p.descripcion ?? '', equipos: p.equipos ?? '', herramientas: p.herramientas ?? '', riesgos: p.riesgos ?? '', epp: p.epp ?? '',
       secuencia: p.secuencia.join('\n'), medidas_preventivas: p.medidas_preventivas ?? '', condiciones_seguridad: p.condiciones_seguridad ?? '', responsables: p.responsables ?? '',
       matriz_familia_id: p.matriz_familia_id ?? '' });
@@ -296,7 +333,7 @@ export function DetalleProcedimiento() {
         ...bloqueos, puntos: bloqueos.puntos.filter((x) => q.data?.puntos.some((y) => y.id === x && maquinas.includes(y.maquina_id)) || !q.data?.puntos.some((y) => y.id === x)) });
       setArchivo(null);
     },
-    onSuccess: () => { setOk('Borrador guardado.'); void qc.invalidateQueries({ queryKey: ['procedimiento', id] }); void qc.invalidateQueries({ queryKey: ['procedimientos'] }); },
+    onSuccess: () => { setOk('Borrador guardado.'); cargado.current = null; void qc.invalidateQueries({ queryKey: ['procedimiento', id] }); void qc.invalidateQueries({ queryKey: ['procedimientos'] }); },
   });
   const nueva = useMutation({ mutationFn: () => api.post<{ id: string }>(`/procedimientos/${id}/nueva-version`), onSuccess: (r) => navegar(`/app/prevencion/procedimientos/${r.id}`) });
   if (q.isLoading) return <Cargando />;

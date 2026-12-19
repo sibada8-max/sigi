@@ -121,6 +121,59 @@ export async function exigirSinCandados(trx: Trx, permisoId: string, soloDe?: st
   }
 }
 
+/**
+ * Caja lista para la firma de prevención: bloqueos terminados, sin firma, y en las argollas todos los candados que exigen los
+ * triggers de firma (al menos un candado personal, el del supervisor en órdenes y el de cada persona contratista del trabajo).
+ * Luis Sibada (2026-12-19): cuando el supervisor pone su candado no había cómo avisar a prevención que todo quedó listo.
+ */
+export async function estadoCaja(trx: Trx | Db, permisoId: string): Promise<{ lista: boolean; faltan: string[]; avisada_en: Date | null }> {
+  const p = await trx.selectFrom('permiso_loto').select(['id', 'codigo', 'orden_id', 'solicitud_id', 'terminado_en', 'firmado_en', 'retiro_declarado_en', 'exige_supervisor'])
+    .where('id', '=', permisoId).executeTakeFirstOrThrow();
+  if (!p.terminado_en || p.firmado_en || p.retiro_declarado_en) return { lista: false, faltan: [], avisada_en: null };
+  const activos = await trx.selectFrom('loto_candado_personal').select(['tipo', 'trabajador_contratista_id']).where('permiso_loto_id', '=', p.id).where('retirado_en', 'is', null).execute();
+  const faltan: string[] = [];
+  if (!activos.some((c) => c.tipo === 'PERSONAL')) faltan.push('al menos un candado personal');
+  if (p.exige_supervisor && !p.solicitud_id && !activos.some((c) => c.tipo === 'SUPERVISOR')) faltan.push('el candado del supervisor');
+  const ordenes = await ordenesPermiso(trx, p);
+  if (ordenes.length) {
+    const puestos = new Set(activos.map((c) => c.trabajador_contratista_id).filter(Boolean));
+    const w = await trx.selectFrom('trabajo_contratista as t').innerJoin('trabajo_contratista_trabajador as x', 'x.trabajo_id', 't.id').innerJoin('trabajador_contratista as w', 'w.id', 'x.trabajador_id')
+      .select(['w.id', sql<string>`w.nombres || ' ' || w.apellidos`.as('n')]).where('t.orden_id', 'in', ordenes).where('t.estado', 'not in', ['ANULADO', 'CERRADO']).execute();
+    for (const x of w) if (!puestos.has(x.id)) faltan.push(`el candado personal de ${x.n} (contratista)`);
+  }
+  const aviso = await trx.selectFrom('notificacion').select('creada_en').where('tipo', '=', 'BLOQUEOS_TERMINADOS').where('titulo', 'like', `Todo listo para firmar · %${p.codigo}`)
+    .where('creada_en', '>=', p.terminado_en).orderBy('creada_en', 'desc').executeTakeFirst();
+  return { lista: faltan.length === 0, faltan, avisada_en: aviso?.creada_en ?? null };
+}
+
+/**
+ * Avisa a prevención que la caja está completa y puede revisar en terreno y firmar (y, en contratistas, autorizar el permiso de trabajo).
+ * Automático: solo la primera vez que queda lista. Manual (botón "Avisar a prevención"): cada vez que se pide.
+ */
+export async function avisarCajaLista(trx: Trx, permisoId: string, usuarioId: string | null, opciones: { manual?: string } = {}): Promise<boolean> {
+  const e = await estadoCaja(trx, permisoId);
+  if (!e.lista || (e.avisada_en && !opciones.manual)) return false;
+  const p = await trx.selectFrom('permiso_loto as p').innerJoin('maquina as m', 'm.id', 'p.maquina_id')
+    .select(['p.id', 'p.codigo', 'p.maquina_id', 'p.orden_id', 'p.solicitud_id', 'p.en_camino_por', 'm.nombre as maquina']).where('p.id', '=', permisoId).executeTakeFirstOrThrow();
+  const ordenes = await ordenesPermiso(trx, p);
+  const ctr = ordenes.length ? await trx.selectFrom('trabajo_contratista as t').innerJoin('empresa_contratista as e', 'e.id', 't.empresa_id').leftJoin('permiso_trabajo as pt', 'pt.id', 't.permiso_trabajo_id')
+    .select(['t.id', 't.orden_id', 'e.razon_social as empresa', 'pt.id as permiso_id', 'pt.codigo as permiso_codigo']).where('t.orden_id', 'in', ordenes).executeTakeFirst() : undefined;
+  const candados = await trx.selectFrom('loto_candado_personal as c').leftJoin('usuario as u', 'u.id', 'c.usuario_id').leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id')
+    .select(['c.candado', 'c.tipo', sql<string>`coalesce(u.nombres || ' ' || u.apellidos, w.nombres || ' ' || w.apellidos)`.as('n')])
+    .where('c.permiso_loto_id', '=', p.id).where('c.retirado_en', 'is', null).orderBy('c.colocado_en').execute();
+  const lista = candados.map((c) => `${c.n}${c.tipo === 'SUPERVISOR' ? ' (supervisor)' : ''}: ${c.candado}`).join('; ');
+  const dest = p.en_camino_por ? [p.en_camino_por] : await prevencionistasDestino(trx, p.maquina_id);
+  await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', ordenId: ordenes[0] ?? undefined, solicitudId: p.solicitud_id ?? undefined, maquinaId: p.maquina_id, prioridad: 'ALTA',
+    requiereReconocimiento: true, trabajoContratistaId: ctr?.id, permisoTrabajoId: ctr?.permiso_id ?? undefined,
+    titulo: `Todo listo para firmar · ${p.maquina} · ${p.codigo}`,
+    cuerpo: `${opciones.manual ? `${opciones.manual} avisa: ` : ''}bloqueos terminados con las llaves en la caja departamental y en las argollas están todos los candados (${lista}). `
+      + (ctr ? `Revise en terreno, autorice el permiso de trabajo${ctr.permiso_codigo ? ` ${ctr.permiso_codigo}` : ''} y firme el LOTO para que ${ctr.empresa} inicie.` : 'Revise en terreno y firme el LOTO para que inicie el trabajo.'),
+    destinatarios: dest.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+  await registrarEvento(trx, { tipo: 'LOTO_CAJA_LISTA', usuarioId, entidad: 'permiso_loto', entidadId: p.id, maquinaId: p.maquina_id, solicitudId: p.solicitud_id,
+    observaciones: `Aviso a prevención: caja completa (${lista})${opciones.manual ? `, enviado por ${opciones.manual}` : ''}`, datos: { manual: !!opciones.manual } });
+  return true;
+}
+
 /** Antes de declarar terminados los bloqueos: con ficha obligatoria, todos los puntos activos bloqueados. Devuelve advertencias. */
 export async function revisarPuntos(trx: Trx, p: Permiso): Promise<string | null> {
   const f = await trx.selectFrom('maquina_ficha_loto').select('obligatoria').where('maquina_id', '=', p.maquina_id).executeTakeFirst();
@@ -206,7 +259,7 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
     const ordenes = await ordenesPermiso(db, p);
     const cubiertas = ordenes.length ? await db.selectFrom('orden_trabajo').select(['id', 'codigo', 'titulo', 'estado']).where('id', 'in', ordenes).orderBy('codigo').execute() : [];
     return {
-      permiso: p, ordenes: cubiertas, ficha: ficha ?? null, puntos, candados, retiros: retiros.map(({ aprobado_prevencion_por: ap, aprobado_supervision_por: as, ...r }) => ({ ...r, aprobe: ap === u.id || as === u.id })),
+      permiso: p, caja: await estadoCaja(db, p.id), ordenes: cubiertas, ficha: ficha ?? null, puntos, candados, retiros: retiros.map(({ aprobado_prevencion_por: ap, aprobado_supervision_por: as, ...r }) => ({ ...r, aprobe: ap === u.id || as === u.id })),
       yo: {
         trabajador: trabajadores.has(u.id), candado_activo: mio?.id ?? null,
         especialidad: miEsp, exige_supervisor: !!p.exige_supervisor && !p.solicitud_id,
@@ -255,6 +308,7 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
       const ya = await trx.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', id).where('usuario_id', '=', u.id).where('retirado_en', 'is', null).executeTakeFirst();
       if (ya) throw new ErrorSigi(409, 'YA_TIENE_CANDADO', 'Ya tiene su candado personal registrado en este permiso');
       const cid = await ponerCandado(trx, p, u.id, d.candado, req.ip);
+      await avisarCajaLista(trx, p.id, u.id);
       await aviso(trx, p);
       return { id: cid };
     });
@@ -271,10 +325,27 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
       const ya = await trx.selectFrom('loto_candado_personal').select('id').where('permiso_loto_id', '=', id).where('usuario_id', '=', u.id).where('retirado_en', 'is', null).executeTakeFirst();
       if (ya) throw new ErrorSigi(409, 'YA_TIENE_CANDADO', 'Ya tiene su candado registrado en este permiso');
       const cid = await ponerCandado(trx, p, u.id, d.candado, req.ip, 'SUPERVISOR');
+      await avisarCajaLista(trx, p.id, u.id);
       await aviso(trx, p);
       return { id: cid };
     });
     return reply.status(201).send(r);
+  });
+
+  /** Botón "Avisar a prevención": con la caja completa, cualquiera que ve el bloqueo vuelve a avisar que está todo listo para firmar. */
+  app.post('/loto/:id/avisar-prevencion', { preHandler: verLoto }, async (req) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params);
+    return enTransaccion(db, u.id, async (trx) => {
+      const p = await permisoVisible(trx, u, id, true);
+      const e = await estadoCaja(trx, p.id);
+      if (!e.lista) {
+        throw new ErrorSigi(409, 'CAJA_INCOMPLETA', p.firmado_en ? 'Prevención ya firmó este permiso LOTO'
+          : !p.terminado_en ? 'Los técnicos de turno aún no terminan los bloqueos' : `Aún falta ${e.faltan.join(', ')} en la caja departamental`);
+      }
+      await avisarCajaLista(trx, p.id, u.id, { manual: nombre(u) });
+      await aviso(trx, p);
+      return { ok: true };
+    });
   });
 
   /** El dueño declara, identificándose, que retiró su candado personal. */

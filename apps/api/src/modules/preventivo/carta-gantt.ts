@@ -61,7 +61,7 @@ const numero = (s: string | undefined) => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
-/** Fecha en el texto del título: "11-12-2026", "11/12/2026" o "17 NOVIEMBRE 2026" / "17 de noviembre de 2026" (v0.16.1). */
+/** Fecha en el texto del título: "11-12-2026", "11/12/2026" o "17 NOVIEMBRE 2026" / "17 de noviembre de 2026" (v0.16.2). */
 export function fechaEnTexto(texto: string): string | null {
   const iso = (d: number, m: number, a: number) => {
     const f = new Date(Date.UTC(a, m - 1, d));
@@ -366,7 +366,7 @@ export interface PersonaCarta { inicial: string | null; apellido: string; nombre
 
 /**
  * Separa los ejecutores de la carta: "E.FUENTES+L.BOSCAN", "J.PAIS/S. SALINAS", nombre y apellido ("BERNARDO RIQUELME"),
- * nombre e inicial del apellido ("LUIS R. - ABEL V. FREDDY Q"). "ELECTRICO TURNO" no es una persona: se omite (v0.16.1).
+ * nombre e inicial del apellido ("LUIS R. - ABEL V. FREDDY Q"). "ELECTRICO TURNO" no es una persona: se omite (v0.16.2).
  */
 export function personasEjecutores(texto: string | null): PersonaCarta[] {
   if (!texto) return [];

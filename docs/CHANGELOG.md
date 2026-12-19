@@ -2,7 +2,7 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
-## [0.16.1] La carta Gantt "PLANIFICACIÓN DETENCIÓN TPM 2" se lee completa · 2026-12-19
+## [0.16.2] La carta Gantt "PLANIFICACIÓN DETENCIÓN TPM 2" se lee completa · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): la carta Gantt de TPM 2 (17-11-2026, formato de Danilo Fernández) no se podía usar.
 
@@ -10,6 +10,21 @@ Pedido de Luis Sibada (2026-12-19): la carta Gantt de TPM 2 (17-11-2026, formato
 - Fecha con el mes en palabras ("17 NOVIEMBRE 2026", "3 de septiembre de 2026"): antes quedaba vacía y el botón de confirmar no se habilitaba hasta escribirla a mano.
 - "SOLICITUD A PRODUCCIÓN" se reconoce igual que "SOLICITAR A PRODUCCION": sus filas pasan a requisitos para producción.
 - Ejecutores escritos con nombre y apellido ("BERNARDO RIQUELME", tolera una letra distinta en el nombre), nombre e inicial del apellido ("LUIS R. - ABEL V. FREDDY Q") y "LUIS R. - ELECTRICO TURNO" (antes se perdía Luis R. por decir "turno").
+## [0.16.1] Un candado por equipo según el procedimiento de prevención · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19), tras probar 0.16.0: la cantidad de candados la define el procedimiento del prevencionista, que indica qué bombas y válvulas bloquear, con un candado por cada una. Si aún no hay procedimiento cargado, el técnico indica qué bloquea y prevención autoriza el inicio.
+
+### Cambiado
+- Con procedimiento (tarea tipo) con equipos: cada técnico de turno anota un número de candado por cada equipo de su especialidad que indica prevención; todos son obligatorios y no se repite un candado.
+- Sin procedimiento con equipos: el técnico de turno indica cada equipo que bloqueó y su candado (puede marcar los de la ficha de la máquina o escribir otros) y, si hace falta, marca "También debe bloquear el técnico mecánico/eléctrico de turno". Prevención recibe un aviso para revisarlo en terreno al autorizar y para cargar los equipos en el procedimiento. Se quitó el campo libre "Números de candados" sin equipo (migración 029: `equipos` y `pide_otra` en `loto_bloqueo_especialidad`).
+- La ficha de la máquina ya no se toma como obligatoria por sí sola en el bloqueo pedido: manda el procedimiento.
+
+### Agregado
+- En el procedimiento, "Agregar equipo a bloquear" por máquina (TAG, equipo, energía, ubicación, dispositivo, cómo aislar y cómo verificar energía cero): queda en la ficha de la máquina y marcado en la tarea.
+- Aviso "Todo listo para firmar" a prevención (pedido de Luis Sibada, 2026-12-19: "el supervisor colocó el candado pero no hay botón para informar"). En órdenes y trabajos de contratista, cuando la caja queda completa (bloqueos terminados con llaves en la caja, al menos un candado personal, el del supervisor y el de cada persona contratista), SIGI avisa solo a prevención una vez, con la lista de candados, para que revise en terreno, autorice el permiso de trabajo y firme el LOTO. En el panel de candados se ve "Todo listo para la firma de prevención" con la hora del aviso y el botón "Avisar a prevención: todo listo" / "Volver a avisar a prevención"; si falta algo, dice qué candado falta. Ruta `POST /loto/:id/avisar-prevencion`; `GET /loto/:id/candados` devuelve `caja`. En fallas no se agrega aviso: ya se avisa al terminar los bloqueos.
+
+### Corregido
+- Editar un procedimiento ya no pierde lo no guardado cuando SIGI se actualiza en segundo plano.
 
 ## [0.16.0] Bloqueo pedido al técnico de turno y orden de pasos del portal · 2026-12-19
 
