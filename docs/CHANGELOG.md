@@ -2,6 +2,15 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.16.1] La carta Gantt "PLANIFICACIÓN DETENCIÓN TPM 2" se lee completa · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): la carta Gantt de TPM 2 (17-11-2026, formato de Danilo Fernández) no se podía usar.
+
+### Corregido
+- Fecha con el mes en palabras ("17 NOVIEMBRE 2026", "3 de septiembre de 2026"): antes quedaba vacía y el botón de confirmar no se habilitaba hasta escribirla a mano.
+- "SOLICITUD A PRODUCCIÓN" se reconoce igual que "SOLICITAR A PRODUCCION": sus filas pasan a requisitos para producción.
+- Ejecutores escritos con nombre y apellido ("BERNARDO RIQUELME", tolera una letra distinta en el nombre), nombre e inicial del apellido ("LUIS R. - ABEL V. FREDDY Q") y "LUIS R. - ELECTRICO TURNO" (antes se perdía Luis R. por decir "turno").
+
 ## [0.16.0] Bloqueo pedido al técnico de turno y orden de pasos del portal · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): cuando la contratista pide el bloqueo, al técnico eléctrico o mecánico de turno le llega quién lo pide, para qué trabajo y qué equipos bloquear; él solo anota los números de candado. Si el técnico de turno además hace el trabajo, llena el permiso y el formulario completo. En el portal, primero el bloqueo LOTO y los candados (paso 4) y después la autorización de prevención (paso 5).
