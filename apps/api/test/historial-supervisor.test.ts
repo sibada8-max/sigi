@@ -66,7 +66,7 @@ describe('Historial del supervisor de especialidad', () => {
     expect(contr).toEqual(['OT-HS-3']);
     const planta = deAqui((await sup.c.get(`/api/mantenimiento/supervisor/trabajos?desde=${d}&hasta=${d}&origen=planta&estado=terminados`)).json());
     expect(planta.map((t) => t.codigo)).toEqual(['OT-HS-1']);
-    expect(planta[0].ejecutada_por).toMatch(/^Prueba Usuario/);
+    expect(planta[0]?.ejecutada_por).toMatch(/^Prueba Usuario/);
 
     const t = await sup.c.get(`/api/mantenimiento/supervisor/tecnicos-turno?desde=${d}&hasta=${d}`);
     expect(t.statusCode).toBe(200);
