@@ -20,7 +20,7 @@ interface Seguridad {
 }
 
 /** Ficha de energías peligrosas y puntos de aislamiento de la máquina (sección 10), con documentos vigentes de prevención. */
-export function SeguridadMaquina({ maquinaId }: { maquinaId: string }) {
+export function SeguridadMaquina({ maquinaId, maquina = '' }: { maquinaId: string; maquina?: string }) {
   const { puede } = useSesion();
   const q = useQuery({ queryKey: ['seguridad-maquina', maquinaId], queryFn: () => api.get<Seguridad>(`/maquinas/${maquinaId}/seguridad`) });
   const [dialogo, setDialogo] = useState<null | 'ficha' | 'nuevo' | Punto>(null);
@@ -75,7 +75,7 @@ export function SeguridadMaquina({ maquinaId }: { maquinaId: string }) {
         </>
       )}
       {dialogo === 'ficha' && <DialogoFicha maquinaId={maquinaId} ficha={ficha} alCerrar={() => setDialogo(null)} />}
-      {dialogo && dialogo !== 'ficha' && <DialogoPunto maquinaId={maquinaId} punto={dialogo === 'nuevo' ? null : dialogo} siguiente={puntos.length + 1} partes={[...new Set(puntos.map((p) => p.parte).filter((x): x is string => !!x))]} alCerrar={() => setDialogo(null)} />}
+      {dialogo && dialogo !== 'ficha' && <DialogoPunto maquinaId={maquinaId} maquina={maquina} punto={dialogo === 'nuevo' ? null : dialogo} siguiente={puntos.length + 1} partes={[...new Set(puntos.map((p) => p.parte).filter((x): x is string => !!x))]} alCerrar={() => setDialogo(null)} />}
     </div>
   );
 }
@@ -106,10 +106,15 @@ function DialogoFicha({ maquinaId, ficha, alCerrar }: { maquinaId: string; ficha
   );
 }
 
-/** Partes de una línea Hartmann según su plano eléctrico (preparación de pasta, vacío y agua, moldeadora, secador, stacker). */
-const PARTES_SUGERIDAS = ['Moldeadora', 'Secador', 'Stacker', 'Preparación de pasta', 'Vacío y agua', 'Calentador de aire'];
+/**
+ * Partes sugeridas según los planos eléctricos: línea Hartmann (preparación de pasta, vacío y agua, moldeadora, secador,
+ * stacker) y termoformadora TPM de 3 estaciones (formación U1/D1, pre-secado U2/D2, secado U3/D3, regadera, hidráulica, stacker).
+ */
+const PARTES_HARTMANN = ['Moldeadora', 'Secador', 'Stacker', 'Preparación de pasta', 'Vacío y agua', 'Calentador de aire'];
+const PARTES_TPM = ['Formación', 'Pre-secado', 'Secado', 'Regadera', 'Hidráulica', 'Stacker', 'Pasta y circulación'];
+const partesSugeridas = (maquina: string) => (/tpm/i.test(maquina) ? PARTES_TPM : /hartmann|keyes/i.test(maquina) ? PARTES_HARTMANN : [...PARTES_HARTMANN, ...PARTES_TPM]);
 
-function DialogoPunto({ maquinaId, punto, siguiente, partes, alCerrar }: { maquinaId: string; punto: Punto | null; siguiente: number; partes: string[]; alCerrar: () => void }) {
+function DialogoPunto({ maquinaId, maquina, punto, siguiente, partes, alCerrar }: { maquinaId: string; maquina: string; punto: Punto | null; siguiente: number; partes: string[]; alCerrar: () => void }) {
   const qc = useQueryClient();
   const [d, setD] = useState({ codigo: punto?.codigo ?? `P${siguiente}`, orden: punto?.orden ?? siguiente, ubicacion: punto?.ubicacion ?? '', descripcion: punto?.descripcion ?? '',
     tipo_energia: punto?.tipo_energia ?? ('ELECTRICA' as Energia), dispositivo: punto?.dispositivo ?? '', instrucciones: punto?.instrucciones ?? '',
@@ -143,7 +148,7 @@ function DialogoPunto({ maquinaId, punto, siguiente, partes, alCerrar }: { maqui
         {campo('descripcion', 'Descripción del punto')}
         <div className="campo"><label htmlFor="pa-parte">Parte de la máquina</label>
           <input id="pa-parte" list="pa-partes" maxLength={80} placeholder="Ej.: Moldeadora, Secador, Stacker" value={d.parte} onChange={(x) => setD({ ...d, parte: x.target.value })} />
-          <datalist id="pa-partes">{[...new Set([...partes, ...PARTES_SUGERIDAS])].map((x) => <option key={x} value={x} />)}</datalist>
+          <datalist id="pa-partes">{[...new Set([...partes, ...partesSugeridas(maquina)])].map((x) => <option key={x} value={x} />)}</datalist>
           {e.parte && <span className="error">{e.parte}</span>}
           <small style={{ color: 'var(--gris-3)' }}>Un trabajo bloquea solo la parte que interviene: si se trabaja en el stacker no se bloquea la moldeadora. SIGI la reconoce por el equipo de la carta Gantt o el nombre del trabajo.</small></div>
         <div className="rejilla">{campo('ubicacion', 'Ubicación')}{campo('dispositivo', 'Dispositivo de aislamiento (interruptor, válvula…)')}</div>

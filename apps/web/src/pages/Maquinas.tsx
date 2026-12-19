@@ -92,7 +92,7 @@ export function FichaMaquina() {
           )}
         </div>
       </div>
-      <SeguridadMaquina maquinaId={m.id} />
+      <SeguridadMaquina maquinaId={m.id} maquina={m.nombre} />
       <h2>Tiempo detenido (sin doble conteo)</h2>
       <div className="resumen">
         <div className="tarjeta"><div className="valor mono">{duracion(resumen.detenido_24h)}</div>últimas 24 h</div>

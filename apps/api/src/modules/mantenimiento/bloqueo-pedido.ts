@@ -34,13 +34,23 @@ const ALIAS_PARTE: Record<string, string[]> = {
   moldeadora: ['moldeador', 'moldeo', 'formacion', 'moulding machine'], secador: ['secado', 'pre secado', 'dryer', 'drying'],
   stacker: ['apilador', 'stacker line', 'comprimator', 'separador de bandejas'], 'preparacion de pasta': ['p pasta', 'pasta', 'pulper', 'stock'],
   'vacio y agua': ['vacio', 'bomba de vacio', 'agua blanca', 'white water'], 'calentador de aire': ['air heater', 'quemador'],
+  // TPM (termoformadora de 3 estaciones, plano CMPC-TM1500C-01): formación U1/D1, pre-secado U2/D2, secado U3/D3.
+  formacion: ['estacion de formacion', 'formado', 'forming', 'u1', 'd1'], 'pre secado': ['presecado', 'u2', 'd2'], secado: ['u3', 'd3'],
+  regadera: ['regaderas', 'rociado', 'spray', 'aspersion'], hidraulica: ['hidraulico', 'hydraulic', 'bomba hidraulica', 'central hidraulica'],
+  'pasta y circulacion': ['p pasta', 'pasta', 'circulacion', 'bomba de circulacion', 'slurry'],
 };
 
 export function partesDelTrabajo(o: { equipo: string | null; titulo: string }, partes: (string | null)[]): string[] {
   const enEquipo = ` ${normal(o.equipo)} `; const enTitulo = ` ${normal(o.titulo)} `;
   const unicas = [...new Set(partes.filter((x): x is string => !!x && normal(x).length > 1))];
   const nombres = (x: string) => [normal(x), ...(ALIAS_PARTE[normal(x)] ?? [])];
-  const en = (texto: string) => unicas.filter((x) => nombres(x).some((n) => texto.includes(` ${n} `)));
+  // Se buscan primero los nombres más largos y se tachan del texto, para que "pre secado" no cuente también como "secado".
+  const en = (texto: string) => {
+    const hallados = new Set<string>(); let t = texto;
+    const pares = unicas.flatMap((x) => nombres(x).map((n) => ({ x, n }))).sort((a, b) => b.n.length - a.n.length);
+    for (const { x, n } of pares) if (t.includes(` ${n} `)) { hallados.add(x); t = t.split(` ${n} `).join('  '); }
+    return unicas.filter((x) => hallados.has(x));
+  };
   const porEquipo = en(enEquipo);
   return porEquipo.length ? porEquipo : en(enTitulo);
 }
