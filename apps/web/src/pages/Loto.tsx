@@ -9,11 +9,55 @@ import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui'
 interface Pendiente {
   id: string; codigo: string; solicitud_id: string | null; solicitud_codigo: string | null; orden_id?: string | null; orden_codigo?: string | null; orden_titulo?: string | null; prioridad: keyof typeof NOMBRES_PRIORIDAD; maquina: string; ubicacion: string | null;
   iniciado_en: string; terminado_en: string | null; candados: string | null; en_camino_en: string | null; firmado_en: string | null;
-  rechazado_en: string | null; motivo_rechazo: string | null; tecnico: string; en_camino: string | null;
+  rechazado_en: string | null; motivo_rechazo: string | null; tecnico: string; tecnico_telefono?: string | null; en_camino: string | null;
+  grupal?: boolean; modo?: string;
+  puntos?: { punto: string; ubicacion: string; energia: string; candado: string; responsable: string; telefono: string | null; en: string }[];
+  candados_puestos?: { candado: string; tipo: string; responsable: string; telefono: string | null; empresa: string | null; en: string }[];
 }
 
 function enlace(p: { solicitud_id: string | null; orden_id?: string | null }) {
-  return p.orden_id ? `/app/ordenes/${p.orden_id}` : `/app/solicitudes/${p.solicitud_id}`;
+  return p.orden_id ? `/app/ordenes/${p.orden_id}` : p.solicitud_id ? `/app/solicitudes/${p.solicitud_id}` : '/app/preventivo';
+}
+
+const tel = (t: string | null | undefined) => (t ? <> · <a href={`tel:${t}`}>{t}</a></> : null);
+
+/** Máquinas con bloqueos LOTO sin retirar y quién responde por cada candado (también los que ya terminaron su parte y no retiraron). */
+function EquiposBloqueados({ lista }: { lista: Pendiente[] }) {
+  const porMaquina = new Map<string, Pendiente[]>();
+  for (const p of lista) porMaquina.set(p.maquina, [...(porMaquina.get(p.maquina) ?? []), p]);
+  return (
+    <>
+      <h2>Equipos que siguen bloqueados ({porMaquina.size})</h2>
+      {porMaquina.size === 0 ? <p className="vacio">No hay equipos bloqueados en este momento.</p> : (
+        <div className="rejilla-maquinas">
+          {[...porMaquina.entries()].map(([maquina, permisos]) => (
+            <div key={maquina} className="tarjeta" style={{ borderLeft: '4px solid var(--rojo)' }}>
+              <div className="cabecera" style={{ marginBottom: 4 }}><b>🔒 {maquina}</b><span className="estado rojo">Bloqueado</span></div>
+              {permisos.map((p) => (
+                <div key={p.id} style={{ fontSize: '0.9rem', marginTop: 6 }}>
+                  <div><Link to={enlace(p)} className="mono">{p.codigo}</Link> · {p.grupal ? 'Bloqueo grupal (carta Gantt)' : p.orden_id ? `Orden ${p.orden_codigo ?? ''}` : `Solicitud ${p.solicitud_codigo ?? ''}`}
+                    {' · '}{p.firmado_en ? (p.modo === 'AUTOVERIFICADO' ? 'trabajo autorizado (autoverificado)' : 'trabajo autorizado') : p.terminado_en ? 'esperando firma de prevención' : 'bloqueos en curso'}
+                    {' · '}desde {fechaHora(p.iniciado_en)}</div>
+                  <div><b>Responsable del bloqueo:</b> {p.tecnico}{tel(p.tecnico_telefono)}</div>
+                  {p.puntos && p.puntos.length > 0 ? (
+                    <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{p.puntos.map((x) => (
+                      <li key={x.punto}>Punto {x.punto} ({x.ubicacion}) · candado <b>{x.candado}</b> · bloqueó {x.responsable}{tel(x.telefono)}</li>
+                    ))}</ul>
+                  ) : p.candados ? <div>Candados de bloqueo: {p.candados}</div> : null}
+                  {p.candados_puestos && p.candados_puestos.length > 0 ? (
+                    <div><b>Candados que siguen puestos en la caja ({p.candados_puestos.length}):</b>
+                      <ul style={{ margin: '4px 0', paddingLeft: 18 }}>{p.candados_puestos.map((c) => (
+                        <li key={`${c.candado}-${c.en}`}>Candado <b>{c.candado}</b> · {c.responsable}{c.tipo === 'SUPERVISOR' ? ' (supervisor)' : c.empresa ? ` (${c.empresa})` : ''}{tel(c.telefono)} · desde {fechaHora(c.en)}</li>
+                      ))}</ul></div>
+                  ) : p.firmado_en ? <div style={{ color: 'var(--gris-3)' }}>Sin candados personales puestos: falta declarar el retiro de los bloqueos.</div> : null}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** Bandeja del prevencionista: bloqueos en curso, listos para firmar y trabajos con permiso vigente. */
@@ -37,6 +81,7 @@ export function Loto() {
         ? 'Cada trabajo exige su permiso LOTO. Recibe el aviso cuando el técnico comienza los bloqueos; revise en terreno y firme desde la solicitud.'
         : 'Bloqueos LOTO activos en sus máquinas (solo consulta). Cada trabajo exige su propio permiso LOTO firmado por prevención.'}</p>
       <MensajeError error={q.error ?? enCamino.error} />
+      <EquiposBloqueados lista={lista} />
       <h2>{prevencion ? 'Por revisar y firmar' : 'Bloqueos en curso, esperando firma de prevención'} ({porFirmar.length})</h2>
       {porFirmar.length === 0 && <p className="vacio">No hay bloqueos pendientes.</p>}
       <div className="rejilla-maquinas">
