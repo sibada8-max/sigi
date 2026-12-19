@@ -44,6 +44,30 @@ BEGIN
      WHERE EXISTS (SELECT 1 FROM permiso WHERE codigo = p);
   END IF;
 END $$;
+-- Perfiles de los cargos del organigrama de CHIMOLSA (Luis, 2026-12-19), solo en una base que ya tiene perfiles
+-- (en una base nueva los crea la semilla). Jefe de turno = Supervisor de turno; ingeniero de prevención = Prevencionista.
+DO $$
+DECLARE r record; nuevo uuid;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM rol WHERE es_sistema) THEN RETURN; END IF;
+  FOR r IN SELECT * FROM (VALUES
+      ('SUBGERENTE_PLANTA', 'Subgerente de planta', 'Dirige la planta: consulta todo el estado de planta, indicadores (OEE, MTBF, MTTR), reportes y auditoría. Sin escritura operacional.', ARRAY['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'solicitud.ver', 'loto.ver', 'supervision.panel', 'indicadores.ver', 'reportes.exportar', 'auditoria.ver']),
+      ('JEFE_MANTENIMIENTO', 'Jefe de mantenimiento y servicios industriales', 'Dirige mantenimiento: asigna y prioriza, programa el preventivo y la carta Gantt, aprueba retiros excepcionales como supervisión, programa contratistas y exporta reportes. No atiende llamados ni ejecuta órdenes.', ARRAY['maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver', 'supervision.panel', 'indicadores.ver', 'solicitud.asignar', 'preventivo.gestionar', 'loto.ver', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'contratistas.trabajos.programar', 'permiso_trabajo.firmar_supervisor', 'auditoria.ver']),
+      ('JEFE_PRODUCCION', 'Jefe de producción', 'Dirige producción: panel de planta, formatos de fabricación, puesta en marcha, indicadores y reportes.', ARRAY['maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver', 'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar', 'reportes.exportar', 'auditoria.ver']),
+      ('JEFE_LINEA', 'Jefe de línea', 'Supervisa su línea de producción: panel de planta, fallas, puesta en marcha, formatos e indicadores.', ARRAY['maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver', 'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar']),
+      ('JEFE_PROCESOS', 'Jefe de procesos', 'Sigue el proceso productivo: producción, formatos e indicadores (OEE, calidad) y reportes.', ARRAY['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'solicitud.ver', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar', 'reportes.exportar']),
+      ('SUPERVISOR_MATRICERIA', 'Supervisor de matricería', 'Supervisión de turno más gestión de matricería (moldes): asigna, programa preventivo, LOTO como supervisor y contratistas.', ARRAY['maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver', 'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar', 'solicitud.asignar', 'solicitud.atender', 'orden.ejecutar', 'preventivo.gestionar', 'loto.ver', 'loto.ejecutar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor', 'contratistas.trabajos.programar', 'permiso_trabajo.firmar_supervisor']),
+      ('PLANIFICADOR_MANTENIMIENTO', 'Planificador programador de mantenimiento', 'Programa el mantenimiento: planes preventivos, carta Gantt, órdenes, repuestos, trabajos de contratistas y reportes (también para SAP). No ejecuta trabajos.', ARRAY['maquinas.ver', 'maquinas.ver_todas', 'solicitud.ver', 'loto.ver', 'preventivo.gestionar', 'supervision.panel', 'indicadores.ver', 'reportes.exportar', 'repuestos.gestionar', 'contratistas.trabajos.programar']),
+      ('PREPARADOR_PASTA', 'Preparador de pasta', 'Prepara la pasta (depende del jefe de turno): notifica fallas y detenciones de sus equipos, confirma la puesta en marcha y consulta la producción.', ARRAY['maquinas.ver', 'falla.registrar', 'puesta_marcha.confirmar', 'produccion.ver'])
+    ) AS t(codigo, nombre, descripcion, permisos)
+  LOOP
+    IF NOT EXISTS (SELECT 1 FROM rol WHERE codigo = r.codigo) THEN
+      INSERT INTO rol (codigo, nombre, descripcion, es_sistema) VALUES (r.codigo, r.nombre, r.descripcion, true) RETURNING id INTO nuevo;
+      INSERT INTO rol_permiso (rol_id, permiso_codigo) SELECT nuevo, p FROM unnest(r.permisos) AS p WHERE EXISTS (SELECT 1 FROM permiso WHERE codigo = p);
+    END IF;
+  END LOOP;
+END $$;
+
 INSERT INTO departamento (planta_id, nombre)
 SELECT p.id, 'Control de calidad' FROM planta p
  WHERE EXISTS (SELECT 1 FROM departamento d WHERE d.planta_id = p.id)

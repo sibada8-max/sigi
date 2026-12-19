@@ -158,6 +158,47 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
       'permiso_trabajo.aprobar', 'inspeccion.registrar', 'loto.puntos.gestionar', 'loto.autorizar', 'loto.ver', 'contratistas.revisar', 'indicadores.ver',
       'loto.retiro.aprobar_prevencion', 'admin.contratistas.gestionar'],
   },
+  // Cargos del organigrama de CHIMOLSA (Luis Sibada, 0.13.0). El jefe de turno usa SUPERVISOR_TURNO; el ingeniero de prevención, PREVENCIONISTA.
+  {
+    codigo: 'SUBGERENTE_PLANTA', nombre: 'Subgerente de planta',
+    descripcion: 'Dirige la planta: consulta todo el estado de planta, indicadores (OEE, MTBF, MTTR), reportes y auditoría. Sin escritura operacional.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'solicitud.ver', 'loto.ver', 'supervision.panel', 'indicadores.ver', 'reportes.exportar', 'auditoria.ver'],
+  },
+  {
+    codigo: 'JEFE_MANTENIMIENTO', nombre: 'Jefe de mantenimiento y servicios industriales',
+    descripcion: 'Dirige mantenimiento: asigna y prioriza, programa el preventivo y la carta Gantt, aprueba retiros excepcionales como supervisión, programa contratistas y exporta reportes. No atiende llamados ni ejecuta órdenes.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver', 'supervision.panel', 'indicadores.ver', 'solicitud.asignar', 'preventivo.gestionar', 'loto.ver', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'contratistas.trabajos.programar', 'permiso_trabajo.firmar_supervisor', 'auditoria.ver'],
+  },
+  {
+    codigo: 'JEFE_PRODUCCION', nombre: 'Jefe de producción',
+    descripcion: 'Dirige producción: panel de planta, formatos de fabricación, puesta en marcha, indicadores y reportes.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver', 'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar', 'reportes.exportar', 'auditoria.ver'],
+  },
+  {
+    codigo: 'JEFE_LINEA', nombre: 'Jefe de línea',
+    descripcion: 'Supervisa su línea de producción: panel de planta, fallas, puesta en marcha, formatos e indicadores.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'falla.registrar', 'produccion.ver', 'solicitud.ver', 'puesta_marcha.confirmar', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar'],
+  },
+  {
+    codigo: 'JEFE_PROCESOS', nombre: 'Jefe de procesos',
+    descripcion: 'Sigue el proceso productivo: producción, formatos e indicadores (OEE, calidad) y reportes.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'produccion.ver', 'solicitud.ver', 'supervision.panel', 'indicadores.ver', 'produccion.formato.asignar', 'reportes.exportar'],
+  },
+  {
+    codigo: 'SUPERVISOR_MATRICERIA', nombre: 'Supervisor de matricería',
+    descripcion: 'Supervisión de turno más gestión de matricería (moldes): asigna, programa preventivo, LOTO como supervisor y contratistas.',
+    permisos: SUPERVISOR_ESPECIALIDAD,
+  },
+  {
+    codigo: 'PLANIFICADOR_MANTENIMIENTO', nombre: 'Planificador programador de mantenimiento',
+    descripcion: 'Programa el mantenimiento: planes preventivos, carta Gantt, órdenes, repuestos, trabajos de contratistas y reportes (también para SAP). No ejecuta trabajos.',
+    permisos: ['maquinas.ver', 'maquinas.ver_todas', 'solicitud.ver', 'loto.ver', 'preventivo.gestionar', 'supervision.panel', 'indicadores.ver', 'reportes.exportar', 'repuestos.gestionar', 'contratistas.trabajos.programar'],
+  },
+  {
+    codigo: 'PREPARADOR_PASTA', nombre: 'Preparador de pasta',
+    descripcion: 'Prepara la pasta (depende del jefe de turno): notifica fallas y detenciones de sus equipos, confirma la puesta en marcha y consulta la producción.',
+    permisos: ['maquinas.ver', 'falla.registrar', 'puesta_marcha.confirmar', 'produccion.ver'],
+  },
   {
     codigo: 'CONTROL_CALIDAD', nombre: 'Control de calidad',
     descripcion: 'Registra el rechazo de producción por máquina y turno: da la calidad del OEE. Solo calidad registra el rechazo.',

@@ -13,6 +13,7 @@ Pedido de Luis Sibada (2026-12-19): CHIMOLSA (Biopackaging CMPC) gestiona con el
   - Calidad = (bandejas brutas − rechazo registrado por control de calidad) / bandejas brutas.
   - OEE = disponibilidad × rendimiento × calidad. MTBF = tiempo operativo / fallas técnicas; MTTR = tiempo detenido por fallas técnicas / fallas técnicas.
   - Los totales suman tiempos y golpes de las máquinas (no promedian porcentajes).
+- **Perfiles de los cargos del organigrama** (Luis, 2026-12-19): Subgerente de planta, Jefe de mantenimiento y servicios industriales, Jefe de producción, Jefe de línea, Jefe de procesos, Supervisor de matricería, Planificador programador de mantenimiento y Preparador de pasta (depende del jefe de turno). El jefe de turno sigue usando "Supervisor de turno" y el ingeniero de prevención, "Prevencionista de riesgos". Se crean también en una base existente (migración 024) y son editables.
 - **GPM nominal** por máquina (Administración → Máquinas) y, opcional, por formato (Producción → Formatos).
 - **Detención planificada** por tipo de detención (solo operacionales).
 - **Control de calidad** (decisión de Luis: solo calidad registra el rechazo, no el operador): perfil "Control de calidad", departamento "Control de calidad" y menú **Control de calidad**, donde se registra o corrige el rechazo y su causa por máquina y turno, con el registro de producción ya cerrado (no puede superar lo producido; cada corrección guarda el valor anterior). El administrador no registra rechazo.
