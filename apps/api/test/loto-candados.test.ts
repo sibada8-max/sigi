@@ -70,6 +70,14 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     expect(det.puntos[0]).toMatchObject({ codigo: 'P1', candado: 'PZ-1', verificacion: 'Sin tensión en bornes' });
     expect(det.candados.map((c: { candado: string; tipo: string }) => `${c.tipo}:${c.candado}`)).toEqual(['PERSONAL:CP-ROJO-07', 'PERSONAL:CP-AZUL-03', 'SUPERVISOR:SUP-ELEC-1']);
     expect(det.yo.exige_supervisor).toBe(true);
+    // Técnicos de turno y de horario administrativo ven el equipo bloqueado y quién responde por cada candado.
+    for (const t of [x.tec, x.tec2, x.mec]) {
+      const bloqueado = ((await t.c.get('/api/loto/pendientes')).json() as { id: string; puntos: { candado: string; responsable: string }[]; candados_puestos: { candado: string; tipo: string; responsable: string }[] }[])
+        .find((p) => p.id === pl.id)!;
+      expect(bloqueado.puntos).toEqual([expect.objectContaining({ punto: 'P1', candado: 'PZ-1', responsable: expect.stringMatching(/Prueba Usuario/) })]);
+      expect(bloqueado.candados_puestos.map((c) => `${c.tipo}:${c.candado}`)).toEqual(['PERSONAL:CP-ROJO-07', 'PERSONAL:CP-AZUL-03', 'SUPERVISOR:SUP-ELEC-1']);
+      expect(bloqueado.candados_puestos.every((c) => /Prueba Usuario/.test(c.responsable))).toBe(true);
+    }
     // No se cierra el trabajo mientras el ejecutor tenga su candado puesto; nada queda a medias.
     const fin = { credencial: cred, trabajo_realizado: 'Contactores reemplazados', retiro_candados: true };
     const bloqueado = await x.tec.c.post(`/api/ordenes/${oid}/terminar`, fin);

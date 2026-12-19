@@ -2,6 +2,19 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.10.1] Puesta en marcha desde Inicio y equipos bloqueados · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-18): que el supervisor de turno confirme la puesta en marcha desde Inicio apenas el técnico entrega, y que los técnicos eléctricos y mecánicos (de turno y de horario administrativo) vean qué equipos siguen bloqueados y quién responde por cada bloqueo, porque a veces alguien se lleva la llave y no se sabe de quién es el candado.
+
+### Agregado
+- **Inicio · "Máquinas entregadas por mantenimiento"**: para quien tiene `puesta_marcha.confirmar` (supervisor de turno y operadores con ese permiso), una tarjeta con cada máquina que mantenimiento entregó, el tiempo detenida y el botón "Confirmar puesta en marcha" (mismo diálogo y regla que el panel de producción). Se actualiza cada 15 s.
+- **Permisos LOTO · "Equipos que siguen bloqueados"**: por máquina, cada permiso LOTO sin retiro declarado con su estado (bloqueos en curso, esperando firma, trabajo autorizado), el **responsable del bloqueo** (técnico que lo inició, con teléfono), los puntos de aislamiento con su candado y quién lo puso, y los **candados que siguen puestos en la caja** (personal, supervisor o contratista con su empresa) con dueño, teléfono y hora.
+- `GET /loto/pendientes` entrega además `puntos`, `candados_puestos`, `tecnico_telefono`, `grupal` y `modo`.
+- Inicio de técnicos: botón "Equipos bloqueados" (de turno y de horario administrativo).
+
+### Corregido
+- El bloqueo grupal de la carta Gantt en la bandeja LOTO ya no enlaza a una solicitud inexistente.
+
 ## [0.10.0] Exportación a SAP PM · 2026-12-18
 
 Pedido de Luis Sibada (2026-12-18): CMPC lleva el inventario y el mantenimiento oficial en SAP, pero SAP no hace todo lo que hace SIGI. Luis eligió exportar archivos (Excel/CSV) desde SIGI, sin conexión directa a SAP, y guardar en SIGI los códigos SAP una sola vez. Detalle en `docs/EXPORTACION-SAP.md`.

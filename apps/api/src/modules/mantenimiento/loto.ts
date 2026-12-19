@@ -246,7 +246,21 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
       .select(['p.id', 'p.codigo', 'p.solicitud_id', 'p.orden_id', 's.codigo as solicitud_codigo', 'o.codigo as orden_codigo', 'o.titulo as orden_titulo',
         sql<string>`coalesce(s.prioridad, 'MEDIA')`.as('prioridad'), 'm.nombre as maquina', 'm.ubicacion', 'p.iniciado_en', 'p.terminado_en',
         'p.candados', 'p.en_camino_en', 'p.firmado_en', 'p.rechazado_en', 'p.motivo_rechazo',
-        sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino')])
+        sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`t.telefono`.as('tecnico_telefono'),
+        sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino'), 'p.grupal', 'p.modo',
+        // Quién responde por cada bloqueo: candados por punto (técnico que bloqueó) y candados personales que siguen puestos.
+        sql<{ punto: string; ubicacion: string; energia: string; candado: string; responsable: string; telefono: string | null; en: string }[]>`coalesce((
+          SELECT json_agg(json_build_object('punto', pa.codigo, 'ubicacion', pa.ubicacion, 'energia', pa.tipo_energia, 'candado', lb.candado,
+                   'responsable', ur.nombres || ' ' || ur.apellidos, 'telefono', ur.telefono, 'en', lb.registrado_en) ORDER BY pa.orden, pa.codigo)
+            FROM loto_punto_bloqueo lb JOIN punto_aislamiento pa ON pa.id = lb.punto_id JOIN usuario ur ON ur.id = lb.registrado_por
+           WHERE lb.permiso_loto_id = p.id), '[]')`.as('puntos'),
+        sql<{ candado: string; tipo: string; responsable: string; telefono: string | null; empresa: string | null; en: string }[]>`coalesce((
+          SELECT json_agg(json_build_object('candado', lc.candado, 'tipo', lc.tipo,
+                   'responsable', coalesce(uc.nombres || ' ' || uc.apellidos, tc.nombres || ' ' || tc.apellidos),
+                   'telefono', coalesce(uc.telefono, tc.telefono), 'empresa', ec.razon_social, 'en', lc.colocado_en) ORDER BY lc.colocado_en)
+            FROM loto_candado_personal lc LEFT JOIN usuario uc ON uc.id = lc.usuario_id
+            LEFT JOIN trabajador_contratista tc ON tc.id = lc.trabajador_contratista_id LEFT JOIN empresa_contratista ec ON ec.id = tc.empresa_id
+           WHERE lc.permiso_loto_id = p.id AND lc.retirado_en IS NULL), '[]')`.as('candados_puestos')])
       .where('p.maquina_id', 'in', visibles).where('p.retiro_declarado_en', 'is', null)
       .orderBy(sql`p.firmado_en IS NOT NULL`).orderBy('p.iniciado_en').execute();
   });
