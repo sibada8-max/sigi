@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 /**
  * Lectura de la carta Gantt (programa de mantención) desde un PDF con texto, como el que preparan los supervisores
  * eléctrico y mecánico de la planta. La lectura solo PROPONE: el supervisor revisa cada línea y confirma antes de
@@ -178,7 +178,9 @@ export function interpretarCartaGantt(textos: TextoPdf[]): CartaGantt {
 /** Extrae los textos con su posición de un PDF (pdf.js, JavaScript puro: funciona igual en Windows y Linux). */
 export async function textosPdf(datos: Uint8Array): Promise<TextoPdf[]> {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const fuentes = join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'standard_fonts') + sep;
+  // pdf.js exige que la ruta termine en "/" (con "\\" de Windows rechazaba todo PDF: "No se pudo leer el PDF", v0.16.2).
+  // fs.readFile acepta "/" también en Windows.
+  const fuentes = `${join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'standard_fonts').replace(/\\/g, '/')}/`;
   const tarea = getDocument({ data: datos, useSystemFonts: false, disableFontFace: true, standardFontDataUrl: fuentes, verbosity: 0 });
   const doc = await tarea.promise;
   const res: TextoPdf[] = [];

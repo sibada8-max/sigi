@@ -7,6 +7,7 @@ Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene adem
 Pedido de Luis Sibada (2026-12-19): la carta Gantt de TPM 2 (17-11-2026, formato de Danilo Fernández) no se podía usar.
 
 ### Corregido
+- En Windows (PC de la planta) todo PDF daba "No se pudo leer el PDF": la ruta de las fuentes de pdf.js terminaba en "\" y pdf.js exige "/". Ahora se usa "/" en todos los sistemas y el motivo queda en el registro del servidor.
 - Fecha con el mes en palabras ("17 NOVIEMBRE 2026", "3 de septiembre de 2026"): antes quedaba vacía y el botón de confirmar no se habilitaba hasta escribirla a mano.
 - "SOLICITUD A PRODUCCIÓN" se reconoce igual que "SOLICITAR A PRODUCCION": sus filas pasan a requisitos para producción.
 - Ejecutores escritos con nombre y apellido ("BERNARDO RIQUELME", tolera una letra distinta en el nombre), nombre e inicial del apellido ("LUIS R. - ABEL V. FREDDY Q") y "LUIS R. - ELECTRICO TURNO" (antes se perdía Luis R. por decir "turno").
