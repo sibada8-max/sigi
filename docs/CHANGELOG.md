@@ -13,6 +13,7 @@ Pedido de Luis Sibada (2026-12-19), tras probar 0.16.0: la cantidad de candados 
 
 ### Agregado
 - En el procedimiento, "Agregar equipo a bloquear" por máquina (TAG, equipo, energía, ubicación, dispositivo, cómo aislar y cómo verificar energía cero): queda en la ficha de la máquina y marcado en la tarea.
+- Aviso "Todo listo para firmar" a prevención (pedido de Luis Sibada, 2026-12-19: "el supervisor colocó el candado pero no hay botón para informar"). En órdenes y trabajos de contratista, cuando la caja queda completa (bloqueos terminados con llaves en la caja, al menos un candado personal, el del supervisor y el de cada persona contratista), SIGI avisa solo a prevención una vez, con la lista de candados, para que revise en terreno, autorice el permiso de trabajo y firme el LOTO. En el panel de candados se ve "Todo listo para la firma de prevención" con la hora del aviso y el botón "Avisar a prevención: todo listo" / "Volver a avisar a prevención"; si falta algo, dice qué candado falta. Ruta `POST /loto/:id/avisar-prevencion`; `GET /loto/:id/candados` devuelve `caja`. En fallas no se agrega aviso: ya se avisa al terminar los bloqueos.
 
 ### Corregido
 - Editar un procedimiento ya no pierde lo no guardado cuando SIGI se actualiza en segundo plano.

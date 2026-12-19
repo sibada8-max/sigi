@@ -102,7 +102,24 @@ describe('Bloqueo pedido por la contratista al técnico de turno', () => {
     // Ahora la contratista pone su candado y prevención autoriza y firma.
     expect((await p.pedir('POST', '/api/portal/candados', { rut: resp.rut, candado: 'K-1' })).statusCode).toBe(200);
     expect((await prev.c.post(`/api/permisos-trabajo/${ptId}/autorizar`, { credencial: cred, revisado: true })).statusCode).toBe(200);
+    // Sin el candado del supervisor la caja no está completa: no se avisa "todo listo" y el botón responde qué falta.
+    const listos = () => app.db.selectFrom('notificacion as no').innerJoin('notificacion_destinatario as nd', 'nd.notificacion_id', 'no.id')
+      .select(['no.titulo', 'no.cuerpo']).where('nd.usuario_id', '=', prev.id).where('no.titulo', 'like', 'Todo listo para firmar%').where('no.orden_id', '=', oid).execute();
+    expect(await listos()).toHaveLength(0);
+    const incompleta = await sup.c.post(`/api/loto/${lp.id}/avisar-prevencion`, {});
+    expect(incompleta.statusCode).toBe(409);
+    expect(incompleta.json().error.mensaje).toMatch(/supervisor/);
     expect((await sup.c.post(`/api/loto/${lp.id}/candado-supervisor`, { candado: 'S-1' })).statusCode).toBe(201);
+    // Al poner el último candado se avisa solo a prevención, una vez; el botón vuelve a avisar.
+    const l1 = await listos();
+    expect(l1).toHaveLength(1);
+    expect(l1[0]!.cuerpo).toContain('S-1');
+    expect(l1[0]!.cuerpo).toContain('K-1');
+    const caja = (await sup.c.get(`/api/loto/${lp.id}/candados`)).json().caja;
+    expect(caja).toMatchObject({ lista: true, faltan: [] });
+    expect(caja.avisada_en).toBeTruthy();
+    expect((await sup.c.post(`/api/loto/${lp.id}/avisar-prevencion`, {})).statusCode).toBe(200);
+    expect(await listos()).toHaveLength(2);
     expect((await prev.c.post(`/api/ordenes/${oid}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
     expect((await app.db.selectFrom('orden_trabajo').select('estado').where('id', '=', oid).executeTakeFirstOrThrow()).estado).toBe('EN_EJECUCION');
   });

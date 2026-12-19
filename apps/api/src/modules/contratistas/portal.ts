@@ -16,7 +16,7 @@ import { registrarEvento } from '../../core/eventos';
 import { verificarPassword, verificarSenuelo } from '../../core/password';
 import { aprobadoresPermisoTrabajo, crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino } from '../notificaciones/servicio';
 import { detectarDocumento, detectarImagen } from '../archivos/rutas';
-import { tecnicosTurnoBloqueo } from '../mantenimiento/candados';
+import { avisarCajaLista, tecnicosTurnoBloqueo } from '../mantenimiento/candados';
 import { avisarBloqueoPedido } from '../mantenimiento/bloqueo-pedido';
 import { consultaTrabajos, permisosDelTrabajo, lotoDelTrabajo } from './trabajos';
 import { conPermisoSobreMaquina, seguridadDelTrabajo } from './servicio';
@@ -266,6 +266,7 @@ export const rutasPortal: FastifyPluginAsync = async (app) => {
         .returning('id').executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'LOTO_CANDADO_PERSONAL_COLOCADO', usuarioId: null, entidad: 'loto_candado_personal', entidadId: c.id, maquinaId: t.maquina_id,
         observaciones: `Candado ${d.candado} de ${w.nombres} ${w.apellidos} (${w.rut}, ${t.empresa}) en ${p.codigo}`, datos: { permiso: p.id, orden: t.orden_id, trabajo: t.id }, ip: req.ip });
+      await avisarCajaLista(trx, p.id, null);
       await publicarAviso(trx, { t: 'orden', id: t.orden_id });
       return { ok: true };
     });

@@ -1,4 +1,4 @@
-import { cerrarPermisoSiCorresponde, esTecnicoTurno, exigirSinCandados, ordenesPermiso, ponerCandado, retirarCandadoPropio, revisarPuntos, tecnicosTurnoBloqueo, trabajadoresPermiso } from '../mantenimiento/candados';
+import { avisarCajaLista, cerrarPermisoSiCorresponde, esTecnicoTurno, exigirSinCandados, ordenesPermiso, ponerCandado, retirarCandadoPropio, revisarPuntos, tecnicosTurnoBloqueo, trabajadoresPermiso } from '../mantenimiento/candados';
 import { datosVerificador } from '../mantenimiento/verificador-loto';
 import { avisarBloqueoPedido, NOMBRE_ESPECIALIDAD, puntosABloquear, solicitanteBloqueo, type Especialidad } from '../mantenimiento/bloqueo-pedido';
 import { createHash } from 'node:crypto';
@@ -626,6 +626,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
         observaciones: `Candados: ${d.candados}.${d.candado_personal ? ` Candado personal: ${d.candado_personal}.` : ''} Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id, ordenes: await ordenesPermiso(trx, p) }, ip: req.ip });
       await avisarBloqueosTerminados(trx, u, o, p, d.candados, advertencia);
+      await avisarCajaLista(trx, p.id, u.id);
       return { ...act, advertencia };
     });
   });
@@ -705,6 +706,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
         observaciones: `Candados: ${todos}. Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id, ordenes: await ordenesPermiso(trx, p) }, ip: req.ip });
       await avisarBloqueosTerminados(trx, u, o, p, todos, advertencia);
+      await avisarCajaLista(trx, p.id, u.id);
       return { terminado: true, pendientes: [], advertencia };
     });
   });
