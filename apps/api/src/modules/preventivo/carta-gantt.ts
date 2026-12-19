@@ -216,12 +216,25 @@ export function tokensMaquina(texto: string | null): Set<string> {
   return res;
 }
 
+/**
+ * Numeración de equipos de Hartmann 2 y Hartmann 3 (Luis, plano eléctrico H2&H3): un motor, bomba o válvula de 4 cifras que
+ * empieza en 1 es de Hartmann 2 y en 2 es de Hartmann 3 ("motor 1204" → H2, "bomba 2204" → H3). Devuelve las siglas H2/H3.
+ */
+export function siglasPorCodigoEquipo(texto: string | null): string[] {
+  const res = new Set<string>();
+  const re = /(?:^| )(?:MOTOR(?:ES)?|BOMBAS?|AGITADOR(?:ES)?|VENTILADOR(?:ES)?|VALVULAS?|M|P|B|Q|EV)\s?((?:[12]\d{3}(?: (?:Y )?)?)+)(?= |$)/g;
+  for (const m of ` ${claveTexto(texto)} `.matchAll(re)) {
+    for (const c of m[1]!.match(/[12]\d{3}/g) ?? []) res.add(c[0] === '1' ? 'H2' : 'H3');
+  }
+  return [...res].sort();
+}
+
 export interface MaquinaRef { id: string; nombre: string; codigo: string }
 export interface TecnicoRef { id: string; nombres: string; apellidos: string; especialidad_id: string | null }
 /** Lo que SIGI aprendió de cartas anteriores (confirmadas por un supervisor). */
 export interface Conocimiento { tipo: 'TAREA' | 'EQUIPO' | 'PERSONA'; contexto: string; clave: string; maquina_id: string | null; usuario_id: string | null }
 
-export type OrigenMaquina = 'LINEA' | 'EQUIPO' | 'SECCION' | 'TITULO' | 'APRENDIDO_TAREA' | 'APRENDIDO_EQUIPO' | null;
+export type OrigenMaquina = 'LINEA' | 'EQUIPO' | 'CODIGO' | 'SECCION' | 'TITULO' | 'APRENDIDO_TAREA' | 'APRENDIDO_EQUIPO' | null;
 
 /** Distancia de edición (para apellidos escritos con una letra de más o de menos, como COLLIO / COLIO). */
 function distancia(a: string, b: string): number {
@@ -266,6 +279,7 @@ export interface LineaResuelta extends LineaGantt {
  * inventar una máquina. Orden de prioridad para la máquina:
  *   1. siglas en la descripción de la tarea ("... H2") — si nombra dos máquinas ("H2/H3") se divide en un trabajo por máquina;
  *   2. siglas en el nombre del equipo ("STACKER H3");
+ *   2b. número del motor o bomba en Hartmann 2/3 ("motor 1204" → H2, "2204" → H3), si esa máquina está en la sección o el título;
  *   3. la misma tarea, bajo el mismo equipo, en una carta anterior de las mismas máquinas (aprendido);
  *   4. la sección "MAQUINA H2" si nombra una sola máquina;
  *   5. el mismo equipo en una carta anterior de las mismas máquinas (aprendido; se marca para revisión);
@@ -320,8 +334,12 @@ export function resolverCarta(carta: CartaGantt, maquinas: MaquinaRef[], tecnico
     const enLinea = maquinasEn(l.descripcion); const enEquipo = maquinasEn(l.equipo); const enGrupo = maquinasEn(l.grupo);
     const tarea = aprendido('TAREA', `${claveTexto(l.equipo)}|${claveTexto(l.descripcion)}`);
     const equipo = l.equipo ? aprendido('EQUIPO', claveTexto(l.equipo)) : undefined;
+    const posiblesCodigo = enGrupo.length ? enGrupo : contextoIds;
+    const porCodigo = siglasPorCodigoEquipo(`${l.equipo ?? ''} ${l.descripcion}`)
+      .map((x) => siglas.find((m) => m.siglas.includes(x))?.id).filter((id): id is string => !!id && posiblesCodigo.includes(id));
     if (enLinea.length) { ids = enLinea; origen = 'LINEA'; }
     else if (enEquipo.length) { ids = enEquipo; origen = 'EQUIPO'; }
+    else if (porCodigo.length) { ids = porCodigo; origen = 'CODIGO'; }
     else if (tarea?.maquina_id) { ids = [tarea.maquina_id]; origen = 'APRENDIDO_TAREA'; }
     else if (enGrupo.length === 1) { ids = enGrupo; origen = 'SECCION'; }
     else if (equipo?.maquina_id) {

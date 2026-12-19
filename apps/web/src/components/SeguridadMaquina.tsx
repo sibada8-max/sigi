@@ -112,6 +112,16 @@ function DialogoFicha({ maquinaId, ficha, alCerrar }: { maquinaId: string; ficha
  */
 const PARTES_HARTMANN = ['Moldeadora', 'Secador', 'Stacker', 'Preparación de pasta', 'Disgregación', 'Depuración', 'Vacío y agua', 'Calentador de aire'];
 const PARTES_TPM = ['Formación', 'Pre-secado', 'Secado', 'Regadera', 'Hidráulica', 'Stacker', 'Pasta y circulación'];
+/** Numeración de Hartmann 2 y 3 (Luis): motor o bomba de 4 cifras que empieza en 1 es de H2 y en 2 es de H3. */
+const avisoNumeracion = (maquina: string, texto: string) => {
+  const n = /hartmann\s*([23])\b/i.exec(maquina)?.[1];
+  if (!n) return null;
+  const otra = n === '2' ? '2' : '1';
+  const t = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const m = new RegExp(`(?:^|[^A-Z0-9])(?:MOTOR|BOMBA|AGITADOR|VENTILADOR|VALVULA|M|P|B|Q|EV)[\\s.-]?(${otra}\\d{3})(?![0-9])`).exec(t);
+  return m ? `El equipo ${m[1]} empieza en ${otra}: por la numeración del plano es de Hartmann ${n === '2' ? '3' : '2'}, no de Hartmann ${n}. Revise la máquina antes de guardar.` : null;
+};
+
 const partesSugeridas = (maquina: string) => (/tpm/i.test(maquina) ? PARTES_TPM : /hartmann|keyes/i.test(maquina) ? PARTES_HARTMANN : [...PARTES_HARTMANN, ...PARTES_TPM]);
 
 function DialogoPunto({ maquinaId, maquina, punto, siguiente, partes, alCerrar }: { maquinaId: string; maquina: string; punto: Punto | null; siguiente: number; partes: string[]; alCerrar: () => void }) {
@@ -146,6 +156,7 @@ function DialogoPunto({ maquinaId, maquina, punto, siguiente, partes, alCerrar }
             {TIPOS_ENERGIA.map((t) => <option key={t} value={t}>{NOMBRES_ENERGIA[t]}</option>)}</select></div>
         </div>
         {campo('descripcion', 'Descripción del punto')}
+        {(() => { const a = avisoNumeracion(maquina, `${d.codigo} ${d.ubicacion} ${d.descripcion} ${d.dispositivo}`); return a && <div className="alerta aviso" role="alert">{a}</div>; })()}
         <div className="campo"><label htmlFor="pa-parte">Parte de la máquina</label>
           <input id="pa-parte" list="pa-partes" maxLength={80} placeholder="Ej.: Moldeadora, Secador, Stacker" value={d.parte} onChange={(x) => setD({ ...d, parte: x.target.value })} />
           <datalist id="pa-partes">{[...new Set([...partes, ...partesSugeridas(maquina)])].map((x) => <option key={x} value={x} />)}</datalist>

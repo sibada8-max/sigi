@@ -14,7 +14,7 @@ interface LineaPropuesta {
   personas: { texto: string; usuario_id: string | null; usuario: string | null; origen: 'NOMBRE' | 'APRENDIDO' | 'PARECIDO' | null }[];
   ejecutores_ids: string[]; sin_usuario: string[];
   fila: number; division: { parte: number; de: number } | null; grupo: string | null; horario_jornada: boolean; especialidad_supuesta: boolean;
-  origen_maquina: 'LINEA' | 'EQUIPO' | 'SECCION' | 'TITULO' | 'APRENDIDO_TAREA' | 'APRENDIDO_EQUIPO' | null; revisar: string[];
+  origen_maquina: 'LINEA' | 'EQUIPO' | 'CODIGO' | 'SECCION' | 'TITULO' | 'APRENDIDO_TAREA' | 'APRENDIDO_EQUIPO' | null; revisar: string[];
 }
 interface Propuesta {
   archivo: { id: string; nombre: string }; titulo: string | null; fecha: string | null; encabezados: string[];
@@ -22,7 +22,7 @@ interface Propuesta {
   jornada: { inicio: string; fin: string } | null; contexto: { id: string; nombre: string }[]; tecnicos: { id: string; nombre: string }[]; filas_carta: number;
 }
 const ORIGEN: Record<string, string> = {
-  LINEA: 'la tarea lo dice', EQUIPO: 'el equipo lo dice', SECCION: 'la sección de la carta lo dice', TITULO: 'el título de la carta lo dice',
+  LINEA: 'la tarea lo dice', EQUIPO: 'el equipo lo dice', CODIGO: 'el número del motor lo dice (1xxx = H2, 2xxx = H3)', SECCION: 'la sección de la carta lo dice', TITULO: 'el título de la carta lo dice',
   APRENDIDO_TAREA: 'aprendido de una carta anterior', APRENDIDO_EQUIPO: 'sugerido por cartas anteriores',
 };
 interface Fila { incluir: boolean; maquina_id: string; titulo: string; responsable_id: string; especialidad_id: string; duracion: string;
