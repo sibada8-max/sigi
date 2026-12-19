@@ -49,7 +49,16 @@ interface DetalleOrden extends Omit<FilaOrden, 'loto'> {
   plan: { id: string; codigo: string; frecuencia: string; intervalo: number; procedimiento_id: string | null; procedimiento_nombre: string | null } | null;
   repuestos: { id: string; descripcion: string; cantidad: string; unidad: string }[];
   eventos: { id: string; tipo: string; ocurrido_en: string; observaciones: string | null; usuario: string | null }[];
+  bloqueo_pedido: BloqueoPedido | null;
 }
+type Esp = 'ELEC' | 'MEC';
+interface BloqueoPedido {
+  quien: string | null; empresa: string | null; pedido_en: string | null; contratista_codigo: string | null; personas: number | null; ubicacion: string | null;
+  origen: 'PROCEDIMIENTO' | 'FICHA' | 'SIN_FICHA'; mi_especialidad: Esp | null; solo_bloqueo: boolean; puede_registrar: boolean;
+  puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string; especialidad: Esp; obligatorio: boolean; candado: string | null; registrado_por: string | null }[];
+  registros: { especialidad: Esp; candados: string; registrado_en: string; tecnico: string }[];
+}
+const NOMBRE_ESP: Record<Esp, string> = { ELEC: 'eléctrico', MEC: 'mecánico' };
 interface PermisoOrden extends Omit<PermisoLoto, 'tecnico' | 'firmado_por' | 'en_camino_por'> { iniciado_por: string; tecnico: string; firmado_por_nombre: string | null; en_camino_por_nombre: string | null }
 
 /** Marca de estado de la orden, con atraso visible. */
@@ -95,7 +104,7 @@ export function SelectorTecnico({ maquinaId, valor, alCambiar, id = 'tec', vacio
   );
 }
 
-type Dialogo = null | 'terminar' | 'loto-iniciar' | 'loto-terminar' | 'loto-firmar' | 'loto-rechazar' | 'reprogramar' | 'incumplir' | 'anular' | 'asignar' | 'ejecutores' | 'documentos';
+type Dialogo = null | 'terminar' | 'loto-iniciar' | 'loto-comenzar' | 'loto-candados' | 'loto-terminar' | 'loto-firmar' | 'loto-rechazar' | 'reprogramar' | 'incumplir' | 'anular' | 'asignar' | 'ejecutores' | 'documentos';
 
 /** Detalle de una orden de trabajo: ejecución con LOTO completo, cierre con clave y gestión (reprogramar, incumplir, anular, asignar). */
 export function DetalleOrden() {
@@ -125,8 +134,12 @@ export function DetalleOrden() {
       if (puede('loto.ejecutar')) b('lini', o.soy_tecnico_turno ? 'Comenzar bloqueos LOTO (intervendré el equipo)' : 'Pedir bloqueo LOTO (intervendré el equipo)', () => setDialogo('loto-iniciar'), 'btn peligro');
     }
   }
-  // Los bloqueos los hace y declara el técnico eléctrico o mecánico de turno (decisión de planta).
-  if (o.soy_tecnico_turno && loto && !loto.firmado_en && !loto.terminado_en) b('lter', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
+  // Bloqueo pedido por la contratista (v0.16.0): el técnico de turno comienza (avisa a prevención) y registra solo sus candados.
+  const bp = o.bloqueo_pedido;
+  if (contratista && bp && o.soy_tecnico_turno && puede('loto.ejecutar') && o.estado === 'PROGRAMADA' && !loto) b('lini', 'Comenzar bloqueos', () => setDialogo('loto-comenzar'), 'btn peligro grande');
+  if (bp?.puede_registrar) b('lcand', 'Registrar mis candados', () => setDialogo('loto-candados'), 'btn peligro grande');
+  // Los bloqueos los hace y declara el técnico eléctrico o mecánico de turno (decisión de planta). Si además ejecuta el trabajo, formulario completo.
+  if (o.soy_tecnico_turno && loto && !loto.firmado_en && !loto.terminado_en && !bp?.solo_bloqueo) b('lter', 'Terminé los bloqueos', () => setDialogo('loto-terminar'), 'btn peligro');
   if (ejecutor && o.estado === 'EN_EJECUCION' && !contratista) b('fin', 'Trabajo finalizado', () => setDialogo('terminar'), 'btn exito grande');
   if (puede('loto.autorizar') && loto && !loto.firmado_en) {
     if (!loto.en_camino_en) b('pcam', 'Voy en camino (prevención)', () => simple.mutate({ ruta: 'loto/en-camino', ok: 'Registrado: prevención en camino.' }));
@@ -143,9 +156,12 @@ export function DetalleOrden() {
     b('inc', 'Registrar incumplimiento', () => setDialogo('incumplir'), 'btn secundario');
     b('anu', 'Anular', () => setDialogo('anular'), 'btn secundario');
   }
-  const paso = contratista && o.estado !== 'ESPERA_BLOQUEO' ? null : o.estado === 'PROGRAMADA' ? (o.requiere_loto ? 'esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe revisar y firmar antes de iniciar.' : 'cuando comience, presione "Iniciar trabajo".')
+  const paso = contratista && bp && o.estado === 'PROGRAMADA' && !loto && o.soy_tecnico_turno ? 'presione "Comenzar bloqueos" (se avisa a prevención) y bloquee los equipos indicados.'
+    : contratista && o.estado !== 'ESPERA_BLOQUEO' ? null : o.estado === 'PROGRAMADA' ? (o.requiere_loto ? 'esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe revisar y firmar antes de iniciar.' : 'cuando comience, presione "Iniciar trabajo".')
     : o.estado === 'ESPERA_BLOQUEO' ? (!loto?.terminado_en
-      ? (o.soy_tecnico_turno ? 'bloquee los puntos de su especialidad (eléctrico o mecánico de turno), deje las llaves en la caja y declare los bloqueos.' : 'los técnicos de turno están bloqueando la máquina. Cuando terminen, ponga su candado personal en la caja.')
+      ? (bp?.solo_bloqueo ? (bp.puede_registrar ? 'instale los candados en los equipos de su especialidad, verifique energía cero, deje las llaves en la caja y registre los números de candado.' : 'su parte está registrada; falta la otra especialidad o la revisión de prevención.')
+        : o.soy_tecnico_turno ? 'bloquee los puntos de su especialidad (eléctrico o mecánico de turno), deje las llaves en la caja y declare los bloqueos.' : 'los técnicos de turno están bloqueando la máquina. Cuando terminen, ponga su candado personal en la caja.')
+      : contratista ? 'el personal contratista registra su candado personal y el supervisor el suyo; luego prevención revisa los bloqueos en terreno, autoriza el permiso y firma.'
       : 'cada ejecutor pone su candado personal en la caja y el supervisor el suyo; luego prevención revisa y firma.')
     : o.estado === 'EN_EJECUCION' ? 'al terminar, presione "Trabajo finalizado" y confirme con su clave.' : null;
   return (
@@ -159,6 +175,7 @@ export function DetalleOrden() {
         {aviso && <div className="alerta ok">{aviso}</div>}
         <MensajeError error={simple.error} />
         {o.trabajo_contratista && <div className="alerta aviso">Trabajo de la empresa contratista {o.trabajo_contratista.empresa} (<Link to={`/app/contratistas/trabajos/${o.trabajo_contratista.id}`}>{o.trabajo_contratista.codigo}</Link>): lo inicia y lo finaliza la empresa desde el portal de contratistas, con la autorización de prevención.</div>}
+        {bp && <BloqueoPedidoTarjeta bp={bp} titulo={o.titulo} codigo={o.codigo} maquina={o.maquina} />}
         {paso && <p style={{ margin: '0 0 8px' }}><b>Siguiente paso:</b> {paso}</p>}
         {botones.length ? <div className="acciones">{botones}</div> : <p style={{ color: 'var(--gris-3)', margin: 0 }}>No hay acciones disponibles para usted en este estado.</p>}
       </div>
@@ -186,7 +203,7 @@ export function DetalleOrden() {
         </div>
       </div>
       <SeguridadOrden o={o} />
-      <PermisosDelTrabajo ordenId={o.id} maquinaId={o.maquina_id} />
+      <PermisosDelTrabajo ordenId={o.id} maquinaId={o.maquina_id} puedeSolicitar={!contratista && !bp?.solo_bloqueo} />
       {o.loto.length > 0 && (
         <div className="tarjeta"><h2>Permiso LOTO</h2>
           {o.loto.map((p) => <PasosLoto key={p.id} p={{ ...p, tecnico: p.tecnico, firmado_por: p.firmado_por_nombre, en_camino_por: p.en_camino_por_nombre, autoverificacion_disponible: false } as PermisoLoto} />)}
@@ -201,6 +218,10 @@ export function DetalleOrden() {
       {dialogo === 'loto-iniciar' && <DialogoSimple titulo={o.soy_tecnico_turno ? 'Comenzar bloqueos LOTO' : 'Pedir bloqueo LOTO'} ruta={`/ordenes/${id}/loto/iniciar`} campo={{ id: 'lobs', etiqueta: 'Equipos a bloquear (opcional)', clave: 'observaciones' }}
         ayuda="Se avisa al técnico eléctrico y al mecánico de turno (bloquean según la energía de cada punto) y a prevención para que vaya a revisar. El trabajo no puede iniciar hasta que el prevencionista firme."
         alListo={() => hecho('Bloqueo LOTO pedido: se avisó a los técnicos de turno y a prevención.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-comenzar' && <DialogoComenzar ruta={`/ordenes/${id}/loto/iniciar`} alListo={() => hecho('Bloqueos comenzados: se avisó a prevención. Al terminar, registre sus candados.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-candados' && bp && <DialogoCandadosBloqueo ruta={`/ordenes/${id}/loto/candados-bloqueo`} bp={bp}
+        alListo={(r) => hecho(r.terminado ? 'Candados registrados: bloqueos terminados. Se avisó a prevención para que revise en terreno y autorice.' : `Candados registrados. Falta el técnico ${r.pendientes.map((x) => NOMBRE_ESP[x]).join(' y ')} de turno.`)}
+        alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-terminar' && <DialogoBloqueos ruta={`/ordenes/${id}/loto/terminar`} alListo={() => hecho('Bloqueos terminados: se avisó a prevención y a los ejecutores para que pongan su candado personal.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-firmar' && <DialogoFirma ruta={`/ordenes/${id}/loto/firmar`} alListo={() => hecho('Permiso LOTO firmado: la orden quedó en ejecución.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta={`/ordenes/${id}/loto/rechazar`} alListo={() => hecho('Corrección solicitada.')} alCerrar={() => setDialogo(null)} />}
@@ -211,6 +232,63 @@ export function DetalleOrden() {
       {dialogo === 'documentos' && <DialogoDocumentos o={o} alListo={() => hecho('Matriz y procedimiento actualizados.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'asignar' && <DialogoAsignar o={o} alListo={() => hecho('Responsable asignado y notificado.')} alCerrar={() => setDialogo(null)} />}
     </div>
+  );
+}
+
+/** Lo que pidió la contratista (o el ejecutor de día): quién, para qué trabajo y qué equipos bloquear, con lo ya registrado. */
+function BloqueoPedidoTarjeta({ bp, titulo, codigo, maquina }: { bp: BloqueoPedido; titulo: string; codigo: string; maquina: string }) {
+  const grupos = (['ELEC', 'MEC'] as const).map((e) => ({ e, puntos: bp.puntos.filter((p) => p.especialidad === e), reg: bp.registros.find((r) => r.especialidad === e) }))
+    .filter((g) => g.puntos.length || g.reg);
+  return (
+    <div className="alerta aviso" style={{ marginBottom: 10 }}>
+      <b>Bloqueo pedido{bp.quien ? ` por ${bp.quien}` : ''}</b>{bp.pedido_en ? ` · ${fechaHora(bp.pedido_en)}` : ''}
+      <div>Trabajo: "{titulo}" ({codigo}{bp.contratista_codigo ? ` · ${bp.contratista_codigo}` : ''}) en {maquina}{bp.ubicacion ? ` · ${bp.ubicacion}` : ''}{bp.personas ? ` · ${bp.personas} persona(s)` : ''}</div>
+      {grupos.length > 0 ? grupos.map((g) => (
+        <div key={g.e} style={{ marginTop: 6 }}>
+          <b>Técnico {NOMBRE_ESP[g.e]} de turno{bp.mi_especialidad === g.e ? ' (usted)' : ''}:</b>{g.reg ? <> registrado por {g.reg.tecnico} ({fechaHora(g.reg.registrado_en)})</> : ' pendiente'}
+          <ul style={{ margin: '2px 0 0' }}>{g.puntos.map((p) => <li key={p.id}><b className="mono">{p.codigo}</b> {p.descripcion}{p.ubicacion ? ` · ${p.ubicacion}` : ''}{p.dispositivo ? ` (${p.dispositivo})` : ''}
+            {p.candado ? <span className="estado verde" style={{ marginLeft: 6 }}>Candado {p.candado}</span> : null}</li>)}</ul>
+          {g.reg && !g.puntos.length && <div>Candados: {g.reg.candados}</div>}
+        </div>
+      )) : <div style={{ marginTop: 6 }}>La máquina no tiene ficha de puntos de aislamiento: bloquee las energías de su especialidad y anote los candados.</div>}
+    </div>
+  );
+}
+
+function DialogoComenzar({ ruta, alListo, alCerrar }: { ruta: string; alListo: () => void; alCerrar: () => void }) {
+  const m = useMutation({ mutationFn: () => api.post(ruta, {}), onSuccess: alListo });
+  return (
+    <Modal titulo="Comenzar bloqueos" alCerrar={alCerrar}>
+      <p>Se avisa a prevención que comenzó a bloquear, para que vaya en camino a revisar. Luego instale sus candados y regístrelos.</p>
+      <MensajeError error={m.error} />
+      <button className="btn peligro" disabled={m.isPending} onClick={() => m.mutate()}>Comenzar bloqueos</button>
+    </Modal>
+  );
+}
+
+/** El técnico de turno que solo bloquea anota los números de candado de su especialidad; nada más. */
+function DialogoCandadosBloqueo({ ruta, bp, alListo, alCerrar }: { ruta: string; bp: BloqueoPedido; alListo: (r: { terminado: boolean; pendientes: Esp[] }) => void; alCerrar: () => void }) {
+  const mios = bp.puntos.filter((p) => p.especialidad === bp.mi_especialidad);
+  const [cand, setCand] = useState<Record<string, string>>(Object.fromEntries(mios.map((p) => [p.id, p.candado ?? ''])));
+  const [libre, setLibre] = useState(''); const [ok, setOk] = useState(false);
+  const m = useMutation({ mutationFn: () => api.post<{ terminado: boolean; pendientes: Esp[] }>(ruta, { puntos: mios.map((p) => ({ punto_id: p.id, candado: cand[p.id] ?? '' })), candados: libre || undefined, confirmado: ok }),
+    onSuccess: alListo });
+  const e = erroresDeCampo(m.error);
+  return (
+    <Modal titulo="Registrar mis candados" alCerrar={alCerrar}>
+      <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
+        <MensajeError error={m.error} />
+        {mios.length > 0 ? mios.map((p) => (
+          <div className="campo" key={p.id}><label htmlFor={`c-${p.id}`}>{p.codigo} {p.descripcion}{p.dispositivo ? ` (${p.dispositivo})` : ''}{p.obligatorio ? ' *' : ''}</label>
+            <input id={`c-${p.id}`} inputMode="numeric" placeholder="N.º de candado" required={p.obligatorio} value={cand[p.id] ?? ''} onChange={(x) => setCand({ ...cand, [p.id]: x.target.value })} /></div>
+        )) : (
+          <div className="campo"><label htmlFor="c-libre">Números de los candados que instaló *</label><input id="c-libre" required value={libre} onChange={(x) => setLibre(x.target.value)} placeholder="Ej.: 12, 15" />{e.candados && <span className="error">{e.candados}</span>}</div>
+        )}
+        {e.puntos && <span className="error">{e.puntos}</span>}
+        <label className="casilla"><input type="checkbox" checked={ok} onChange={(x) => setOk(x.target.checked)} required /> Verifiqué energía cero y dejé las llaves en la caja de bloqueo departamental</label>
+        <button className="btn peligro" type="submit" disabled={m.isPending || !ok}>Registrar candados</button>
+      </form>
+    </Modal>
   );
 }
 

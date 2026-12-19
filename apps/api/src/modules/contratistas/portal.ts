@@ -17,6 +17,7 @@ import { verificarPassword, verificarSenuelo } from '../../core/password';
 import { aprobadoresPermisoTrabajo, crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino } from '../notificaciones/servicio';
 import { detectarDocumento, detectarImagen } from '../archivos/rutas';
 import { tecnicosTurnoBloqueo } from '../mantenimiento/candados';
+import { avisarBloqueoPedido } from '../mantenimiento/bloqueo-pedido';
 import { consultaTrabajos, permisosDelTrabajo, lotoDelTrabajo } from './trabajos';
 import { conPermisoSobreMaquina, seguridadDelTrabajo } from './servicio';
 
@@ -203,9 +204,12 @@ export const rutasPortal: FastifyPluginAsync = async (app) => {
       }
       const prev = await aprobadoresPermisoTrabajo(trx, t.maquina_id);
       const sup = supervisor;
-      await crearNotificacion(trx, { tipo: 'CONTRATISTA', trabajoContratistaId: t.id, permisoTrabajoId: permisoId, ordenId: t.orden_id, maquinaId: t.maquina_id, prioridad: 'ALTA',
+      // Con LOTO, prevención autoriza después de ver los bloqueos instalados (Luis Sibada, 2026-12-19): ahora solo se le informa;
+      // el aviso para revisar y autorizar le llega cuando los técnicos de turno terminan los bloqueos.
+      const conLoto = t.requiere_loto || permisos.some((x) => x.exige_loto);
+      await crearNotificacion(trx, { tipo: 'CONTRATISTA', trabajoContratistaId: t.id, permisoTrabajoId: permisoId, ordenId: t.orden_id, maquinaId: t.maquina_id, prioridad: conLoto ? 'MEDIA' : 'ALTA',
         titulo: `${correccion ? 'Contratista corrigió su solicitud' : 'Contratista solicita autorización'} · ${t.empresa} · ${permisoCodigo}`,
-        cuerpo: `${t.titulo} en ${t.maquina}: ${ids.length} persona(s). Revise el personal, la documentación y las condiciones para autorizar: ${enviados.map((x) => `${x.tipo} (${x.codigo})`).join(', ')}.`,
+        cuerpo: `${t.titulo} en ${t.maquina}: ${ids.length} persona(s). Revise el personal, la documentación y las condiciones${conLoto ? '. Autorice cuando los técnicos de turno terminen los bloqueos LOTO (se le avisará)' : ' para autorizar'}: ${enviados.map((x) => `${x.tipo} (${x.codigo})`).join(', ')}.`,
         destinatarios: [...prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })), { usuarioId: sup, motivo: 'RESPONSABLE' as const }] });
       await publicarAviso(trx, { t: 'orden', id: t.orden_id });
       return { ok: true, permiso: permisoCodigo };
@@ -238,12 +242,10 @@ export const rutasPortal: FastifyPluginAsync = async (app) => {
       if (await permisoActivo(trx, t.orden_id)) throw new ErrorSigi(409, 'LOTO_EXISTENTE', 'Los técnicos de turno ya comenzaron el bloqueo');
       await trx.updateTable('trabajo_contratista').set({ bloqueo_solicitado_en: sql`clock_timestamp()` as never }).where('id', '=', t.id).execute();
       await registrarEvento(trx, { tipo: 'TRABAJO_CONTRATISTA_BLOQUEO_SOLICITADO', usuarioId: null, entidad: 'trabajo_contratista', entidadId: t.id, maquinaId: t.maquina_id, ip: req.ip });
-      const turno = await tecnicosTurnoBloqueo(trx, t.maquina_id);
+      // Cada técnico de turno recibe quién pide, para qué trabajo y qué equipos de su especialidad bloquear (v0.16.0).
       const sup = [t.creado_por, ...(await supervisoresDestino(trx, t.maquina_id, []))];
-      await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', trabajoContratistaId: t.id, ordenId: t.orden_id, maquinaId: t.maquina_id, prioridad: 'ALTA', requiereReconocimiento: true,
-        titulo: `Contratista pide bloqueo LOTO · ${t.maquina} · ${t.orden_codigo}`,
-        cuerpo: `${t.empresa} está en planta para "${t.titulo}". Realice los bloqueos de su especialidad en la orden ${t.orden_codigo} (comenzar bloqueos LOTO).`,
-        destinatarios: [...turno.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })), ...sup.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const }))] });
+      const turno = await avisarBloqueoPedido(trx, t.orden_id, { quien: `${t.responsable} (${t.empresa})`, trabajoContratistaId: t.id,
+        extra: sup.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })) });
       await publicarAviso(trx, { t: 'orden', id: t.orden_id });
       return { ok: true, tecnicos_avisados: turno.length };
     });
