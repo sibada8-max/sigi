@@ -26,13 +26,18 @@ export function CamposVerificador({ metodologia, alCambiar, area, alCambiarArea,
     <fieldset className="campo">
       <legend>Verificador LOTO · metodología de bloqueo y etiquetado</legend>
       <div className="rejilla-2">
-        <div className="campo"><label htmlFor="vl-area">Área solicitante</label><input id="vl-area" value={area} onChange={(x) => alCambiarArea(x.target.value)} placeholder="Ej.: Producción Nave 1" /></div>
+        <div className="campo"><label htmlFor="vl-area">Área solicitante</label><input id="vl-area" value={area} onChange={(x) => alCambiarArea(x.target.value)} placeholder="Automático: área y nave de la máquina" /></div>
         <div className="campo"><label htmlFor="vl-emp">Empresa</label>
           <select id="vl-emp" value={empresa} onChange={(x) => alCambiarEmpresa(x.target.value)}>
-            <option value="">Sin indicar</option><option value="PLANTA">Planta</option><option value="EECC">EE.CC. (contratista)</option>
+            <option value="">Automático (EE.CC. si es trabajo de contratista)</option><option value="PLANTA">Planta</option><option value="EECC">EE.CC. (contratista)</option>
           </select></div>
       </div>
       {error && <span className="error">{error}</span>}
+      <div className="acciones" style={{ margin: '4px 0' }}>
+        <button type="button" className="btn secundario chico" disabled={metodologia.every((x) => x.respuesta)}
+          onClick={() => alCambiar(metodologia.map((x) => (x.respuesta ? x : { ...x, respuesta: 'SI' })))}>Confirmar todas SÍ</button>
+        <small style={{ color: 'var(--gris-3)' }}>Marca Sí en las que falten. Hágalo solo después de revisar en terreno: su clave lo respalda.</small>
+      </div>
       <ol className="metodologia">
         {PREGUNTAS_METODOLOGIA_LOTO.map((p, i) => {
           const r = metodologia[i]!;
@@ -146,15 +151,15 @@ export function VerificadorLotoPagina() {
             <td colSpan={2}>{v.autorizacion.supervisor_trabajo.firma?.nombre ?? v.autorizacion.supervisor_trabajo.candado?.nombre ?? ''}</td>
             <td>{fechaHora(v.autorizacion.supervisor_trabajo.firma?.firmado_en ?? v.autorizacion.supervisor_trabajo.candado?.colocado_en ?? null)}</td>
             <td className="mono">{v.autorizacion.supervisor_trabajo.candado?.candado ?? ''}</td>
-            <td colSpan={2}>{v.autorizacion.supervisor_trabajo.firma ? 'Firmado en SIGI' : 'Pendiente'}</td><td>{v.autorizacion.supervisor_trabajo.firma?.observaciones ?? ''}</td></tr>
+            <td colSpan={2}>{v.autorizacion.supervisor_trabajo.firma ? 'Firmado con clave en SIGI' : 'Pendiente'}</td><td>{v.autorizacion.supervisor_trabajo.firma?.observaciones ?? ''}</td></tr>
           <tr><th>Solicitante del servicio</th>
             <td colSpan={2}>{v.autorizacion.solicitante_servicio.firma?.nombre ?? v.autorizacion.solicitante_servicio.solicitante ?? ''}</td>
             <td>{fechaHora(v.autorizacion.solicitante_servicio.firma?.firmado_en ?? null)}</td><td />
-            <td colSpan={2}>{v.autorizacion.solicitante_servicio.firma ? 'Firmado en SIGI' : 'Pendiente'}</td><td>{v.autorizacion.solicitante_servicio.firma?.observaciones ?? ''}</td></tr>
+            <td colSpan={2}>{v.autorizacion.solicitante_servicio.firma ? 'Firmado con clave en SIGI' : 'Pendiente'}</td><td>{v.autorizacion.solicitante_servicio.firma?.observaciones ?? ''}</td></tr>
           <tr><th>Supervisor SST (prevención)</th>
             <td colSpan={2}>{v.autorizacion.prevencion?.nombre ?? ''}{v.autorizacion.prevencion?.modo === 'AUTOVERIFICADO' ? ' (autoverificado sin prevención en planta)' : ''}</td>
             <td>{fechaHora(v.autorizacion.prevencion?.firmado_en ?? null)}</td><td />
-            <td colSpan={2}>{v.autorizacion.prevencion ? 'Firmado en SIGI' : 'Pendiente'}</td>
+            <td colSpan={2}>{v.autorizacion.prevencion ? 'Firmado con clave en SIGI' : 'Pendiente'}</td>
             <td>{v.autorizacion.prevencion?.observaciones ?? ''}{v.autorizacion.prevencion?.revisado_por ? ` Revisado por ${v.autorizacion.prevencion.revisado_por}: ${v.autorizacion.prevencion.revision_resultado}` : ''}</td></tr>
 
           <tr><th colSpan={8} className="seccion">VI. CIERRE DEL VERIFICADOR DE AISLAMIENTO, BLOQUEO Y ETIQUETADO DE ENERGÍA</th></tr>
@@ -163,7 +168,7 @@ export function VerificadorLotoPagina() {
             <tr key={c.n}><td>{c.n}</td><td colSpan={3}>{c.pregunta}</td><td className="centro">{marca(c.respuesta, 'SI')}</td><td className="centro">{marca(c.respuesta, 'NO')}</td>
               <td className="centro">{marca(c.respuesta, 'NA')}</td><td>{c.informacion ?? ''}</td></tr>
           ))}
-          <tr><th>Responsable del cierre</th><td colSpan={3}>{v.cierre.responsable ?? ''}</td><th>Fecha y hora</th><td>{fechaHora(v.cierre.cerrado_en)}</td><th>Firma</th><td>{v.cierre.cerrado_en ? 'Firmado en SIGI' : ''}</td></tr>
+          <tr><th>Responsable del cierre</th><td colSpan={3}>{v.cierre.responsable ?? ''}</td><th>Fecha y hora</th><td>{fechaHora(v.cierre.cerrado_en)}</td><th>Firma</th><td>{v.cierre.cerrado_en ? 'Firmado con clave en SIGI' : ''}</td></tr>
           {v.cierre.observaciones && <tr><th>Observación</th><td colSpan={7}>{v.cierre.observaciones}</td></tr>}
         </tbody>
       </table>
@@ -233,7 +238,7 @@ function DialogoEncabezado({ v, alListo, alCerrar }: { v: Verificador; alListo: 
         <div className="campo"><label htmlFor="ve-area">Área solicitante</label><input id="ve-area" value={area} onChange={(x) => setArea(x.target.value)} /></div>
         <div className="campo"><label htmlFor="ve-emp">Empresa</label>
           <select id="ve-emp" value={empresa} onChange={(x) => setEmpresa(x.target.value)}>
-            <option value="">Sin indicar</option><option value="PLANTA">Planta</option><option value="EECC">EE.CC. (contratista)</option>
+            <option value="">Automático (EE.CC. si es trabajo de contratista)</option><option value="PLANTA">Planta</option><option value="EECC">EE.CC. (contratista)</option>
           </select></div>
         <button className="btn" type="submit" disabled={m.isPending}>Guardar</button>
       </form>

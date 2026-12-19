@@ -6,13 +6,13 @@ import type { Db, Trx } from '../../core/db';
  * trabajo requeridos. exige_loto: algún permiso lo exige o hay energías o puntos que bloquear.
  */
 export async function tareaTipo(db: Db | Trx, ids: string[], maquinaId?: string) {
-  const mapa = new Map<string, { energias: string[]; tipos_permiso: { id: string; codigo: string; nombre: string; exige_loto: boolean }[];
+  const mapa = new Map<string, { energias: string[]; tipos_permiso: { id: string; codigo: string; nombre: string; exige_loto: boolean; requisitos_na: string[] }[];
     puntos: { id: string; maquina_id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string }[]; exige_loto: boolean }>();
   if (!ids.length) return mapa;
   const [procs, tipos, puntos] = await Promise.all([
     db.selectFrom('procedimiento_trabajo').select(['id', 'energias']).where('id', 'in', ids).execute(),
     db.selectFrom('procedimiento_tipo_permiso as x').innerJoin('tipo_permiso_trabajo as t', 't.id', 'x.tipo_permiso_id')
-      .select(['x.procedimiento_id', 't.id', 't.codigo', 't.nombre', 't.exige_loto']).where('x.procedimiento_id', 'in', ids).orderBy('t.nombre').execute(),
+      .select(['x.procedimiento_id', 't.id', 't.codigo', 't.nombre', 't.exige_loto', 'x.requisitos_na']).where('x.procedimiento_id', 'in', ids).orderBy('t.nombre').execute(),
     (() => {
       let q = db.selectFrom('procedimiento_punto as x').innerJoin('punto_aislamiento as pa', 'pa.id', 'x.punto_id')
         .select(['x.procedimiento_id', 'pa.id', 'pa.maquina_id', 'pa.codigo', 'pa.tipo_energia', 'pa.descripcion', 'pa.ubicacion', 'pa.dispositivo'])

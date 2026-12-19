@@ -26,14 +26,14 @@ interface Procedimiento {
   maquinas: { id: string; nombre: string; codigo: string }[]; versiones: Version[];
   // Tarea tipo (v0.9.0): lo que prevención manda bloquear y los permisos que exige.
   energias: string[]; exige_loto: boolean;
-  tipos_permiso: { id: string; codigo: string; nombre: string; exige_loto: boolean }[];
+  tipos_permiso: { id: string; codigo: string; nombre: string; exige_loto: boolean; requisitos_na: string[] }[];
   puntos: { id: string; maquina_id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string }[];
 }
-interface Bloqueos { energias: string[]; puntos: string[]; tipos_permiso: string[] }
+interface Bloqueos { energias: string[]; puntos: string[]; tipos_permiso: string[]; requisitos_na: Record<string, string[]> }
 
 /** Lo que el procedimiento manda bloquear y los permisos de trabajo que exige (se carga solo al programar el trabajo). */
 function EditorTareaTipo({ maquinas, v, alCambiar }: { maquinas: string[]; v: Bloqueos; alCambiar: (b: Bloqueos) => void }) {
-  const tipos = useQuery({ queryKey: ['tipos-permiso'], queryFn: () => api.get<{ id: string; nombre: string; exige_loto: boolean; activo: boolean }[]>('/permisos-trabajo/tipos') });
+  const tipos = useQuery({ queryKey: ['tipos-permiso'], queryFn: () => api.get<{ id: string; nombre: string; exige_loto: boolean; activo: boolean; requisitos: string[] }[]>('/permisos-trabajo/tipos') });
   const fichas = useQueries({ queries: maquinas.map((m) => ({ queryKey: ['seguridad-maquina', m],
     queryFn: () => api.get<{ maquina: { id: string; nombre: string }; puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; activo: boolean }[] }>(`/maquinas/${m}/seguridad`) })) });
   const alternar = (lista: string[], x: string, si: boolean) => (si ? [...lista, x] : lista.filter((y) => y !== x));
@@ -46,6 +46,17 @@ function EditorTareaTipo({ maquinas, v, alCambiar }: { maquinas: string[]; v: Bl
           {tipos.data?.filter((t) => t.activo || v.tipos_permiso.includes(t.id)).map((t) => <label key={t.id} className="casilla" style={{ margin: 0 }}>
             <input type="checkbox" checked={v.tipos_permiso.includes(t.id)} onChange={(x) => alCambiar({ ...v, tipos_permiso: alternar(v.tipos_permiso, t.id, x.target.checked) })} /> {t.nombre}{t.exige_loto ? ' (LOTO)' : ''}</label>)}
         </div>
+        {tipos.data?.filter((t) => v.tipos_permiso.includes(t.id) && t.requisitos.length > 0).map((t) => {
+          const na = v.requisitos_na[t.id] ?? [];
+          return (
+            <details key={t.id} style={{ marginTop: 8 }}>
+              <summary>Medidas que no aplican en esta tarea · {t.nombre} ({na.length} N/A)</summary>
+              <p style={{ margin: '4px 0', fontSize: '0.85rem', color: 'var(--gris-3)' }}>Las marcadas llegarán en N/A al permiso; el solicitante confirma el resto con «Confirmar todas SÍ».</p>
+              {t.requisitos.map((r) => <label key={r} className="casilla" style={{ display: 'flex', margin: '2px 0' }}>
+                <input type="checkbox" checked={na.includes(r)} onChange={(x) => alCambiar({ ...v, requisitos_na: { ...v.requisitos_na, [t.id]: alternar(na, r, x.target.checked) } })} /> N/A · {r}</label>)}
+            </details>
+          );
+        })}
       </fieldset>
       <fieldset className="campo"><legend>Energías a bloquear</legend>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
@@ -276,7 +287,7 @@ export function DetalleProcedimiento() {
   const vacio = { nombre_actividad: '', descripcion: '', equipos: '', herramientas: '', riesgos: '', epp: '', secuencia: '', medidas_preventivas: '', condiciones_seguridad: '', responsables: '', matriz_familia_id: '' };
   const [d, setD] = useState(vacio);
   const [maquinas, setMaquinas] = useState<string[]>([]);
-  const [bloqueos, setBloqueos] = useState<Bloqueos>({ energias: [], puntos: [], tipos_permiso: [] });
+  const [bloqueos, setBloqueos] = useState<Bloqueos>({ energias: [], puntos: [], tipos_permiso: [], requisitos_na: {} });
   const [archivoId, setArchivoId] = useState<string | null>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
   const [publicar, setPublicar] = useState(false);
@@ -287,13 +298,14 @@ export function DetalleProcedimiento() {
       secuencia: p.secuencia.join('\n'), medidas_preventivas: p.medidas_preventivas ?? '', condiciones_seguridad: p.condiciones_seguridad ?? '', responsables: p.responsables ?? '',
       matriz_familia_id: p.matriz_familia_id ?? '' });
     setMaquinas(p.maquinas.map((m) => m.id)); setArchivoId(p.archivo_id);
-    setBloqueos({ energias: p.energias, puntos: p.puntos.map((x) => x.id), tipos_permiso: p.tipos_permiso.map((x) => x.id) });
+    setBloqueos({ energias: p.energias, puntos: p.puntos.map((x) => x.id), tipos_permiso: p.tipos_permiso.map((x) => x.id),
+      requisitos_na: Object.fromEntries(p.tipos_permiso.map((x) => [x.id, x.requisitos_na])) });
   }, [q.data]);
   const guardar = useMutation({
     mutationFn: async () => {
       const archivo_id = archivo ? await subirDocumento(archivo) : archivoId;
       await api.put(`/procedimientos/${id}`, { ...d, secuencia: d.secuencia.split('\n').map((x) => x.trim()).filter(Boolean), matriz_familia_id: d.matriz_familia_id || null, archivo_id, maquinas,
-        ...bloqueos, puntos: bloqueos.puntos.filter((x) => q.data?.puntos.some((y) => y.id === x && maquinas.includes(y.maquina_id)) || !q.data?.puntos.some((y) => y.id === x)) });
+        ...bloqueos, requisitos_na: Object.fromEntries(Object.entries(bloqueos.requisitos_na).filter(([k, v]) => bloqueos.tipos_permiso.includes(k) && v.length)), puntos: bloqueos.puntos.filter((x) => q.data?.puntos.some((y) => y.id === x && maquinas.includes(y.maquina_id)) || !q.data?.puntos.some((y) => y.id === x)) });
       setArchivo(null);
     },
     onSuccess: () => { setOk('Borrador guardado.'); void qc.invalidateQueries({ queryKey: ['procedimiento', id] }); void qc.invalidateQueries({ queryKey: ['procedimientos'] }); },
@@ -349,7 +361,7 @@ export function DetalleProcedimiento() {
           {texto('Medidas preventivas', p.medidas_preventivas)}{texto('Condiciones de seguridad', p.condiciones_seguridad)}{texto('Responsables', p.responsables)}
           {p.matriz_nombre && <p><b>Matriz de riesgo:</b> {p.matriz_vigente_id ? <Link to={`/app/prevencion/matrices/${p.matriz_vigente_id}`}>{p.matriz_nombre}</Link> : p.matriz_nombre}</p>}
           <p><b>Máquinas:</b> {p.maquinas.length ? p.maquinas.map((x) => x.nombre).join(', ') : 'General'}</p>
-          <p><b>Permisos de trabajo que exige:</b> {p.tipos_permiso.length ? p.tipos_permiso.map((x) => x.nombre).join(', ') : 'ninguno'}</p>
+          <p><b>Permisos de trabajo que exige:</b> {p.tipos_permiso.length ? p.tipos_permiso.map((x) => `${x.nombre}${x.requisitos_na.length ? ` (${x.requisitos_na.length} medidas N/A)` : ''}`).join(', ') : 'ninguno'}</p>
           {p.energias.length > 0 && <p><b>Energías a bloquear:</b> {p.energias.map((x) => NOMBRES_ENERGIA[x as keyof typeof NOMBRES_ENERGIA] ?? x).join(', ')}</p>}
           {p.puntos.length > 0 && <><b>Puntos a bloquear</b><ul>{p.puntos.map((x) => <li key={x.id}><span className="mono">{x.codigo}</span> · {x.descripcion} ({x.ubicacion})</li>)}</ul></>}
           {p.archivo_id && <p><a className="btn secundario" href={`/api/archivos/${p.archivo_id}`} target="_blank" rel="noreferrer">Ver procedimiento en PDF</a></p>}

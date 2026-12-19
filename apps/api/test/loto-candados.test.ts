@@ -54,6 +54,10 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const t = await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, terminar);
     expect(t.statusCode).toBe(200);
     expect(t.json().advertencia).toBeNull();
+    // v0.12.0: sin indicarlos, el área solicitante y la empresa del verificador se completan solos.
+    const enc = await app.db.selectFrom('permiso_loto').select(['area_solicitante', 'empresa']).where('id', '=', pl.id).executeTakeFirstOrThrow();
+    expect(enc.empresa).toBe('PLANTA');
+    expect(enc.area_solicitante).toBeTruthy();
     expect((await x.tec.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-2', energia_cero: true })).statusCode).toBe(409);
     // El ejecutor pone su candado personal; quien no trabaja en la orden no puede.
     expect((await x.tec2.c.post(`/api/loto/${pl.id}/candados`, { candado: 'CP-AZUL-03' })).statusCode).toBe(201);

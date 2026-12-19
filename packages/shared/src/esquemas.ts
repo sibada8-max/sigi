@@ -558,6 +558,8 @@ export const esquemaProcedimiento = z.object({
   energias: z.array(z.enum(TIPOS_ENERGIA)).max(TIPOS_ENERGIA.length).default([]),
   puntos: z.array(uuid).max(200).default([]),
   tipos_permiso: z.array(uuid).max(20).default([]),
+  /** v0.12.0: por cada permiso que exige, las medidas de control que en esta tarea no aplican (N/A), marcadas por prevención. */
+  requisitos_na: z.record(uuid, z.array(z.string().trim().min(1).max(300)).max(40)).default({}),
 });
 
 export const esquemaFichaLoto = z.object({
