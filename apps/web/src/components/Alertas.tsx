@@ -3,6 +3,10 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
+import { suscripcionActual } from '../lib/push';
+import { alCambiarSonido, habilitarSonido, mostrarAvisoSistema, prepararSonido, sonar, sonidoHabilitado } from '../lib/sonido';
+
+export { habilitarSonido, sonidoHabilitado };
 
 export interface Notificacion {
   id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; orden_id?: string | null; permiso_trabajo_id?: string | null; maquina_id: string | null;
@@ -47,24 +51,6 @@ export function useTiempoReal() {
   return conectado;
 }
 
-// Sonido de alerta con Web Audio (no requiere archivos). Los navegadores exigen un toque del usuario para habilitarlo.
-let ctx: AudioContext | null = null;
-function audio() { ctx ??= new AudioContext(); return ctx; }
-export function sonidoHabilitado() { return !!ctx && ctx.state === 'running'; }
-export async function habilitarSonido() { await audio().resume(); localStorage.setItem('sigi-sonido', '1'); }
-function sonar(critica: boolean) {
-  if (!ctx || ctx.state !== 'running') return;
-  const t0 = ctx.currentTime;
-  const pulsos = critica ? 6 : 3;
-  for (let i = 0; i < pulsos; i++) {
-    const o = ctx.createOscillator(); const g = ctx.createGain();
-    o.type = 'square'; o.frequency.value = i % 2 ? 660 : 880;
-    g.gain.setValueAtTime(0.0001, t0 + i * 0.3); g.gain.exponentialRampToValueAtTime(0.25, t0 + i * 0.3 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.3 + 0.25);
-    o.connect(g).connect(ctx.destination); o.start(t0 + i * 0.3); o.stop(t0 + i * 0.3 + 0.27);
-  }
-  navigator.vibrate?.(critica ? [400, 150, 400, 150, 400] : [300, 150, 300]);
-}
-
 /**
  * Alerta sonora y visual (6.2): se muestra sobre cualquier pantalla y se repite según la política de la prioridad
  * hasta que el usuario la reconoce. Incluye máquina, ubicación, tipo, prioridad, hora y descripción.
@@ -79,22 +65,45 @@ export function CentroAlertas() {
   const [sonido, setSonido] = useState(sonidoHabilitado());
   const ultimo = useRef<{ id: string; t: number } | null>(null);
 
-  useEffect(() => {
-    if (localStorage.getItem('sigi-sonido') === '1') {
-      const activar = () => { void habilitarSonido().then(() => setSonido(true)); window.removeEventListener('pointerdown', activar); };
-      window.addEventListener('pointerdown', activar);
-      return () => window.removeEventListener('pointerdown', activar);
-    }
-  }, []);
+  // El audio se desbloquea con el primer toque en cualquier parte y se reactiva al volver a SIGI.
+  useEffect(() => { prepararSonido(); const fuera = alCambiarSonido(() => setSonido(sonidoHabilitado())); setSonido(sonidoHabilitado()); return fuera; }, []);
 
+  // Alarma que se repite mientras la alerta siga sin reconocer.
   useEffect(() => {
     if (!actual) return;
-    const critica = actual.prioridad === 'CRITICA';
+    const tipo = actual.prioridad === 'CRITICA' ? 'critica' : 'alerta';
     const cada = (actual.repetir_seg ?? 60) * 1000;
-    if (ultimo.current?.id !== actual.id) { ultimo.current = { id: actual.id, t: Date.now() }; sonar(critica); }
-    const reloj = window.setInterval(() => sonar(critica), cada);
+    if (ultimo.current?.id !== actual.id) { ultimo.current = { id: actual.id, t: Date.now() }; sonar(tipo); }
+    const reloj = window.setInterval(() => sonar(tipo), cada);
     return () => window.clearInterval(reloj);
   }, [actual?.id, actual?.prioridad, actual?.repetir_seg]);
+
+  // Toda notificación nueva suena (no solo las alertas que exigen reconocimiento) y, si SIGI está en segundo plano
+  // en un equipo con conexión segura, aparece también el aviso del sistema.
+  const todas = useQuery({ queryKey: ['notificaciones', 'todas'], queryFn: () => api.get<ListaNotificaciones>('/notificaciones'), refetchInterval: 60_000 });
+  const conocidas = useRef<Set<string> | null>(null);
+  const tienePush = useRef<boolean | null>(null);
+  useEffect(() => {
+    const lista = todas.data?.notificaciones;
+    if (!lista) return;
+    if (!conocidas.current) { conocidas.current = new Set(lista.map((n) => n.id)); return; } // primera carga: lo anterior no suena
+    const nuevas = lista.filter((n) => !conocidas.current!.has(n.id));
+    for (const n of lista) conocidas.current.add(n.id);
+    const sinVer = nuevas.filter((n) => !n.vista_en && !n.reconocida_en);
+    if (!sinVer.length) return;
+    // Las alertas vigentes ya hacen sonar la alarma; las demás, el aviso corto.
+    if (sinVer.some((n) => !n.alerta_activa)) sonar('aviso');
+    if (document.hidden) {
+      void (async () => {
+        tienePush.current ??= !!(await suscripcionActual().catch(() => null));
+        if (tienePush.current) return; // el push del servidor ya muestra el aviso en este equipo
+        for (const n of sinVer.slice(0, 3)) {
+          const url = n.solicitud_id ? `/app/solicitudes/${n.solicitud_id}` : n.orden_id ? `/app/ordenes/${n.orden_id}` : '/app/notificaciones';
+          await mostrarAvisoSistema({ id: n.id, titulo: n.titulo, cuerpo: n.cuerpo, critica: n.prioridad === 'CRITICA', url });
+        }
+      })();
+    }
+  }, [todas.data]);
 
   const reconocer = useMutation({
     mutationFn: (n: Notificacion) => {
@@ -109,8 +118,8 @@ export function CentroAlertas() {
   return (
     <>
       {!sonido && (
-        <button className="btn secundario chico" title="Los navegadores exigen un toque para permitir sonido" onClick={() => void habilitarSonido().then(() => setSonido(true))}>
-          🔔 <span className="solo-escritorio">Activar sonido de alertas</span><span className="solo-movil">Sonido</span>
+        <button className={`btn secundario chico sin-sonido ${actual ? 'urgente' : ''}`} title="El navegador no deja sonar SIGI hasta que se toca la pantalla. Toque aquí o en cualquier parte." onClick={() => void habilitarSonido()}>
+          🔇 <span className="solo-escritorio">Toque para activar el sonido</span><span className="solo-movil">Activar sonido</span>
         </button>
       )}
       <span className={`punto-conexion ${conectado ? 'ok' : ''}`} title={conectado ? 'Conectado en tiempo real' : 'Sin conexión en tiempo real (se consulta cada 30 s)'} />

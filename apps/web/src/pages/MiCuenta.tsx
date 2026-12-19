@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import { Cargando, MensajeError, erroresDeCampo } from '../components/ui';
+import { activarAvisosSistema, avisosSistemaActivos, avisosSistemaPosibles, desactivarAvisosSistema, habilitarSonido, sonar } from '../lib/sonido';
 import { activarPush, desactivarPush, pushSoportado, suscripcionActual } from '../lib/push';
 
 /** PIN personal para identificarse rápido al llegar, finalizar, entregar o firmar LOTO (se exige la contraseña para definirlo). */
@@ -65,6 +66,38 @@ function Push() {
   );
 }
 
+/** Prueba del sonido y avisos del sistema mientras SIGI está abierto en este equipo. */
+function SonidoYAvisos() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [avisos, setAvisos] = useState(avisosSistemaActivos());
+  const activar = useMutation({ mutationFn: activarAvisosSistema, onSuccess: () => setAvisos(true) });
+  const probar = async (tipo: 'aviso' | 'critica') => {
+    await habilitarSonido();
+    setMsg(sonar(tipo) ? 'Debería escucharse ahora. Si no suena, suba el volumen del equipo (y en el celular, el volumen multimedia).'
+      : 'El navegador todavía no deja sonar SIGI. Toque la pantalla una vez y vuelva a probar.');
+  };
+  return (
+    <div>
+      <p style={{ fontSize: '0.9rem' }}>Con SIGI abierto, cada notificación nueva suena y las alertas suenan repetidas hasta que se reconocen. El navegador exige tocar la pantalla una vez cada vez que se abre SIGI: cualquier toque sirve.</p>
+      <div className="acciones">
+        <button className="btn secundario" onClick={() => void probar('aviso')}>Probar aviso</button>
+        <button className="btn secundario" onClick={() => void probar('critica')}>Probar alerta crítica</button>
+      </div>
+      {msg && <div className="alerta aviso">{msg}</div>}
+      <h3 style={{ marginTop: 12 }}>Avisos de Windows o del celular</h3>
+      {!avisosSistemaPosibles() ? (
+        <p style={{ fontSize: '0.85rem' }}>Por el Wi-Fi con http el celular suena con SIGI abierto en pantalla. Con la pantalla bloqueada o con SIGI cerrado se necesita el servidor con HTTPS.</p>
+      ) : avisos ? (
+        <div className="acciones"><span className="estado verde">Activos: si SIGI queda minimizado o en otra pestaña, aparece el aviso del sistema con su sonido</span>
+          <button className="btn secundario chico" onClick={() => { desactivarAvisosSistema(); setAvisos(false); }}>Desactivar</button></div>
+      ) : (
+        <div className="acciones"><button className="btn" disabled={activar.isPending} onClick={() => activar.mutate()}>Activar avisos del sistema en este equipo</button></div>
+      )}
+      <MensajeError error={activar.error} />
+    </div>
+  );
+}
+
 export function FormularioCambioPassword({ alTerminar }: { alTerminar?: () => void }) {
   const { recargar } = useSesion();
   const [actual, setActual] = useState('');
@@ -122,6 +155,7 @@ export function MiCuenta() {
         <div className="tarjeta"><h2>PIN de identificación</h2><FormularioPin /></div>
         <div className="tarjeta"><h2>Notificaciones push</h2><Push /></div>
       </div>
+      <div className="tarjeta"><h2>Sonido de notificaciones</h2><SonidoYAvisos /></div>
       <AccesoMovil />
       <div className="tarjeta">
         <h2>Sesiones abiertas</h2>
