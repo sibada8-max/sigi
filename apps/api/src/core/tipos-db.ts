@@ -12,7 +12,7 @@ export interface PlantaT extends Maestro { codigo: string; nombre: string; direc
   sap_clase_orden_correctiva: Generated<string>; sap_clase_orden_preventiva: Generated<string>; sap_clase_orden_programada: Generated<string>;
   oee_base: Generated<'CALENDARIO' | 'REGISTRO'>;
 }
-export interface NaveT extends Maestro { planta_id: string; codigo: string; nombre: string }
+export interface NaveT extends Maestro { planta_id: string; codigo: string; nombre: string; orden: Generated<number> }
 export interface AreaT extends Maestro { nave_id: string; codigo: string; nombre: string }
 export interface DepartamentoT extends Maestro { planta_id: string; nombre: string }
 export interface PuestoT extends Maestro { departamento_id: string; nombre: string; descripcion: string | null }
@@ -34,6 +34,7 @@ export interface MaquinaT extends Maestro {
   descripcion: string | null; produccion_por_gpm: Generated<boolean>;
   piezas_por_golpe: ColumnType<string, number | string | undefined, number | string>;
   gpm_nominal: ColumnType<string | null, number | string | null | undefined, number | string | null>;
+  unidad_velocidad: Generated<'GOLPES' | 'CICLOS'>;
   sap_equipo: string | null; sap_ubicacion_tecnica: string | null; sap_centro_coste: string | null; sap_grupo_planificacion: string | null;
 }
 export interface PermisoT { codigo: string; modulo: string; descripcion: string; etapa: number }

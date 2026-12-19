@@ -55,8 +55,9 @@ export function Estructura() {
       { id: 'naves', texto: 'Naves', contenido: (
         <TablaMaestra titulo="Naves" singular="Nave" femenino endpoint="/admin/naves" puedeEditar={edita}
           columnas={[{ titulo: 'Planta', valor: (f, c) => nombre(c.plantas, f.planta_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
-            { titulo: 'Nombre', valor: (f) => t(f.nombre) }]}
-          campos={[campoPlanta, { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true }]} />) },
+            { titulo: 'Nombre', valor: (f) => t(f.nombre) }, { titulo: 'Orden', valor: (f) => t(f.orden) }]}
+          campos={[campoPlanta, { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
+            { nombre: 'orden', etiqueta: 'Orden en pantalla', porDefecto: '100', ayuda: 'Las naves se muestran de menor a mayor (por ejemplo, Nave 1 = 10, Nave 2 = 20, Módulo de conversión = 100).' }]} />) },
       { id: 'areas', texto: 'Áreas', contenido: (
         <TablaMaestra titulo="Áreas" singular="Área" femenino endpoint="/admin/areas" puedeEditar={edita}
           columnas={[{ titulo: 'Nave', valor: (f, c) => nombre(c.naves, f.nave_id) }, { titulo: 'Código', valor: (f) => t(f.codigo) },
@@ -132,18 +133,21 @@ export function MaquinasAdmin() {
         { titulo: 'Ubicación', valor: (f, c) => rutaArea(c, f.area_id) }, { titulo: 'Fabricante / modelo', valor: (f) => [f.fabricante, f.modelo].filter(Boolean).join(' · ') || '—' },
         { titulo: 'N.º serie', valor: (f) => t(f.numero_serie) },
         ...(sap ? [{ titulo: 'SAP', valor: (f: Record<string, unknown>) => [f.sap_ubicacion_tecnica, f.sap_equipo].filter(Boolean).join(' · ') || '—' }] : []),
-        { titulo: 'Producción', valor: (f) => (f.produccion_por_gpm ? `Golpes por minuto · ${Number(f.piezas_por_golpe)} moldes${f.gpm_nominal ? ` · nominal ${Number(f.gpm_nominal)} GPM` : ''}` : 'Volumen / contador') }]}
+        { titulo: 'Producción', valor: (f) => (f.produccion_por_gpm ? `${f.unidad_velocidad === 'CICLOS' ? 'Ciclos' : 'Golpes'} por minuto · ${Number(f.piezas_por_golpe)} moldes${f.gpm_nominal ? ` · nominal ${Number(f.gpm_nominal)} ${f.unidad_velocidad === 'CICLOS' ? 'CPM' : 'GPM'}` : ''}` : 'Volumen / contador') }]}
       campos={[
         { nombre: 'area_id', etiqueta: 'Área', tipo: 'select', obligatorio: true, opciones: (c) => c.areas.map((a) => ({ valor: a.id, texto: rutaArea(c, a.id) })) },
         { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
         { nombre: 'ubicacion', etiqueta: 'Ubicación física' }, { nombre: 'fabricante', etiqueta: 'Fabricante' }, { nombre: 'modelo', etiqueta: 'Modelo' },
         { nombre: 'numero_serie', etiqueta: 'Número de serie' }, { nombre: 'fecha_instalacion', etiqueta: 'Fecha de instalación', tipo: 'fecha' },
         { nombre: 'produccion_por_gpm', etiqueta: 'Registro de producción', tipo: 'select', obligatorio: true, porDefecto: 'false',
-          opciones: () => [{ valor: 'false', texto: 'Volumen o contador' }, { valor: 'true', texto: 'Golpes por minuto (producción bruta)' }],
+          opciones: () => [{ valor: 'false', texto: 'Volumen o contador' }, { valor: 'true', texto: 'Golpes o ciclos por minuto (producción bruta)' }],
           ayuda: 'Con golpes por minuto, el operador informa los GPM y sus cambios, y SIGI calcula golpes y bandejas.' },
-        { nombre: 'piezas_por_golpe', etiqueta: 'Moldes (bandejas por golpe)', porDefecto: '1',
+        { nombre: 'piezas_por_golpe', etiqueta: 'Moldes (bandejas por golpe o ciclo)', porDefecto: '1',
           ayuda: 'Rige cuando el formato asignado no define sus propias bandejas por golpe.' },
-        { nombre: 'gpm_nominal', etiqueta: 'GPM nominal (velocidad estándar)',
+        { nombre: 'unidad_velocidad', etiqueta: 'Velocidad medida en', tipo: 'select', obligatorio: true, porDefecto: 'GOLPES',
+          opciones: () => [{ valor: 'GOLPES', texto: 'Golpes por minuto (GPM)' }, { valor: 'CICLOS', texto: 'Ciclos por minuto (CPM, TPM)' }],
+          ayuda: 'Solo cambia cómo se nombra: el cálculo de producción es el mismo.' },
+        { nombre: 'gpm_nominal', etiqueta: 'Velocidad nominal (GPM o CPM estándar)',
           ayuda: 'Para el rendimiento del OEE. Vacío = sin OEE en esta máquina. Un formato puede tener el suyo.' },
         ...(!sap ? [] : [
           { nombre: 'sap_ubicacion_tecnica', etiqueta: 'Ubicación técnica SAP', ayuda: 'Ej.: 2501-NV1-410. Se puede vincular en bloque con "Vincular con SAP (IH06)".' },

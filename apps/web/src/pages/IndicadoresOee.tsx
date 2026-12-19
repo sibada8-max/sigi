@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { unidadVelocidad } from '@sigi/shared';
 import type { Catalogo, Maquina } from '../lib/tipos';
 import { Cargando, MensajeError } from '../components/ui';
 import { GraficoColumnas, Leyenda, COLOR_DIA, COLOR_SERIE } from '../components/Graficos';
@@ -15,7 +16,7 @@ interface Ind {
 interface RespOee {
   sin_maquinas?: boolean; fecha: string; hoy: string; mes_desde: string; mes_hasta: string; mes_en_curso: boolean; base: 'CALENDARIO' | 'REGISTRO';
   dia: Ind; mes: Ind; serie: (Ind & { fecha: string })[];
-  por_maquina: { maquina_id: string; maquina: string; nave: string; produccion_por_gpm: boolean; gpm_nominal: number | null; aplica_oee: boolean; dia: Ind; mes: Ind }[];
+  por_maquina: { maquina_id: string; maquina: string; nave: string; produccion_por_gpm: boolean; gpm_nominal: number | null; unidad_velocidad: string; aplica_oee: boolean; dia: Ind; mes: Ind }[];
   por_turno: { turno: string; dia: Ind | null; mes: Ind }[];
   sin_velocidad_nominal: string[];
 }
@@ -93,14 +94,14 @@ export function IndicadoresOee() {
           </p>
           {i.sin_velocidad_nominal.length > 0 && (
             <div className="alerta aviso" role="status">
-              Falta la velocidad nominal (GPM estándar) de {i.sin_velocidad_nominal.join(', ')}: sin ella no se calcula su rendimiento ni su OEE.
+              Falta la velocidad nominal (GPM o CPM estándar) de {i.sin_velocidad_nominal.join(', ')}: sin ella no se calcula su rendimiento ni su OEE.
               Se configura en Administración → Máquinas, o por formato en Producción → Formatos.
             </div>
           )}
           <div className="indicadores">
             <Tarjeta titulo="OEE" dia={i.dia.oee} mes={i.mes.oee} formato={pct} clase={claseOee(i.dia.oee)} nota="disponibilidad × rendimiento × calidad" />
             <Tarjeta titulo="Disponibilidad" dia={i.dia.disponibilidad} mes={i.mes.disponibilidad} formato={pct} nota="tiempo operativo / planificado" />
-            <Tarjeta titulo="Rendimiento" dia={i.dia.rendimiento} mes={i.mes.rendimiento} formato={pct} nota="GPM real / GPM nominal" />
+            <Tarjeta titulo="Rendimiento" dia={i.dia.rendimiento} mes={i.mes.rendimiento} formato={pct} nota="velocidad real / nominal (GPM o CPM)" />
             <Tarjeta titulo="Calidad" dia={i.dia.calidad} mes={i.mes.calidad} formato={pct} nota="bandejas buenas / brutas" />
             <Tarjeta titulo="MTBF" dia={i.dia.mtbf_seg} mes={i.mes.mtbf_seg} formato={horas} nota="tiempo operativo entre fallas técnicas" />
             <Tarjeta titulo="MTTR" dia={i.dia.mttr_seg} mes={i.mes.mttr_seg} formato={horas} nota="tiempo detenido por falla técnica" />
@@ -127,7 +128,7 @@ export function IndicadoresOee() {
             <table><Encabezado primera="Máquina" />
               <tbody>{i.por_maquina.map((m) => (
                 <FilaInd key={m.maquina_id} i={m[vista]} nombre={m.maquina}
-                  extra={<small style={{ display: 'block', color: 'var(--gris-3)' }}>{m.nave}{m.produccion_por_gpm ? (m.gpm_nominal ? ` · nominal ${m.gpm_nominal} GPM` : m.aplica_oee ? ' · nominal por formato' : ' · sin GPM nominal') : ' · sin producción por GPM'}</small>} />))}
+                  extra={<small style={{ display: 'block', color: 'var(--gris-3)' }}>{m.nave}{m.produccion_por_gpm ? (m.gpm_nominal ? ` · nominal ${m.gpm_nominal} ${unidadVelocidad(m.unidad_velocidad).sigla}` : m.aplica_oee ? ' · nominal por formato' : ` · sin ${unidadVelocidad(m.unidad_velocidad).sigla} nominal`) : ' · sin producción por velocidad'}</small>} />))}
                 <FilaInd nombre={<b>Total</b>} i={i[vista]} />
               </tbody></table>
           </div>

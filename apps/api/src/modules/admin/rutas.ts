@@ -24,7 +24,7 @@ export const rutasAdmin: FastifyPluginAsync = async (app) => {
   });
   registrarCrud(app, {
     ruta: 'naves', tabla: 'nave', entidad: 'Nave', permiso: 'admin.estructura.gestionar', esquema: esquemaNave,
-    orden: ['nombre'], prefijoEvento: 'NAVE', genero: 'A', filtros: ['planta_id'],
+    orden: ['orden', 'nombre'], prefijoEvento: 'NAVE', genero: 'A', filtros: ['planta_id'],
     hijos: [{ tabla: 'area', columna: 'nave_id', nombre: 'áreas' }],
     validar: async (trx, d) => exigirActivo(trx, 'planta', d.planta_id, 'La planta'),
   });
