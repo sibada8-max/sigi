@@ -139,7 +139,7 @@ export interface DB {
   matriz_riesgo: MatrizRiesgoT; matriz_peligro: MatrizPeligroT; matriz_maquina: MatrizMaquinaT; procedimiento_trabajo: ProcedimientoTrabajoT;
   procedimiento_maquina: ProcedimientoMaquinaT; procedimiento_tipo_permiso: ProcedimientoTipoPermisoT; procedimiento_punto: ProcedimientoPuntoT;
   trabajo_contratista_tipo_permiso: TrabajoContratistaTipoPermisoT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
-  loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
+  loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT; loto_bloqueo_especialidad: LotoBloqueoEspecialidadT;
   tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
   permiso_trabajo_firma: PermisoTrabajoFirmaT; permiso_trabajo_medicion: PermisoTrabajoMedicionT; loto_firma: LotoFirmaT;
   empresa_contratista: EmpresaContratistaT; trabajador_contratista: TrabajadorContratistaT; empresa_contratista_documento: EmpresaContratistaDocumentoT;
@@ -267,6 +267,9 @@ export interface OrdenEjecutorT { orden_id: string; usuario_id: string; asignado
 export interface LotoPuntoBloqueoT {
   permiso_loto_id: string; punto_id: string; candado: string; energia_cero: boolean; verificacion: string | null; foto_id: string | null;
   registrado_por: string; registrado_en: Auto<Date>;
+}
+export interface LotoBloqueoEspecialidadT {
+  permiso_loto_id: string; especialidad: 'ELEC' | 'MEC'; usuario_id: string; candados: string; registrado_en: Auto<Date>;
 }
 export interface LotoCandadoPersonalT {
   id: Auto<string>; permiso_loto_id: string; usuario_id: string | null; trabajador_contratista_id: Generated<string | null>; candado: string; colocado_en: Auto<Date>; retirado_en: TsNull;

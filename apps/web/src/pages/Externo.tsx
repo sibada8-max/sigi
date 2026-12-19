@@ -132,12 +132,16 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
   const rechazados = t.permisos.filter((x) => x.permiso_estado === 'RECHAZADO');
   const enRevision = t.permisos.filter((x) => x.permiso_estado === 'SOLICITADO');
   const vence = t.permisos.map((x) => x.autorizado_hasta).filter((x): x is string => !!x).sort()[0] ?? null;
+  const lotoAbierto = t.loto && !t.loto.retiro_declarado_en ? t.loto : null;
+  const candadosPuestos = new Set((lotoAbierto?.candados ?? []).filter((c) => c.trabajador_contratista_id && !c.retirado_en).map((c) => c.trabajador_contratista_id));
+  const bloqueoListo = !!t.loto?.firmado_en || (!!lotoAbierto?.terminado_en && personalDelTrabajo(t).every((w) => candadosPuestos.has(w.id)));
   const pasos = [
     { t: '1. Trabajo', hecho: true },
     { t: '2. Seguridad', hecho: enviado && !t.puede_enviar },
     { t: '3. Personal', hecho: enviado && !t.puede_enviar },
-    { t: '4. Autorización de prevención', hecho: autorizado },
-    ...(t.requiere_loto ? [{ t: '5. Bloqueo LOTO y candados', hecho: !!t.loto?.firmado_en }] : []),
+    // Con LOTO, primero los candados de bloqueo de los técnicos de turno y los personales; después prevención autoriza (Luis, 2026-12-19).
+    ...(t.requiere_loto ? [{ t: '4. Bloqueo LOTO y candados', hecho: bloqueoListo }] : []),
+    { t: `${t.requiere_loto ? 5 : 4}. Autorización de prevención`, hecho: autorizado && (!t.requiere_loto || !!t.loto?.firmado_en) },
     { t: `${t.requiere_loto ? 6 : 5}. Trabajo y FINALIZAR`, hecho: ['FINALIZADO', 'CERRADO'].includes(t.estado) },
   ];
   const actual = pasos.findIndex((p) => !p.hecho);
@@ -148,10 +152,11 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
       <ul className="pasos-seguridad">{pasos.map((p, i) => <li key={p.t} className={p.hecho ? 'hecho' : i === actual ? 'actual' : ''}>{p.hecho ? '✓ ' : ''}{p.t}</li>)}</ul>
 
       {t.estado === 'ANULADO' && <div className="alerta error">La planta anuló este trabajo: {t.motivo_anulacion}</div>}
-      {enviado && enRevision.length > 0 && <div className="alerta aviso"><b>En revisión de prevención</b> ({enRevision.map((x) => `${x.tipo.toLowerCase()} ${x.permiso_codigo}`).join(', ')}). No inicie ninguna tarea hasta que prevención autorice todos los permisos.</div>}
+      {enviado && enRevision.length > 0 && t.requiere_loto && !lotoAbierto?.terminado_en && <div className="alerta aviso"><b>Siguiente paso: bloqueo LOTO.</b> Pida el bloqueo cuando su personal esté en el lugar. Los técnicos de turno instalan los candados de bloqueo, su personal registra sus candados personales y después prevención revisa en terreno y autoriza. No intervenga el equipo antes.</div>}
+      {enviado && enRevision.length > 0 && (!t.requiere_loto || !!lotoAbierto?.terminado_en) && <div className="alerta aviso"><b>En revisión de prevención</b> ({enRevision.map((x) => `${x.tipo.toLowerCase()} ${x.permiso_codigo}`).join(', ')}). No inicie ninguna tarea hasta que prevención autorice todos los permisos.</div>}
       {enCorreccion.map((x) => <div key={x.tipo_permiso_id} className="alerta error"><b>Prevención pide corregir el permiso de {x.tipo.toLowerCase()}:</b> {x.correccion_motivo}. Revise y vuelva a enviar.</div>)}
       {rechazados.map((x) => <div key={x.tipo_permiso_id} className="alerta error"><b>Prevención rechazó el permiso de {x.tipo.toLowerCase()}:</b> {x.motivo_rechazo}. Comuníquese con su supervisor de planta.</div>)}
-      {autorizado && <div className="alerta ok"><b>Autorizado por prevención</b> hasta {fechaHora(vence)}.{t.requiere_loto ? ' Antes de intervenir, los técnicos de turno bloquean el equipo y cada trabajador registra su candado personal con su RUT.' : ''}{t.observaciones_prevencion ? ` Indicaciones: ${t.observaciones_prevencion}` : ''}</div>}
+      {autorizado && <div className="alerta ok"><b>Autorizado por prevención</b> hasta {fechaHora(vence)}.{t.requiere_loto && !t.loto?.firmado_en ? ' Falta la firma del bloqueo LOTO por prevención antes de intervenir.' : ''}{t.observaciones_prevencion ? ` Indicaciones: ${t.observaciones_prevencion}` : ''}</div>}
 
       <div className="tarjeta">
         <h2>1. Trabajo (programado por la planta)</h2>
@@ -229,16 +234,16 @@ function BloqueoPortal({ t }: { t: TrabajoPortal }) {
   const mios = new Map((l?.candados ?? []).filter((c) => c.trabajador_contratista_id && !c.retirado_en).map((c) => [c.trabajador_contratista_id!, c]));
   return (
     <div className="tarjeta bloque-seguridad" style={{ marginTop: 16 }}>
-      <h2 style={{ marginTop: 0 }}>5. Bloqueo LOTO</h2>
+      <h2 style={{ marginTop: 0 }}>4. Bloqueo LOTO y candados</h2>
       <MensajeError error={pedir.error} />
       {!l && t.orden_estado === 'PROGRAMADA' && (t.bloqueo_solicitado_en
-        ? <p>Bloqueo pedido a la planta el {fechaHora(t.bloqueo_solicitado_en)}. Espere en el lugar a los técnicos de turno: <b>nadie interviene el equipo antes de la firma de prevención</b>.</p>
+        ? <p>Bloqueo pedido a la planta: {fechaHora(t.bloqueo_solicitado_en)}. Espere en el lugar a los técnicos de turno: <b>nadie interviene el equipo antes de la firma de prevención</b>.</p>
         : <><p>Cuando su personal esté en el lugar, pida el bloqueo. Lo realizan los técnicos eléctrico y mecánico de turno de la planta.</p>
           <button className="btn peligro grande" disabled={pedir.isPending} onClick={() => pedir.mutate()}>Solicitar bloqueo LOTO</button></>)}
       {l && !l.terminado_en && <p><b>Los técnicos de turno están bloqueando el equipo</b> ({l.codigo}, inició {l.iniciado_por}). Ponga su candado cuando terminen y dejen las llaves en la caja.{l.rechazado_en ? ` Prevención pidió corregir: ${l.motivo_rechazo}.` : ''}</p>}
       {l?.terminado_en && (
         <>
-          <p>Bloqueo <b>{l.codigo}</b> terminado: las llaves están en la caja de bloqueo. {l.firmado_en ? <>Prevención firmó el bloqueo ({l.firmado_por}, {fechaHora(l.firmado_en)}).</> : 'Cada trabajador pone su candado personal en las argollas de la caja y lo registra aquí con su RUT. Luego prevención revisa y firma.'}</p>
+          <p>Bloqueo <b>{l.codigo}</b> terminado: las llaves están en la caja de bloqueo. {l.firmado_en ? <>Prevención firmó el bloqueo ({l.firmado_por}, {fechaHora(l.firmado_en)}).</> : 'Cada trabajador pone su candado personal en las argollas de la caja y lo registra aquí con su RUT. Luego prevención revisa los bloqueos en terreno, autoriza y firma.'}</p>
           <table className="tabla-simple"><tbody>
             {personalDelTrabajo(t).map((w) => (
               <tr key={w.id}><td>{w.nombres} {w.apellidos}</td><td>{mios.has(w.id) ? <span className="estado verde">Candado {mios.get(w.id)!.candado}</span> : <span className="estado rojo">Sin candado</span>}</td></tr>

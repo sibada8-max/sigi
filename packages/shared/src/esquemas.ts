@@ -365,6 +365,16 @@ export const esquemaBloqueoPunto = z.object({
   energia_cero: z.literal(true, { errorMap: () => ({ message: 'Confirme que verificó energía cero en el punto' }) }),
   verificacion: textoOpcional(1000), foto_id: uuidOpcional,
 });
+/**
+ * Bloqueo pedido por otro (contratista o ejecutor de día), v0.16.0: el técnico de turno que solo bloquea registra únicamente
+ * los números de candado de los puntos de su especialidad (o, si la máquina no tiene ficha, los candados que puso).
+ */
+export const esquemaCandadosBloqueo = z.object({
+  puntos: z.array(z.object({ punto_id: uuid, candado: z.string().trim().max(100) })).max(100).default([])
+    .transform((v) => v.filter((x) => x.candado.length > 0)),
+  candados: z.string().trim().max(300).optional().transform((v) => v || undefined),
+  confirmado: z.literal(true, { errorMap: () => ({ message: 'Confirme que verificó energía cero y dejó las llaves en la caja de bloqueo departamental' }) }),
+});
 export const esquemaCandadoPersonal = z.object({ candado: z.string().trim().min(1, 'Identifique su candado personal').max(100) });
 /** Bloqueo grupal de la carta Gantt: un permiso LOTO para varias órdenes de la misma máquina. */
 export const esquemaBloqueoGrupal = z.object({

@@ -297,7 +297,8 @@ export function DialogoPermiso({ solicitudId, ordenId, maquinaId, permiso, alCer
 }
 
 /** Permisos de trabajo de una falla u orden, con el botón para solicitar uno nuevo. */
-export function PermisosDelTrabajo({ solicitudId, ordenId, maquinaId }: { solicitudId?: string; ordenId?: string; maquinaId: string }) {
+/** puedeSolicitar = false: el técnico de turno que solo bloquea, o un trabajo de contratista (la empresa llena su permiso en el portal). */
+export function PermisosDelTrabajo({ solicitudId, ordenId, maquinaId, puedeSolicitar = true }: { solicitudId?: string; ordenId?: string; maquinaId: string; puedeSolicitar?: boolean }) {
   const { puede } = useSesion();
   const [nuevo, setNuevo] = useState(false);
   const filtro = solicitudId ? `solicitud_id=${solicitudId}` : `orden_id=${ordenId}`;
@@ -309,9 +310,9 @@ export function PermisosDelTrabajo({ solicitudId, ordenId, maquinaId }: { solici
     <div className="tarjeta">
       <h2>Permisos de trabajo</h2>
       {pendiente && <div className="alerta aviso">El trabajo no puede iniciar hasta que prevención autorice {pendiente.codigo} ({pendiente.tipo}).</div>}
-      {q.data.length === 0 ? <p className="vacio">Sin permisos de trabajo. Solicite uno si el trabajo lo requiere (eléctrico, mecánico, en caliente, en altura, espacio confinado, excavación u otro).</p>
+      {q.data.length === 0 ? <p className="vacio">Sin permisos de trabajo.{puedeSolicitar ? ' Solicite uno si el trabajo lo requiere (eléctrico, mecánico, en caliente, en altura, espacio confinado, excavación u otro).' : ''}</p>
         : <TablaPermisos filas={q.data} vacio="" />}
-      {puede('permiso_trabajo.solicitar') && <button className="btn secundario" onClick={() => setNuevo(true)}>Solicitar permiso de trabajo</button>}
+      {puedeSolicitar && puede('permiso_trabajo.solicitar') && <button className="btn secundario" onClick={() => setNuevo(true)}>Solicitar permiso de trabajo</button>}
       {nuevo && <DialogoPermiso solicitudId={solicitudId} ordenId={ordenId} maquinaId={maquinaId} alCerrar={() => setNuevo(false)} />}
     </div>
   );

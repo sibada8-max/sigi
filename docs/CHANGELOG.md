@@ -2,6 +2,22 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.16.0] Bloqueo pedido al técnico de turno y orden de pasos del portal · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): cuando la contratista pide el bloqueo, al técnico eléctrico o mecánico de turno le llega quién lo pide, para qué trabajo y qué equipos bloquear; él solo anota los números de candado. Si el técnico de turno además hace el trabajo, llena el permiso y el formulario completo. En el portal, primero el bloqueo LOTO y los candados (paso 4) y después la autorización de prevención (paso 5).
+
+### Agregado
+- Aviso por especialidad al pedir el bloqueo (portal o ejecutor de día): "Bloqueo pedido por <responsable> (<empresa>)", el trabajo, la orden, el lugar y los puntos de aislamiento de SU especialidad (los del procedimiento de prevención; si no tiene, los de la ficha de la máquina; sin ficha, las energías de su especialidad). Solo se avisa a la especialidad que tiene algo que bloquear.
+- En la orden, tarjeta "Bloqueo pedido" con quién pide, el trabajo, los equipos por especialidad y lo ya registrado.
+- Botones para el técnico de turno que solo bloquea: "Comenzar bloqueos" (un toque, avisa a prevención para que vaya en camino) y "Registrar mis candados" (un campo de candado por punto y una casilla: energía cero verificada y llaves en la caja). Ruta `POST /ordenes/:id/loto/candados-bloqueo`; tabla `loto_bloqueo_especialidad` (migración 028).
+- Cuando todas las especialidades que deben bloquear registraron sus candados, SIGI declara los bloqueos terminados (verificador LOTO con la metodología confirmada por el técnico) y avisa a prevención: "Bloqueos instalados · revise en terreno, autorice el permiso y firme el LOTO". Si falta una especialidad, se avisa al otro técnico de turno.
+
+### Cambiado
+- Portal de contratistas: paso 4 "Bloqueo LOTO y candados" (listo con los bloqueos terminados y el candado de todo el personal) y paso 5 "Autorización de prevención". Mientras no hay bloqueos se muestra "Siguiente paso: bloqueo LOTO" en vez de "En revisión de prevención".
+- Trabajo de contratista con LOTO: prevención no puede autorizar el permiso de trabajo hasta que los bloqueos estén instalados (`BLOQUEOS_PENDIENTES`). Al enviar la solicitud, prevención recibe un aviso informativo; el aviso para autorizar llega con los bloqueos instalados.
+- El técnico de turno que solo bloquea ya no ve "Solicitar permiso de trabajo" ni el formulario completo; en trabajos de contratista ese botón no aparece (la empresa llena su permiso en el portal).
+- Sin cambios: el técnico de turno que es responsable o ejecutor de la orden, las fallas y el bloqueo grupal de la carta Gantt siguen con el formulario completo; prevención sigue revisando en terreno y firmando el LOTO.
+
 ## [0.15.0] Los supervisores activan al personal contratista · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): al personal contratista lo activan los supervisores eléctrico, mecánico y de matricería, no el prevencionista. Prevención da el permiso para iniciar el trabajo después de verificar los bloqueos.
