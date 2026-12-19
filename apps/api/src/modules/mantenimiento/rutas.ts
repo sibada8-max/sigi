@@ -10,6 +10,7 @@ import { rutasAtencion } from './atencion';
 import { rutasLoto } from './loto';
 import { rutasCandados } from './candados';
 import { rutasVerificadorLoto } from './verificador-loto';
+import { rutasHistorialSupervisor } from './historial-supervisor';
 
 const ordenPrioridad = sql<number>`CASE s.prioridad WHEN 'CRITICA' THEN 1 WHEN 'ALTA' THEN 2 WHEN 'MEDIA' THEN 3 ELSE 4 END`;
 
@@ -22,6 +23,7 @@ export const rutasMantenimiento: FastifyPluginAsync = async (app) => {
   await app.register(rutasLoto);
   await app.register(rutasCandados);
   await app.register(rutasVerificadorLoto);
+  await app.register(rutasHistorialSupervisor);
 
   app.get('/solicitudes', { preHandler: exigirPermiso('solicitud.ver') }, async (req) => {
     const u = req.usuario!;
