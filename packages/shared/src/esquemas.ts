@@ -48,6 +48,8 @@ export const esquemaPlanta = z.object({
   sap_clase_orden_correctiva: claseSap(4, 'PM01'),
   sap_clase_orden_preventiva: claseSap(4, 'PM02'),
   sap_clase_orden_programada: claseSap(4, 'PM03'),
+  /** Tiempo planificado del OEE: 24 h menos paradas planificadas (CALENDARIO) o solo con registro de producción abierto (REGISTRO). */
+  oee_base: z.preprocess((v) => (v === '' || v === null ? 'CALENDARIO' : v), z.enum(['CALENDARIO', 'REGISTRO'])).default('CALENDARIO'),
 });
 
 export const esquemaNave = z.object({ planta_id: uuid, codigo: codigo(), nombre: texto(120) });
@@ -86,6 +88,9 @@ export const esquemaMaquina = z.object({
   /** Moldes: bandejas (piezas) que salen en cada golpe. Producción bruta en bandejas = golpes × moldes. */
   piezas_por_golpe: z.preprocess((v) => (v === '' || v === null || v === undefined ? 1 : v),
     z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(10000)).default(1),
+  /** Velocidad nominal (GPM estándar) para el rendimiento del OEE. Vacío = sin rendimiento ni OEE. */
+  gpm_nominal: z.preprocess((v) => (v === '' || v === undefined ? null : v),
+    z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(1000, 'Máximo 1000 golpes por minuto').nullable()).default(null),
   // Códigos SAP PM (exportación a SAP, v0.10.0).
   sap_equipo: codigoSap(/^[A-Za-z0-9._-]{1,18}$/, 'Equipo SAP: hasta 18 letras o números'),
   sap_ubicacion_tecnica: codigoSap(/^[A-Za-z0-9._\/-]{1,40}$/, 'Ubicación técnica SAP: hasta 40 caracteres (letras, números, - . /)'),
@@ -193,8 +198,12 @@ export const esquemaTipoDetencion = z.object({
   especialidad_id: uuidOpcional,
   solicitud_modo: z.enum(['SIEMPRE', 'NUNCA', 'OPCIONAL']),
   orden: z.coerce.number().int().min(0).max(9999).default(100),
+  /** Detención planificada: no resta disponibilidad en el OEE (sale del tiempo planificado). Solo operacionales. */
+  planificada: z.preprocess((v) => (v === 'true' ? true : v === 'false' || v === '' ? false : v), z.boolean()).default(false),
 }).refine((t) => t.categoria === 'OPERACIONAL' || t.solicitud_modo !== 'NUNCA', {
   message: 'Una falla técnica debe poder generar solicitud de mantenimiento', path: ['solicitud_modo'],
+}).refine((t) => !t.planificada || t.categoria === 'OPERACIONAL', {
+  message: 'Una falla técnica nunca es una detención planificada', path: ['planificada'],
 });
 
 export const esquemaInicioProduccion = z.object({
@@ -217,6 +226,9 @@ export const esquemaFormatoFabricacion = z.object({
   nombre: texto(120),
   piezas_por_golpe: z.preprocess((v) => (v === '' ? null : v),
     z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(10000, 'Máximo 10000').nullable().optional()),
+  /** Velocidad nominal propia del formato (GPM). Vacío = rige la de la máquina. */
+  gpm_nominal: z.preprocess((v) => (v === '' || v === undefined ? null : v),
+    z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(1000, 'Máximo 1000 golpes por minuto').nullable()).optional(),
   colores: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
   maquinas: z.array(uuid).max(200).default([]),
   descripcion: textoOpcional(500),
@@ -241,6 +253,9 @@ export const esquemaCierreProduccion = z.object({
   contador_final: numeroContador.nullable().optional(),
   volumen_producido: numeroContador.nullable().optional(),
   observaciones: textoOpcional(1000),
+  /** Rechazo del turno (bandejas o unidades no conformes): da la calidad del OEE. */
+  piezas_rechazadas: z.preprocess((v) => (v === '' ? null : v), numeroContador.nullable().optional()),
+  causa_rechazo: textoOpcional(300),
 });
 
 export const esquemaFalla = z.object({

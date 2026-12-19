@@ -179,17 +179,28 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
         hora_fin: sql`greatest(now(), hora_inicio + interval '1 second')` as never, contador_final: final, volumen_producido: Math.max(volumen, 0), cerrado_por: u.id,
         observaciones: d.observaciones ? [r.observaciones, d.observaciones].filter(Boolean).join('\n') : r.observaciones,
       }).where('id', '=', id).execute();
+      let brutaPiezas: number | null = null;
       if (porGpm) {
         // Producción bruta: GPM × minutos en marcha de cada tramo, hasta la hora de cierre del servidor.
         const b = (await sql<{ golpes: string; piezas: string; segundos_marcha: number }>`SELECT golpes, piezas, segundos_marcha FROM sigi_produccion_bruta(${id}::uuid)`.execute(trx)).rows[0]!;
-        if (volumen < 0) volumen = Number(b.piezas);
+        brutaPiezas = Number(b.piezas);
+        if (volumen < 0) volumen = brutaPiezas;
         await trx.updateTable('registro_produccion').set({ golpes_brutos: b.golpes, produccion_bruta: b.piezas, segundos_marcha: b.segundos_marcha, volumen_producido: volumen })
           .where('id', '=', id).execute();
+      }
+      // Rechazo del turno (calidad del OEE): no puede superar lo producido.
+      if (d.piezas_rechazadas != null) {
+        const producido = brutaPiezas ?? Math.max(volumen, 0);
+        if (d.piezas_rechazadas > producido + 0.001) {
+          throw new ErrorSigi(400, 'VALIDACION', `El rechazo (${d.piezas_rechazadas}) no puede superar lo producido (${Math.round(producido)})`, { campos: { piezas_rechazadas: 'Mayor que lo producido' } });
+        }
+        await trx.updateTable('registro_produccion').set({ piezas_rechazadas: d.piezas_rechazadas, causa_rechazo: d.causa_rechazo ?? null }).where('id', '=', id).execute();
       }
       const cerrado = await trx.selectFrom('registro_produccion as r').selectAll('r').select(columnasTiempos()).where('r.id', '=', id).executeTakeFirstOrThrow();
       await registrarEvento(trx, {
         tipo: 'PRODUCCION_CERRADA', usuarioId: u.id, entidad: 'registro_produccion', entidadId: id, maquinaId: r.maquina_id,
         datos: { volumen, contador_final: final, segundos_totales: cerrado.segundos_totales, segundos_detenido: cerrado.segundos_detenido,
+          ...(d.piezas_rechazadas != null ? { piezas_rechazadas: d.piezas_rechazadas, causa_rechazo: d.causa_rechazo ?? null } : {}),
           ...(porGpm ? { golpes_brutos: Number(cerrado.golpes_brutos), produccion_bruta: Number(cerrado.produccion_bruta), segundos_marcha: cerrado.segundos_marcha } : {}) }, ip: req.ip,
       });
       return cerrado;
@@ -267,7 +278,8 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
         if (ok.length !== new Set(d.maquinas).size) throw new ErrorSigi(400, 'VALIDACION', 'Solo se pueden elegir máquinas que registran producción por GPM', { campos: { maquinas: 'Máquina no válida' } });
       }
       const cod = d.codigo ?? (d.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'FORMATO');
-      const valores = { nombre: d.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, colores, descripcion: d.descripcion ?? null, activo: d.activo };
+      const valores = { nombre: d.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, colores, descripcion: d.descripcion ?? null, activo: d.activo,
+        ...(d.gpm_nominal !== undefined ? { gpm_nominal: d.gpm_nominal } : {}) };
       let fila;
       let antes = null;
       if (id) {
@@ -284,8 +296,8 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
       if (d.maquinas.length) await trx.insertInto('formato_maquina').values([...new Set(d.maquinas)].map((maquina_id) => ({ formato_id: fila.id, maquina_id }))).execute();
       await registrarEvento(trx, {
         tipo: id ? 'FORMATO_MODIFICADO' : 'FORMATO_CREADO', usuarioId: u.id, entidad: 'formato_fabricacion', entidadId: fila.id,
-        datos: { codigo: fila.codigo, nombre: fila.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, colores, maquinas: d.maquinas, activo: d.activo,
-          ...(antes ? { antes: { nombre: antes.nombre, piezas_por_golpe: antes.piezas_por_golpe, colores: antes.colores, activo: antes.activo } } : {}) }, ip,
+        datos: { codigo: fila.codigo, nombre: fila.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, gpm_nominal: fila.gpm_nominal, colores, maquinas: d.maquinas, activo: d.activo,
+          ...(antes ? { antes: { nombre: antes.nombre, piezas_por_golpe: antes.piezas_por_golpe, gpm_nominal: antes.gpm_nominal, colores: antes.colores, activo: antes.activo } } : {}) }, ip,
       });
       return { ...fila, maquinas: d.maquinas };
     });

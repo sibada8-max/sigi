@@ -2,6 +2,23 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.13.0] OEE e indicadores de mantenimiento (sistema BEST / Plan K2) · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): CHIMOLSA (Biopackaging CMPC) gestiona con el sistema BEST / Plan K2, que usa el OEE e indicadores de mantenimiento. SIGI los calcula con lo que ya registra. Luis entregará la velocidad nominal de cada máquina y qué detenciones son planificadas; mientras tanto, los campos quedan vacíos y el OEE avisa qué falta.
+
+### Agregado
+- **Supervisión → Indicadores → "OEE, MTBF y MTTR (BEST)"**: OEE, disponibilidad, rendimiento, calidad, MTBF y MTTR del día y del mes; OEE y disponibilidad por día del mes; tablas por máquina y por turno (A, B, C, D según el calendario rotativo), del día o del mes; filtros por nave y máquina.
+  - Disponibilidad = tiempo operativo / tiempo planificado (detenciones registradas; las planificadas salen del tiempo planificado).
+  - Rendimiento = golpes reales (GPM informado × marcha) / golpes a velocidad nominal.
+  - Calidad = (bandejas brutas − rechazo) / bandejas brutas.
+  - OEE = disponibilidad × rendimiento × calidad. MTBF = tiempo operativo / fallas técnicas; MTTR = tiempo detenido por fallas técnicas / fallas técnicas.
+  - Los totales suman tiempos y golpes de las máquinas (no promedian porcentajes).
+- **GPM nominal** por máquina (Administración → Máquinas) y, opcional, por formato (Producción → Formatos).
+- **Detención planificada** por tipo de detención (solo operacionales).
+- **Rechazo del turno** y su causa al cerrar el registro de producción (no puede superar lo producido).
+- **Tiempo planificado del OEE** por planta: 24 h menos detenciones planificadas (por defecto) o solo con registro de producción abierto.
+- Migración 024 (`sigi_oee_componentes`), endpoint `GET /api/supervision/indicadores/oee`, 3 pruebas nuevas (133 en total).
+
 ## [0.11.0] Permisos de trabajo y verificador LOTO según los formatos de prevención · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): que los permisos de SIGI sigan los formatos en papel que usa prevención de riesgos de CHIMOLSA ("Permisos y verificadores 3.xlsx" y "Verificador Operacional - LOTO.pdf", V 0.2). Luis eligió "Sí, todo como en el papel"; prevención sigue firmando siempre y ningún control anterior se quita. Prevención usa las dos versiones (permiso de trabajo CHIMOLSA y verificador operacional CMPC 2024) "cada uno dependiendo el trabajo": quedan como tipos separados.

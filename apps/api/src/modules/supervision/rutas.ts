@@ -107,7 +107,7 @@ export const rutasSupervision: FastifyPluginAsync = async (app) => {
   /**
    * Indicadores de supervisión (secciones 8 y 17, parte de supervisión): trabajos pendientes, asignados y terminados,
    * tiempos medios de respuesta y reparación por técnico, fallas por máquina y especialidad y cumplimiento del preventivo.
-   * Filtros: fechas, nave, especialidad y técnico. MTTR, MTBF y disponibilidad completos llegan con el dashboard de la etapa 7.
+   * Filtros: fechas, nave, especialidad y técnico. OEE, disponibilidad, MTBF y MTTR: oee.ts (v0.13.0).
    */
   app.get('/supervision/indicadores', { preHandler: exigirPermiso('supervision.panel', 'indicadores.ver') }, async (req) => {
     const u = req.usuario!;

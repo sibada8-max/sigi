@@ -22,7 +22,7 @@ interface MaquinaPanel {
   produccion_por_gpm: boolean; piezas_por_golpe: string;
   formato_actual: { id: string; nombre: string; piezas_por_golpe: string | null; color: string | null; desde: string; nombres: string; apellidos: string } | null;
 }
-interface Formato { id: string; codigo: string; nombre: string; piezas_por_golpe: string | null; colores: string[]; descripcion: string | null; activo: boolean; maquinas: string[] }
+interface Formato { id: string; codigo: string; nombre: string; piezas_por_golpe: string | null; gpm_nominal: string | null; colores: string[]; descripcion: string | null; activo: boolean; maquinas: string[] }
 interface Panel { hora_servidor: string; maquinas: MaquinaPanel[] }
 interface TipoDetencion { id: string; codigo: string; nombre: string; categoria: 'TECNICA' | 'OPERACIONAL'; solicitud_modo: 'SIEMPRE' | 'NUNCA' | 'OPCIONAL'; especialidad: string | null }
 
@@ -319,10 +319,13 @@ function CerrarRegistro({ maquina, registro, alCerrar, alGuardar }: { maquina: M
   const [final, setFinal] = useState('');
   const [volumen, setVolumen] = useState('');
   const [obs, setObs] = useState('');
+  const [rechazo, setRechazo] = useState('');
+  const [causa, setCausa] = useState('');
   const calculado = conContador && final !== '' ? Number(final) - Number(registro.contador_inicial) : null;
   const cerrar = useMutation({
     mutationFn: () => api.post<{ volumen_producido: string; segundos_totales: number; segundos_detenido: number; unidad: string; golpes_brutos: string | null; produccion_bruta: string | null; segundos_marcha: number | null }>(`/produccion/registros/${registro.id}/cerrar`, {
       contador_final: conContador && final !== '' ? Number(final) : null, volumen_producido: !conContador && volumen !== '' ? Number(volumen) : null, observaciones: obs,
+      piezas_rechazadas: rechazo !== '' ? Number(rechazo) : null, causa_rechazo: rechazo !== '' && Number(rechazo) > 0 ? causa : '',
     }),
     onSuccess: (r) => alGuardar(r.golpes_brutos !== null
       ? `Registro cerrado. Producción bruta: ${cifra(r.golpes_brutos)} golpes = ${cifra(r.produccion_bruta)} bandejas en ${duracion(r.segundos_marcha ?? 0)} de marcha (detenido ${duracion(r.segundos_detenido)}).`
@@ -347,6 +350,15 @@ function CerrarRegistro({ maquina, registro, alCerrar, alGuardar }: { maquina: M
             <input id="c-vol" type="number" min="0" step="any" inputMode="decimal" required={!porGpm} value={volumen} onChange={(e) => setVolumen(e.target.value)} />
             {porGpm && <small style={{ color: 'var(--gris-3)' }}>Vacío = se registra la producción bruta calculada en bandejas.</small>}</div>
         )}
+        <div className="rejilla">
+          <div className="campo"><label htmlFor="c-rech">Rechazo del turno ({porGpm ? 'bandejas' : registro.unidad})</label>
+            <input id="c-rech" type="number" min="0" step="any" inputMode="decimal" value={rechazo} onChange={(e) => setRechazo(e.target.value)} placeholder="0" />
+            <small style={{ color: 'var(--gris-3)' }}>No conformes. Da la calidad del OEE.</small></div>
+          {rechazo !== '' && Number(rechazo) > 0 && (
+            <div className="campo"><label htmlFor="c-causa">Causa del rechazo</label>
+              <input id="c-causa" maxLength={300} value={causa} onChange={(e) => setCausa(e.target.value)} placeholder="Ej.: bandejas deformes, humedad" /></div>
+          )}
+        </div>
         <div className="campo"><label htmlFor="c-obs">Observaciones</label><textarea id="c-obs" value={obs} onChange={(e) => setObs(e.target.value)} /></div>
         <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>La hora de término la registra el servidor. El tiempo detenido se descuenta automáticamente del tiempo efectivo.</p>
         <div className="acciones">
@@ -493,12 +505,13 @@ function CatalogoFormatos({ maquinas, alCerrar }: { maquinas: MaquinaPanel[]; al
       <div className="acciones" style={{ marginBottom: 10 }}><button className="btn" onClick={() => setEditando('nuevo')}>Nuevo formato</button></div>
       {formatos.isLoading ? <Cargando /> : formatos.error ? <MensajeError error={formatos.error} /> : (
         <div className="tabla-caja"><table>
-          <thead><tr><th>Formato</th><th>Bandejas por golpe</th><th>Colores</th><th>Máquinas</th><th></th></tr></thead>
+          <thead><tr><th>Formato</th><th>Bandejas por golpe</th><th>GPM nominal</th><th>Colores</th><th>Máquinas</th><th></th></tr></thead>
           <tbody>
             {formatos.data!.map((f) => (
               <tr key={f.id} style={f.activo ? undefined : { opacity: 0.55 }}>
                 <td><b>{f.nombre}</b>{!f.activo && ' (inactivo)'}</td>
                 <td>{f.piezas_por_golpe ? cifra(f.piezas_por_golpe) : 'Moldes de la máquina'}</td>
+                <td>{f.gpm_nominal ? cifra(f.gpm_nominal) : 'El de la máquina'}</td>
                 <td>{f.colores.join(', ') || '—'}</td>
                 <td>{f.maquinas.map(nombreMaq).filter(Boolean).join(', ') || '—'}</td>
                 <td><button className="btn secundario chico" onClick={() => setEditando(f)}>Editar</button></td>
@@ -514,13 +527,14 @@ function CatalogoFormatos({ maquinas, alCerrar }: { maquinas: MaquinaPanel[]; al
 function FormularioFormato({ formato, maquinas, alCerrar, alGuardar }: { formato: Formato | null; maquinas: MaquinaPanel[]; alCerrar: () => void; alGuardar: () => void }) {
   const [nombre, setNombre] = useState(formato?.nombre ?? '');
   const [piezas, setPiezas] = useState(formato?.piezas_por_golpe ? String(Number(formato.piezas_por_golpe)) : '');
+  const [nominal, setNominal] = useState(formato?.gpm_nominal ? String(Number(formato.gpm_nominal)) : '');
   const [colores, setColores] = useState(formato?.colores.join(', ') ?? '');
   const [sel, setSel] = useState<string[]>(formato?.maquinas ?? []);
   const [activo, setActivo] = useState(formato?.activo ?? true);
   const [desc, setDesc] = useState(formato?.descripcion ?? '');
   const guardar = useMutation({
     mutationFn: () => {
-      const cuerpo = { nombre, piezas_por_golpe: piezas, colores: colores.split(',').map((c) => c.trim()).filter(Boolean), maquinas: sel, activo, descripcion: desc };
+      const cuerpo = { nombre, piezas_por_golpe: piezas, gpm_nominal: nominal, colores: colores.split(',').map((c) => c.trim()).filter(Boolean), maquinas: sel, activo, descripcion: desc };
       return formato ? api.put(`/produccion/formatos/${formato.id}`, { ...cuerpo, codigo: formato.codigo }) : api.post('/produccion/formatos', cuerpo);
     },
     onSuccess: alGuardar,
@@ -538,6 +552,10 @@ function FormularioFormato({ formato, maquinas, alCerrar, alGuardar }: { formato
             <input id="ff-pz" type="number" min="0.01" step="any" inputMode="decimal" value={piezas} onChange={(e) => setPiezas(e.target.value)} placeholder="Moldes de la máquina" />
             <small style={{ color: 'var(--gris-3)' }}>Vacío = rigen los moldes de cada máquina.</small>
             {err.piezas_por_golpe && <span className="error">{err.piezas_por_golpe}</span>}</div>
+          <div className="campo"><label htmlFor="ff-nom-gpm">GPM nominal</label>
+            <input id="ff-nom-gpm" type="number" min="0.01" step="any" inputMode="decimal" value={nominal} onChange={(e) => setNominal(e.target.value)} placeholder="El de la máquina" />
+            <small style={{ color: 'var(--gris-3)' }}>Velocidad estándar de este formato para el rendimiento del OEE. Vacío = la de la máquina.</small>
+            {err.gpm_nominal && <span className="error">{err.gpm_nominal}</span>}</div>
         </div>
         <div className="campo"><label htmlFor="ff-col">Colores</label>
           <input id="ff-col" value={colores} onChange={(e) => setColores(e.target.value)} placeholder="Ej.: Gris, Verde, Violeta" />
