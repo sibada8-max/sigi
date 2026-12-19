@@ -25,6 +25,8 @@ export const rutasContratistas: FastifyPluginAsync = async (app) => {
   const { db } = app;
   const ver = exigirPermiso('admin.contratistas.gestionar', 'contratistas.revisar', 'supervision.panel', 'contratistas.trabajos.programar');
   const gestionar = exigirPermiso('admin.contratistas.gestionar');
+  // Activan al personal los supervisores de especialidad; prevención registra y corrige datos, pero no activa (Luis Sibada, 0.15.0).
+  const personal = exigirPermiso('contratistas.personal.habilitar', 'admin.contratistas.gestionar');
 
   app.get('/contratistas/empresas', { preHandler: ver }, async () =>
     db.selectFrom('empresa_contratista as e')
@@ -92,8 +94,10 @@ export const rutasContratistas: FastifyPluginAsync = async (app) => {
     });
   });
 
-  app.post('/contratistas/empresas/:id/trabajadores', { preHandler: gestionar }, async (req, reply) => {
-    const u = req.usuario!; const { id } = idParam.parse(req.params); const d = esquemaTrabajadorContratista.parse(req.body);
+  app.post('/contratistas/empresas/:id/trabajadores', { preHandler: personal }, async (req, reply) => {
+    const u = req.usuario!; const { id } = idParam.parse(req.params); const datos = esquemaTrabajadorContratista.parse(req.body);
+    // Sin el permiso de habilitar, la persona queda registrada inactiva hasta que un supervisor la active.
+    const d = { ...datos, activo: datos.activo && u.permisos.has('contratistas.personal.habilitar') };
     const r = await enTransaccion(db, u.id, async (trx) => {
       const e = await empresa(trx, id);
       if (await trx.selectFrom('trabajador_contratista').select('id').where('empresa_id', '=', id).where('rut', '=', d.rut).executeTakeFirst()) {
@@ -110,13 +114,14 @@ export const rutasContratistas: FastifyPluginAsync = async (app) => {
     return reply.status(201).send(r);
   });
 
-  app.put('/contratistas/empresas/:id/trabajadores/:tid', { preHandler: gestionar }, async (req) => {
+  app.put('/contratistas/empresas/:id/trabajadores/:tid', { preHandler: personal }, async (req) => {
     const u = req.usuario!; const { id, tid } = dosId.parse(req.params); const d = esquemaTrabajadorContratista.parse(req.body);
     return enTransaccion(db, u.id, async (trx) => {
       const t = await trx.selectFrom('trabajador_contratista').selectAll().where('id', '=', tid).where('empresa_id', '=', id).forUpdate().executeTakeFirst();
       if (!t) throw noEncontrado('Trabajador');
       if (d.rut !== t.rut) throw new ErrorSigi(400, 'VALIDACION', 'El RUT no se cambia: registre a la persona de nuevo', { campos: { rut: 'No se cambia' } });
       if (d.activo && !t.activo) {
+        if (!u.permisos.has('contratistas.personal.habilitar')) throw new ErrorSigi(403, 'SIN_PERMISO', 'Al personal contratista lo activa el supervisor de electrocontrol, mecánico o de matricería');
         const otra = await trx.selectFrom('trabajador_contratista as x').innerJoin('empresa_contratista as e', 'e.id', 'x.empresa_id').select('e.razon_social')
           .where('x.rut', '=', d.rut).where('x.activo', '=', true).executeTakeFirst();
         if (otra) throw new ErrorSigi(409, 'OTRA_EMPRESA', `Ese RUT figura activo en ${otra.razon_social}`, { campos: { rut: 'Activo en otra empresa' } });

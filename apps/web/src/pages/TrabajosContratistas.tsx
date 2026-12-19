@@ -92,6 +92,7 @@ export function TrabajosContratistas({ empresas }: { empresas: { id: string; raz
 function DialogoProgramar({ empresas, alCerrar, alCrear }: { empresas: { id: string; razon_social: string }[]; alCerrar: () => void;
   alCrear: (r: { id: string; codigo: string; codigo_acceso: string; acceso_vence_en: string }) => void }) {
   const qc = useQueryClient();
+  const { puede } = useSesion();
   const maquinas = useQuery({ queryKey: ['maquinas'], queryFn: () => api.get<Maquina[]>('/maquinas') });
   const tipos = useQuery({ queryKey: ['tipos-permiso'], queryFn: () => api.get<TipoPermiso[]>('/permisos-trabajo/tipos') });
   const ahora = new Date(Date.now() + 3600_000); ahora.setMinutes(0, 0, 0);
@@ -127,7 +128,11 @@ function DialogoProgramar({ empresas, alCerrar, alCrear }: { empresas: { id: str
             <select id="tc-resp" required value={d.responsable_id} onChange={(x) => setD({ ...d, responsable_id: x.target.value })}>
               <option value="">Elija quién recibe el código</option>
               {emp.data?.trabajadores.filter((w) => w.activo).map((w) => <option key={w.id} value={w.id}>{w.nombres} {w.apellidos}{w.induccion_vencida ? ' (inducción vencida)' : ''}</option>)}
-            </select>{e.responsable_id && <span className="error">{e.responsable_id}</span>}</div>
+            </select>{e.responsable_id && <span className="error">{e.responsable_id}</span>}
+            {emp.data && !emp.data.trabajadores.some((w) => w.activo) && <div className="alerta aviso">
+              {emp.data.trabajadores.length ? 'Todo el personal de esta empresa está inactivo. ' : 'Esta empresa no tiene personal registrado. '}
+              {puede('contratistas.personal.habilitar') ? 'Actívelo o agréguelo en ' : 'Pida al supervisor de electrocontrol, mecánico o de matricería que lo active en '}
+              <Link to={`/app/contratistas/${d.empresa_id}`}>la ficha de la empresa</Link>.</div>}</div>
         </div>
         <div className="campo"><label htmlFor="tc-maq">Máquina o instalación *</label>
           <select id="tc-maq" required value={d.maquina_id} onChange={(x) => { setD({ ...d, maquina_id: x.target.value }); setTarea(null); }}>

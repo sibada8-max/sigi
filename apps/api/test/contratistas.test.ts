@@ -41,11 +41,27 @@ describe('Registro de empresas contratistas y su personal (etapa 6)', () => {
     const t = await admin.post(`/api/contratistas/empresas/${eid}/trabajadores`, { rut: rt, nombres: 'Juan', apellidos: 'Pérez', cargo: 'Soldador', induccion_vigente_hasta: '2020-01-01' });
     expect(t.statusCode).toBe(201);
     expect((await admin.post(`/api/contratistas/empresas/${eid}/trabajadores`, { rut: rt, nombres: 'Juan', apellidos: 'Pérez' })).statusCode).toBe(409);
+    // Activa al personal el supervisor de especialidad, no prevención (Luis Sibada, 0.15.0); el supervisor no gestiona empresas.
+    const rp = rut(); const dp = { rut: rp, nombres: 'Rosa', apellidos: 'Díaz', induccion_vigente_hasta: '2030-12-31' };
+    const base = `/api/contratistas/empresas/${eid}/trabajadores`;
+    const nueva = await prev.c.post(base, { ...dp, activo: true });
+    expect(nueva.statusCode).toBe(201);
+    expect(nueva.json().activo).toBe(false);
+    const ruta = `${base}/${nueva.json().id}`;
+    expect((await prev.c.put(ruta, { ...dp, activo: true })).statusCode).toBe(403);
+    expect((await prev.c.put(ruta, { ...dp, cargo: 'Eléctrica', activo: false })).statusCode).toBe(200);
+    for (const rol of ['TECNICO_ELECTRICO', 'SUPERVISOR_TURNO']) expect((await (await clienteCon(app, [rol])).c.put(ruta, { ...dp, activo: true })).statusCode).toBe(403);
+    for (const rol of ['SUPERVISOR_ELECTRICO', 'SUPERVISOR_MECANICO', 'SUPERVISOR_MATRICERIA']) {
+      const sup = (await clienteCon(app, [rol])).c;
+      expect((await sup.put(ruta, { ...dp, activo: true })).json().activo).toBe(true);
+      expect((await sup.post(`/api/contratistas/empresas/${eid}/estado`, { estado: 'SUSPENDIDA', motivo: 'Prueba' })).statusCode).toBe(403);
+      expect((await prev.c.put(ruta, { ...dp, activo: false })).json().activo).toBe(false);
+    }
     // La misma persona no puede estar activa en otra empresa.
     const otra = (await admin.post('/api/contratistas/empresas', { rut: rut(), razon_social: 'Otra Ltda', contacto_nombre: 'Ana' })).json();
     expect((await admin.post(`/api/contratistas/empresas/${otra.id}/trabajadores`, { rut: rt, nombres: 'Juan', apellidos: 'Pérez' })).json().error.codigo).toBe('OTRA_EMPRESA');
     const det = (await prev.c.get(`/api/contratistas/empresas/${eid}`)).json();
-    expect(det.trabajadores[0]).toMatchObject({ rut: rt, induccion_vencida: true });
+    expect(det.trabajadores.find((w: { rut: string }) => w.rut === rt)).toMatchObject({ rut: rt, induccion_vencida: true });
     expect((await admin.post(`/api/contratistas/empresas/${eid}/estado`, { estado: 'SUSPENDIDA' })).statusCode).toBe(400);
     expect((await admin.post(`/api/contratistas/empresas/${eid}/estado`, { estado: 'SUSPENDIDA', motivo: 'Seguro vencido' })).json().estado).toBe('SUSPENDIDA');
     await expect(sql`INSERT INTO empresa_contratista (rut, razon_social, contacto_nombre) VALUES ('12345678-0', 'X', 'Y')`.execute(app.db)).rejects.toThrow();
