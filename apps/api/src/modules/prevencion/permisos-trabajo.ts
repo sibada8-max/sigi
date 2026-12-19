@@ -11,6 +11,7 @@ import { enTransaccion, type Db, type Trx } from '../../core/db';
 import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
+import { sugerenciaPermiso } from './sugerencia-permiso';
 import { aprobadoresPermisoTrabajo, crearNotificacion, publicarAviso, type MotivoDestino } from '../notificaciones/servicio';
 
 const idParam = z.object({ id: z.string().uuid() });
@@ -149,6 +150,13 @@ export const rutasPermisosTrabajo: FastifyPluginAsync = async (app) => {
     if (f.solicitud_id) q = q.where('p.solicitud_id', '=', f.solicitud_id);
     if (f.orden_id) q = q.where('p.orden_id', '=', f.orden_id);
     return q.orderBy(sql`CASE p.estado WHEN 'SOLICITADO' THEN 0 WHEN 'CORRECCION' THEN 1 WHEN 'AUTORIZADO' THEN 2 ELSE 3 END`).orderBy('p.solicitado_en', 'desc').limit(300).execute();
+  });
+
+  /** Propuesta de llenado automático del permiso desde la falla u orden (v0.12.0); no guarda nada. */
+  app.get('/permisos-trabajo/sugerencia', { preHandler: solicitar }, async (req) => {
+    const f = z.object({ solicitud_id: z.string().uuid().optional(), orden_id: z.string().uuid().optional(), maquina_id: z.string().uuid().optional(),
+      tipo_id: z.string().uuid().optional() }).parse(req.query);
+    return sugerenciaPermiso(db, req.usuario!, f);
   });
 
   app.get('/permisos-trabajo/:id', { preHandler: ver }, async (req) => {

@@ -225,15 +225,24 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
     }
     const maquinas = await exigirMaquinas(trx, u, d.maquinas);
     const tipos = [...new Set(d.tipos_permiso)];
-    if (tipos.length && (await trx.selectFrom('tipo_permiso_trabajo').select('id').where('id', 'in', tipos).where('activo', '=', true).execute()).length !== tipos.length) {
+    const filasTipo = tipos.length ? await trx.selectFrom('tipo_permiso_trabajo').select(['id', 'nombre', 'requisitos']).where('id', 'in', tipos).where('activo', '=', true).execute() : [];
+    if (filasTipo.length !== tipos.length) {
       throw new ErrorSigi(400, 'VALIDACION', 'Hay tipos de permiso inexistentes o inactivos', { campos: { tipos_permiso: 'Tipo inválido' } });
+    }
+    // N/A por tarea: solo medidas que existan en el tipo; las de un tipo no exigido se ignoran.
+    const na: Record<string, string[]> = {};
+    for (const t of filasTipo) {
+      const marcadas = [...new Set(d.requisitos_na[t.id] ?? [])];
+      const ajenas = marcadas.filter((r) => !t.requisitos.includes(r));
+      if (ajenas.length) throw new ErrorSigi(400, 'VALIDACION', `«${ajenas[0]}» no es una medida de control de ${t.nombre}`, { campos: { requisitos_na: 'Medida inexistente' } });
+      if (marcadas.length) na[t.id] = marcadas;
     }
     const puntos = [...new Set(d.puntos)];
     if (puntos.length && (!maquinas.length || (await trx.selectFrom('punto_aislamiento').select('id').where('id', 'in', puntos).where('activo', '=', true)
       .where('maquina_id', 'in', maquinas).execute()).length !== puntos.length)) {
       throw new ErrorSigi(400, 'VALIDACION', 'Los puntos a bloquear deben ser puntos activos de las máquinas del procedimiento', { campos: { puntos: 'Punto inválido' } });
     }
-    return { maquinas, tipos, puntos };
+    return { maquinas, tipos, puntos, na };
   }
   const camposProcedimiento = (d: z.infer<typeof esquemaProcedimiento>) => ({
     nombre_actividad: d.nombre_actividad, descripcion: d.descripcion ?? null, equipos: d.equipos ?? null, herramientas: d.herramientas ?? null,
@@ -241,12 +250,12 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
     condiciones_seguridad: d.condiciones_seguridad ?? null, responsables: d.responsables ?? null, archivo_id: d.archivo_id ?? null, matriz_familia_id: d.matriz_familia_id ?? null,
     energias: d.energias,
   });
-  async function guardarMaquinasProcedimiento(trx: Trx, id: string, v: { maquinas: string[]; tipos: string[]; puntos: string[] }) {
+  async function guardarMaquinasProcedimiento(trx: Trx, id: string, v: { maquinas: string[]; tipos: string[]; puntos: string[]; na: Record<string, string[]> }) {
     await trx.deleteFrom('procedimiento_punto').where('procedimiento_id', '=', id).execute();
     await trx.deleteFrom('procedimiento_tipo_permiso').where('procedimiento_id', '=', id).execute();
     await trx.deleteFrom('procedimiento_maquina').where('procedimiento_id', '=', id).execute();
     if (v.maquinas.length) await trx.insertInto('procedimiento_maquina').values(v.maquinas.map((m) => ({ procedimiento_id: id, maquina_id: m }))).execute();
-    if (v.tipos.length) await trx.insertInto('procedimiento_tipo_permiso').values(v.tipos.map((t) => ({ procedimiento_id: id, tipo_permiso_id: t }))).execute();
+    if (v.tipos.length) await trx.insertInto('procedimiento_tipo_permiso').values(v.tipos.map((t) => ({ procedimiento_id: id, tipo_permiso_id: t, requisitos_na: v.na[t] ?? [] }))).execute();
     if (v.puntos.length) await trx.insertInto('procedimiento_punto').values(v.puntos.map((p) => ({ procedimiento_id: id, punto_id: p }))).execute();
   }
 
@@ -307,7 +316,7 @@ export const rutasPrevencion: FastifyPluginAsync = async (app) => {
         secuencia: p.secuencia, medidas_preventivas: p.medidas_preventivas, condiciones_seguridad: p.condiciones_seguridad, responsables: p.responsables,
         archivo_id: p.archivo_id, matriz_familia_id: p.matriz_familia_id, energias: p.energias }).returningAll().executeTakeFirstOrThrow();
       await sql`INSERT INTO procedimiento_maquina (procedimiento_id, maquina_id) SELECT ${n.id}, maquina_id FROM procedimiento_maquina WHERE procedimiento_id = ${id}`.execute(trx);
-      await sql`INSERT INTO procedimiento_tipo_permiso (procedimiento_id, tipo_permiso_id) SELECT ${n.id}, tipo_permiso_id FROM procedimiento_tipo_permiso WHERE procedimiento_id = ${id}`.execute(trx);
+      await sql`INSERT INTO procedimiento_tipo_permiso (procedimiento_id, tipo_permiso_id, requisitos_na) SELECT ${n.id}, tipo_permiso_id, requisitos_na FROM procedimiento_tipo_permiso WHERE procedimiento_id = ${id}`.execute(trx);
       await sql`INSERT INTO procedimiento_punto (procedimiento_id, punto_id) SELECT ${n.id}, pp.punto_id FROM procedimiento_punto pp
                   JOIN punto_aislamiento pa ON pa.id = pp.punto_id AND pa.activo WHERE pp.procedimiento_id = ${id}`.execute(trx);
       await registrarEvento(trx, { tipo: 'PROCEDIMIENTO_NUEVA_VERSION', usuarioId: u.id, entidad: 'procedimiento_trabajo', entidadId: n.id, observaciones: `${p.codigo} v${n.version} (borrador)`, ip: req.ip });

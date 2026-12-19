@@ -2,6 +2,20 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.12.0] Llenado automático de permisos · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): "La idea es agilizar el llenado de los permisos; quiero que la mayor parte de la información se coloque en automático." Para las preguntas de seguridad eligió "N/A por tarea + botón todas SÍ". Las firmas siguen siendo con la clave o el PIN de cada persona ("Las firmas serán sustituidas por las claves de los usuarios"); ningún control anterior se quita y prevención sigue autorizando cada permiso.
+
+### Agregado
+- **N/A por tarea tipo** (migración 023, `procedimiento_tipo_permiso.requisitos_na`): en el procedimiento, por cada permiso que exige, prevención marca una vez las medidas de control que no aplican. Solo se aceptan medidas que existan en el tipo; la nueva versión las conserva.
+- **Solicitud prellenada** (`GET /permisos-trabajo/sugerencia`): al abrir el permiso desde una orden o falla, SIGI completa el trabajo a realizar (título y descripción de la orden o la falla), el lugar exacto (máquina, ubicación, nave y área), inicio y término (fecha y hora de la orden y su duración; en fallas, desde ahora), el departamento del solicitante, personal propio o contratista con la empresa, los trabajadores (responsable y ejecutores de la orden o técnicos de la falla), el N° APTS de otro permiso del mismo trabajo, el tipo de permiso que la tarea exige y aún falta pedir, las N/A de la tarea y el examen que cada trabajador declaró la última vez para ese tipo. El aviso "SIGI completó solo: …" dice qué se llenó; todo se puede corregir.
+- **Botón "Confirmar todas SÍ"** en las medidas de control del permiso y en la metodología del verificador LOTO: marca SÍ en las que falten y mantiene las N/A. La persona lo confirma en terreno con su clave.
+- **Verificador LOTO**: si quien declara los bloqueos no indica área solicitante ni empresa, SIGI pone el área y la nave de la máquina, y EE.CC. cuando es trabajo de contratista (si no, Planta).
+- La hoja impresa del permiso dice "Firmado con clave en SIGI" en cada firma.
+
+### Pruebas
+- `test/llenado-automatico.test.ts` y verificación del encabezado automático en `loto-candados.test.ts`. 131 pruebas pasan; typecheck sin errores.
+
 ## [0.11.0] Permisos de trabajo y verificador LOTO según los formatos de prevención · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): que los permisos de SIGI sigan los formatos en papel que usa prevención de riesgos de CHIMOLSA ("Permisos y verificadores 3.xlsx" y "Verificador Operacional - LOTO.pdf", V 0.2). Luis eligió "Sí, todo como en el papel"; prevención sigue firmando siempre y ningún control anterior se quita. Prevención usa las dos versiones (permiso de trabajo CHIMOLSA y verificador operacional CMPC 2024) "cada uno dependiendo el trabajo": quedan como tipos separados.

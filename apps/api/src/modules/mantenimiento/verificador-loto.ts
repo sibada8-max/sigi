@@ -17,8 +17,24 @@ const NOMBRES_FIRMA = { SUPERVISOR_TRABAJO: 'Supervisor de trabajo', SOLICITANTE
 
 /** Datos del verificador que se guardan al declarar los bloqueos terminados (metodología obligatoria, encabezado opcional). */
 export function datosVerificador(d: { metodologia: RespuestaLoto[]; area_solicitante?: string | null; empresa?: 'PLANTA' | 'EECC' | null },
-  p: { area_solicitante?: string | null; empresa?: 'PLANTA' | 'EECC' | null }) {
-  return { metodologia: JSON.stringify(d.metodologia), area_solicitante: d.area_solicitante ?? p.area_solicitante ?? null, empresa: d.empresa ?? p.empresa ?? null };
+  p: { area_solicitante?: string | null; empresa?: 'PLANTA' | 'EECC' | null }, auto?: { area_solicitante: string | null; empresa: 'PLANTA' | 'EECC' }) {
+  return { metodologia: JSON.stringify(d.metodologia), area_solicitante: d.area_solicitante ?? p.area_solicitante ?? auto?.area_solicitante ?? null,
+    empresa: d.empresa ?? p.empresa ?? auto?.empresa ?? null };
+}
+
+/**
+ * Encabezado automático del verificador (v0.12.0): área solicitante = área y nave de la máquina; empresa = EE.CC. si el
+ * bloqueo es de una orden de contratista (o hay candados de trabajadores contratistas), si no Planta. Se usa cuando quien
+ * declara los bloqueos no lo indica; se puede corregir después en "Área y empresa".
+ */
+export async function encabezadoLotoAuto(trx: Trx | Db, p: { id: string; maquina_id: string; orden_id: string | null }) {
+  const m = await trx.selectFrom('maquina as m').innerJoin('area as a', 'a.id', 'm.area_id').innerJoin('nave as n', 'n.id', 'a.nave_id')
+    .select(['a.nombre as area', 'n.nombre as nave']).where('m.id', '=', p.maquina_id).executeTakeFirst();
+  const eecc = await sql<{ x: boolean }>`SELECT (
+      EXISTS (SELECT 1 FROM orden_trabajo o WHERE o.tipo = 'CONTRATISTA' AND (o.id = ${p.orden_id}::uuid
+              OR o.id IN (SELECT x.orden_id FROM permiso_loto_orden x WHERE x.permiso_loto_id = ${p.id}::uuid)))
+      OR EXISTS (SELECT 1 FROM loto_candado_personal c WHERE c.permiso_loto_id = ${p.id}::uuid AND c.trabajador_contratista_id IS NOT NULL)) AS x`.execute(trx);
+  return { area_solicitante: m ? (m.area === m.nave ? m.area : `${m.area} (${m.nave})`) : null, empresa: eecc.rows[0]?.x ? 'EECC' as const : 'PLANTA' as const };
 }
 
 async function permisoVisible(trx: Trx | Db, u: UsuarioSesion, id: string, bloquear = false) {

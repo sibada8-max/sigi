@@ -246,7 +246,7 @@ export interface ProcedimientoTrabajoT extends DocumentoVersionado {
   archivo_id: string | null; matriz_familia_id: string | null; energias: Generated<string[]>;
 }
 export interface ProcedimientoMaquinaT { procedimiento_id: string; maquina_id: string }
-export interface ProcedimientoTipoPermisoT { procedimiento_id: string; tipo_permiso_id: string }
+export interface ProcedimientoTipoPermisoT { procedimiento_id: string; tipo_permiso_id: string; requisitos_na: Generated<string[]> }
 export interface ProcedimientoPuntoT { procedimiento_id: string; punto_id: string }
 export interface TrabajoContratistaTipoPermisoT { trabajo_id: string; tipo_permiso_id: string; origen: Generated<'PROCEDIMIENTO' | 'SUPERVISOR'>; permiso_trabajo_id: string | null }
 export interface MaquinaFichaLotoT {

@@ -39,7 +39,7 @@ export function ImprimirPermisoTrabajo() {
           {p.trabajadores.length === 0 && <tr><td colSpan={5} className="vacio">Sin trabajadores internos registrados.</td></tr>}
           {p.trabajadores.map((t) => (
             <tr key={t.id}><td colSpan={2}>{t.nombre}</td><td>{t.cargo ?? ''}</td><td className="centro">{t.examen === null ? '' : t.examen ? 'Sí' : 'No'}</td>
-              <td>{t.firmado_en ? `Firmado en SIGI ${fechaHora(t.firmado_en)}` : ''}</td></tr>
+              <td>{t.firmado_en ? `Firmado con clave en SIGI ${fechaHora(t.firmado_en)}` : ''}</td></tr>
           ))}
           {p.declaracion_trabajador && <tr><td colSpan={5} className="nota-formato">"{p.declaracion_trabajador}"</td></tr>}
 
@@ -61,9 +61,9 @@ export function ImprimirPermisoTrabajo() {
           <tr><th colSpan={5} className="seccion">AUTORIZACIÓN INICIO FAENA</th></tr>
           {p.firmas_formato.map((f) => {
             const x = firma(f.rol);
-            return <tr key={f.rol}><th colSpan={2}>{f.etiqueta}</th><td colSpan={2}>{x?.nombre ?? ''}</td><td>{x ? `Firmado en SIGI ${fechaHora(x.firmado_en)}` : ''}</td></tr>;
+            return <tr key={f.rol}><th colSpan={2}>{f.etiqueta}</th><td colSpan={2}>{x?.nombre ?? ''}</td><td>{x ? `Firmado con clave en SIGI ${fechaHora(x.firmado_en)}` : ''}</td></tr>;
           })}
-          <tr><th colSpan={2}>Prevención de riesgos</th><td colSpan={2}>{p.autorizado_por_nombre ?? ''}</td><td>{p.autorizado_en ? `Firmado en SIGI ${fechaHora(p.autorizado_en)} · vigente hasta ${fechaHora(p.autorizado_hasta)}` : ''}</td></tr>
+          <tr><th colSpan={2}>Prevención de riesgos</th><td colSpan={2}>{p.autorizado_por_nombre ?? ''}</td><td>{p.autorizado_en ? `Firmado con clave en SIGI ${fechaHora(p.autorizado_en)} · vigente hasta ${fechaHora(p.autorizado_hasta)}` : ''}</td></tr>
           {p.observaciones_prevencion && <tr><td colSpan={5}>Observaciones de prevención: {p.observaciones_prevencion}</td></tr>}
 
           <tr><th colSpan={3} className="seccion">VERIFICACIÓN FINAL</th><th className="seccion">Respuesta</th><th className="seccion" /></tr>
@@ -73,7 +73,7 @@ export function ImprimirPermisoTrabajo() {
           })}
           <tr><td colSpan={5} className="nota-formato">(De haber ocurrido algún incidente se debe informar.)</td></tr>
           <tr><th colSpan={2}>Nombre y firma de quien cierra el permiso</th><td colSpan={2}>{p.estado === 'CERRADO' ? p.cerrado_por_nombre : ''}</td>
-            <td>{p.estado === 'CERRADO' ? `Firmado en SIGI ${fechaHora(p.cerrado_en)}` : ''}</td></tr>
+            <td>{p.estado === 'CERRADO' ? `Firmado con clave en SIGI ${fechaHora(p.cerrado_en)}` : ''}</td></tr>
           {p.observaciones_cierre && p.estado === 'CERRADO' && <tr><td colSpan={5}>Observaciones: {p.observaciones_cierre}</td></tr>}
         </tbody>
       </table>

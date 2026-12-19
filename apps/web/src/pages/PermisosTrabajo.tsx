@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, fechaHora } from '../lib/api';
@@ -194,6 +194,12 @@ function DialogoTipo({ t, alCerrar }: { t: TipoPermiso | null; alCerrar: () => v
 }
 
 interface Persona { id: string; nombres: string; apellidos: string }
+interface Sugerencia {
+  descripcion: string | null; ubicacion: string | null; inicio: string | null; fin: string | null; trabajadores_ids: string[];
+  departamento_solicitante: string | null; personal: 'PROPIO' | 'CONTRATISTA'; empresa_contratista: string | null; n_apts: string | null;
+  tarea: { tipos_permiso: { id: string; nombre: string; requisitos_na: string[]; pedido: boolean }[] } | null;
+  tipo_sugerido: string | null; requisitos_na: string[]; examenes: Record<string, boolean>;
+}
 
 /** Solicitud (o corrección) de un permiso de trabajo; asociado a una falla u orden cuando se abre desde ella. */
 export function DialogoPermiso({ solicitudId, ordenId, maquinaId, permiso, alCerrar }: {
@@ -215,12 +221,43 @@ export function DialogoPermiso({ solicitudId, ordenId, maquinaId, permiso, alCer
     empresa_contratista: permiso?.empresa_contratista ?? '', otra_medida: permiso?.otra_medida ?? '' });
   const [docs, setDocs] = useState<{ f: File; descripcion: string }[]>([]);
   const tipo = tipos.data?.find((t) => t.id === d.tipo_id);
+  // Llenado automático (v0.12.0): SIGI propone lo que ya sabe de la falla u orden; el solicitante revisa y firma.
+  const origen = new URLSearchParams(Object.entries({ solicitud_id: solicitudId, orden_id: ordenId, maquina_id: maquinaId }).filter((x): x is [string, string] => !!x[1]));
+  if (d.tipo_id) origen.set('tipo_id', d.tipo_id);
+  const sug = useQuery({ queryKey: ['permiso-sugerencia', origen.toString()], queryFn: () => api.get<Sugerencia>(`/permisos-trabajo/sugerencia?${origen.toString()}`),
+    enabled: !permiso && !!(solicitudId || ordenId || maquinaId), staleTime: 60_000 });
+  const base = useRef(false); const tipoAplicado = useRef<string | null>(null);
+  const [auto, setAuto] = useState<string[]>([]);
+  useEffect(() => {
+    const x = sug.data; if (!x || permiso) return;
+    if (!base.current) {
+      base.current = true;
+      const hecho: string[] = [];
+      setD((v) => ({ ...v, tipo_id: v.tipo_id || x.tipo_sugerido || '', descripcion: v.descripcion || x.descripcion || '', ubicacion: v.ubicacion || x.ubicacion || '',
+        inicio: x.inicio ? aLocal(new Date(x.inicio)) : v.inicio, fin: x.fin ? aLocal(new Date(x.fin)) : v.fin }));
+      if (x.descripcion) hecho.push('trabajo'); if (x.ubicacion) hecho.push('lugar'); if (x.inicio) hecho.push('fechas');
+      if (x.tipo_sugerido) hecho.push('tipo de permiso de la tarea');
+      setEnc((v) => ({ ...v, n_apts: v.n_apts || x.n_apts || '', departamento_solicitante: v.departamento_solicitante || x.departamento_solicitante || '',
+        personal: x.personal, empresa_contratista: v.empresa_contratista || x.empresa_contratista || '' }));
+      if (x.departamento_solicitante) hecho.push('departamento'); if (x.n_apts) hecho.push('N° APTS');
+      if (x.trabajadores_ids.length) { setEquipo(x.trabajadores_ids); hecho.push('trabajadores'); }
+      setAuto(hecho);
+    }
+    if (d.tipo_id && tipoAplicado.current !== d.tipo_id && origen.get('tipo_id') === d.tipo_id) {
+      tipoAplicado.current = d.tipo_id;
+      if (x.requisitos_na.length) setResp(Object.fromEntries(x.requisitos_na.map((r) => [r, 'NA' as const])));
+      if (Object.keys(x.examenes).length) setExamenes((v) => ({ ...x.examenes, ...v }));
+    }
+  }, [sug.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sinResponder = (tipo?.requisitos ?? []).filter((r) => !resp[r]).length;
+  const naDeTarea = sug.data?.requisitos_na.length ?? 0;
   const m = useMutation({
     mutationFn: async () => {
       const archivos = [];
       for (const x of docs) archivos.push({ archivo_id: await subirDocumento(x.f), descripcion: x.descripcion });
       const cuerpo = { descripcion: d.descripcion, ubicacion: d.ubicacion || null, inicio_previsto: new Date(d.inicio).toISOString(), fin_previsto: new Date(d.fin).toISOString(),
-        requisitos: (tipo?.requisitos ?? []).map((r) => ({ requisito: r, respuesta: resp[r] ?? null })), trabajadores_ids: equipo, archivos,
+        requisitos: (tipo?.requisitos ?? []).map((r) => ({ requisito: r, respuesta: resp[r] ?? null })),
+        trabajadores_ids: equipo.filter((k) => personas.data?.some((x) => x.id === k)), archivos,
         examenes: tipo?.examen_trabajador ? examenes : {}, n_apts: enc.n_apts || null, departamento_solicitante: enc.departamento_solicitante || null,
         personal: enc.personal, empresa_contratista: enc.empresa_contratista || null, otra_medida: enc.otra_medida || null };
       return permiso ? api.put(`/permisos-trabajo/${permiso.id}`, cuerpo)
@@ -234,6 +271,7 @@ export function DialogoPermiso({ solicitudId, ordenId, maquinaId, permiso, alCer
       <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
         {permiso?.correccion_motivo && permiso.estado === 'CORRECCION' && <div className="alerta aviso">Prevención pidió: {permiso.correccion_motivo}</div>}
         <MensajeError error={m.error} />
+        {auto.length > 0 && <div className="alerta info">SIGI completó solo: {auto.join(', ')}. Revise y corrija si algo no corresponde.</div>}
         <div className="campo"><label htmlFor="pt-tipo">Tipo de permiso *</label>
           <select id="pt-tipo" required disabled={!!permiso} value={d.tipo_id} onChange={(x) => { setD({ ...d, tipo_id: x.target.value }); setResp({}); }}>
             <option value="">Elija el tipo</option>{tipos.data?.filter((t) => t.activo || t.id === d.tipo_id).map((t) => <option key={t.id} value={t.id}>{t.nombre}{t.exige_loto ? ' (exige LOTO)' : ''}</option>)}
@@ -258,6 +296,13 @@ export function DialogoPermiso({ solicitudId, ordenId, maquinaId, permiso, alCer
         </div>
         {tipo && tipo.requisitos.length > 0 && (
           <fieldset className="campo"><legend>Medidas de control (responda SÍ o N/A en cada una)</legend>
+            {naDeTarea > 0 && <p style={{ margin: '0 0 6px', fontSize: '0.85rem' }}>Prevención dejó {naDeTarea} medida{naDeTarea === 1 ? '' : 's'} en N/A para esta tarea.</p>}
+            <div className="acciones" style={{ marginBottom: 6 }}>
+              <button type="button" className="btn secundario chico" disabled={sinResponder === 0}
+                onClick={() => setResp({ ...Object.fromEntries((tipo?.requisitos ?? []).map((r) => [r, 'SI' as const])), ...Object.fromEntries(Object.entries(resp).filter(([, v]) => v === 'NA')) })}>
+                Confirmar todas SÍ{sinResponder ? ` (${sinResponder} sin responder)` : ''}</button>
+              <small style={{ color: 'var(--gris-3)' }}>Marca SÍ en las que falten; las N/A se mantienen. Confírmelo en terreno: su clave lo respalda.</small>
+            </div>
             <table className="medidas"><tbody>{tipo.requisitos.map((r, i) => (
               <tr key={r}><td>{i + 1}. {r}</td>
                 <td><label className="casilla"><input type="radio" name={`req-${i}`} checked={resp[r] === 'SI'} onChange={() => setResp({ ...resp, [r]: 'SI' })} /> SÍ</label></td>
