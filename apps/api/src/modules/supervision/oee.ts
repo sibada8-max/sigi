@@ -85,7 +85,7 @@ export const rutasOee: FastifyPluginAsync = async (app) => {
       nave_id: z.string().uuid().optional(), maquina_id: z.string().uuid().optional(),
     }).parse(req.query);
     const maquinas = await consultaMaquinas(db, u).clearSelect()
-      .select(['m.id', 'm.nombre', 'm.codigo', 'm.produccion_por_gpm', 'm.gpm_nominal', 'nv.id as nave_id', 'nv.nombre as nave', 'pl.id as planta_id', 'pl.oee_base'])
+      .select(['m.id', 'm.nombre', 'm.codigo', 'm.produccion_por_gpm', 'm.gpm_nominal', 'm.unidad_velocidad', 'nv.id as nave_id', 'nv.nombre as nave', 'pl.id as planta_id', 'pl.oee_base'])
       .select(sql<boolean>`m.produccion_por_gpm AND (m.gpm_nominal IS NOT NULL OR EXISTS (SELECT 1 FROM formato_maquina fm JOIN formato_fabricacion ff ON ff.id = fm.formato_id
                              WHERE fm.maquina_id = m.id AND ff.activo AND ff.gpm_nominal IS NOT NULL))`.as('aplica_oee'))
       .$if(!!f.nave_id, (q) => q.where('nv.id', '=', f.nave_id!)).$if(!!f.maquina_id, (q) => q.where('m.id', '=', f.maquina_id!))
@@ -122,7 +122,7 @@ export const rutasOee: FastifyPluginAsync = async (app) => {
     const porMaquinaDias = agrupar(dias, (x) => x.maquina_id);
     const porMaquina = maquinas.map((m) => {
       const xs = porMaquinaDias.get(m.id) ?? [];
-      return { maquina_id: m.id, maquina: m.nombre, nave: m.nave, produccion_por_gpm: m.produccion_por_gpm, gpm_nominal: m.gpm_nominal == null ? null : Number(m.gpm_nominal),
+      return { maquina_id: m.id, maquina: m.nombre, nave: m.nave, produccion_por_gpm: m.produccion_por_gpm, gpm_nominal: m.gpm_nominal == null ? null : Number(m.gpm_nominal), unidad_velocidad: m.unidad_velocidad,
         aplica_oee: !!m.aplica_oee, dia: indicadores(xs.filter(delDia)), mes: indicadores(xs) };
     });
     const porTurno = [...agrupar(franjas, (x) => x.turno)].map(([turno, xs]) => {

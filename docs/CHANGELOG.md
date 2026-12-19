@@ -2,7 +2,11 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
-## [0.13.1] Supervisores de electrocontrol y mecánico pueden asignar formatos · 2026-12-19
+## [0.13.1] Ciclos por minuto en las TPM, panel por naves y formatos para supervisores · 2026-12-19
+
+### Agregado
+- **Ciclos por minuto (CPM)**: cada máquina indica si su velocidad se mide en golpes (GPM) o ciclos por minuto (Administración → Máquinas). Las TPM 1 y 2 quedan en ciclos (Luis: en las TPM la producción se mide por ciclos por minuto). El cálculo de producción bruta y del OEE es el mismo; cambian los textos (CPM, ciclos, bandejas por ciclo).
+- **Panel de producción agrupado por nave** (Nave 1, Nave 2, Módulo de conversión). Nueva columna `nave.orden` (migración 026), editable en Administración → Plantas, naves y áreas ("Orden en pantalla"); la migración deja Nave 1 = 10, Nave 2 = 20 y el resto = 100.
 
 ### Corregido
 - Migración 026: los supervisores de electrocontrol y mecánico reciben "Crear formatos de fabricación y asignarlos a las máquinas", que su perfil ya definía pero la migración 016 (v0.7.0) no les dio en bases existentes. Quedan iguales al supervisor de matricería (pedido de Luis).

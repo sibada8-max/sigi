@@ -6,6 +6,7 @@ import { api, ErrorApi, fechaHora } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import { Cargando, MensajeError, Modal, erroresDeCampo } from '../components/ui';
 import { DialogoPuesta } from './Atencion';
+import { unidadVelocidad } from '@sigi/shared';
 
 interface Registro {
   id: string; hora_inicio: string; contador_inicial: string | null; unidad: string; nombres: string; apellidos: string; segundos_totales: number; segundos_detenido: number;
@@ -19,7 +20,7 @@ interface MaquinaPanel {
   estado: 'DETENIDA' | 'RESTRINGIDA' | 'CON_SOLICITUD' | 'EN_PRODUCCION' | 'SIN_REGISTRO';
   registro_abierto: Registro | null; detencion_abierta: Detencion | null; fallas_abiertas: FallaAbierta[];
   solicitudes_abiertas: SolicitudAbierta[]; ultimo_contador: string | null;
-  produccion_por_gpm: boolean; piezas_por_golpe: string;
+  produccion_por_gpm: boolean; piezas_por_golpe: string; unidad_velocidad: 'GOLPES' | 'CICLOS'; nave_id: string;
   formato_actual: { id: string; nombre: string; piezas_por_golpe: string | null; color: string | null; desde: string; nombres: string; apellidos: string } | null;
 }
 interface Formato { id: string; codigo: string; nombre: string; piezas_por_golpe: string | null; gpm_nominal: string | null; colores: string[]; descripcion: string | null; activo: boolean; maquinas: string[] }
@@ -74,6 +75,9 @@ export function Produccion() {
   if (panel.isLoading) return <Cargando />;
   if (panel.error) return <MensajeError error={panel.error} />;
   const maquinas = panel.data!.maquinas;
+  // Máquinas agrupadas por nave, en el orden de las naves que entrega el servidor.
+  const naves: [string, MaquinaPanel[]][] = [];
+  for (const m of maquinas) { const g = naves.find(([n]) => n === m.nave); if (g) g[1].push(m); else naves.push([m.nave, [m]]); }
 
   return (
     <div>
@@ -88,8 +92,11 @@ export function Produccion() {
       </div>
       {aviso && <div className="alerta ok">{aviso} <button className="btn secundario chico" onClick={() => setAviso(null)}>Cerrar</button></div>}
       {maquinas.length === 0 && <div className="vacio">No tiene máquinas asignadas. Solicite al administrador que configure su alcance.</div>}
+      {naves.map(([nave, lista]) => (
+      <section key={nave} aria-labelledby={`nave-${nave}`}>
+      {naves.length > 1 && <h2 id={`nave-${nave}`} className="titulo-nave">{nave}</h2>}
       <div className="tarjetas-maquina panel-produccion">
-        {maquinas.map((m) => {
+        {lista.map((m) => {
           const est = ESTADOS[m.estado];
           const reg = m.registro_abierto;
           const det = m.detencion_abierta;
@@ -105,7 +112,7 @@ export function Produccion() {
                   Fabricando: {m.formato_actual
                     ? <b>{m.formato_actual.nombre}{m.formato_actual.color ? ` ${m.formato_actual.color}` : ''}</b>
                     : <span style={{ color: 'var(--gris-3)' }}>sin formato asignado</span>}
-                  {' · '}{cifra(m.formato_actual?.piezas_por_golpe ?? m.piezas_por_golpe)} bandejas por golpe
+                  {' · '}{cifra(m.formato_actual?.piezas_por_golpe ?? m.piezas_por_golpe)} bandejas por {unidadVelocidad(m.unidad_velocidad).singular}
                 </div>
               )}
 
@@ -141,10 +148,10 @@ export function Produccion() {
                   <div>Tiempo: <span className="mono">{duracion(transcurrido(reg.hora_inicio))}</span>{reg.contador_inicial !== null && <> · Contador inicial {Number(reg.contador_inicial)}</>}</div>
                   {m.produccion_por_gpm && (reg.gpm_actual ? (
                     <div className="gpm-en-curso">
-                      <div><b className="mono">{cifra(reg.gpm_actual)} GPM</b> × {cifra(reg.piezas_actual)} bandejas por golpe desde {hhmm(reg.gpm_desde!)}</div>
-                      <div>Producción bruta del registro: <b>{cifra(reg.golpes_en_curso)} golpes</b> = <b>{cifra(reg.piezas_en_curso)} bandejas</b></div>
+                      <div><b className="mono">{cifra(reg.gpm_actual)} {unidadVelocidad(m.unidad_velocidad).sigla}</b> × {cifra(reg.piezas_actual)} bandejas por {unidadVelocidad(m.unidad_velocidad).singular} desde {hhmm(reg.gpm_desde!)}</div>
+                      <div>Producción bruta del registro: <b>{cifra(reg.golpes_en_curso)} {unidadVelocidad(m.unidad_velocidad).plural}</b> = <b>{cifra(reg.piezas_en_curso)} bandejas</b></div>
                     </div>
-                  ) : <div className="alerta error" style={{ marginTop: 6 }}>Falta informar los golpes por minuto de la máquina.</div>)}
+                  ) : <div className="alerta error" style={{ marginTop: 6 }}>Falta informar los {unidadVelocidad(m.unidad_velocidad).nombre} de la máquina.</div>)}
                 </div>
               )}
 
@@ -152,7 +159,7 @@ export function Produccion() {
                 {puede('falla.registrar') && <button className="btn peligro" onClick={() => setFallaEn(m)}>Notificar falla</button>}
                 {puede('produccion.registrar') && (reg
                   ? <>
-                    {m.produccion_por_gpm && <button className="btn secundario" onClick={() => setGpmEn(m)}>{reg.gpm_actual ? 'Cambiar GPM' : 'Informar GPM'}</button>}
+                    {m.produccion_por_gpm && <button className="btn secundario" onClick={() => setGpmEn(m)}>{reg.gpm_actual ? 'Cambiar' : 'Informar'} {unidadVelocidad(m.unidad_velocidad).sigla}</button>}
                     <button className="btn" onClick={() => setCierreEn(m)}>Cerrar registro</button>
                   </>
                   : <button className="btn" onClick={() => setInicioEn(m)}>Iniciar registro</button>)}
@@ -165,6 +172,8 @@ export function Produccion() {
           );
         })}
       </div>
+      </section>
+      ))}
 
       {fallaEn && <NotificarFalla maquinas={maquinas} inicial={fallaEn} alCerrar={() => setFallaEn(null)}
         alGuardar={(msg) => { setFallaEn(null); setAviso(msg); void refrescar(); }} />}
@@ -292,7 +301,7 @@ function IniciarRegistro({ maquina, alCerrar, alGuardar }: { maquina: MaquinaPan
     <Modal titulo={`Iniciar registro · ${maquina.nombre}`} alCerrar={alCerrar}>
       <form onSubmit={(e) => { e.preventDefault(); iniciar.mutate(); }}>
         {iniciar.error && !Object.keys(err).length ? <MensajeError error={iniciar.error} /> : null}
-        {porGpm && <CamposGpm gpm={gpm} setGpm={setGpm} bandejas={bandejas} formato={maquina.formato_actual} err={err} />}
+        {porGpm && <CamposGpm gpm={gpm} setGpm={setGpm} bandejas={bandejas} formato={maquina.formato_actual} unidad={maquina.unidad_velocidad} err={err} />}
         <div className="rejilla">
           <div className="campo"><label htmlFor="r-cont">Contador inicial</label>
             <input id="r-cont" type="number" min="0" step="any" inputMode="decimal" value={contador} onChange={(e) => setContador(e.target.value)} />
@@ -378,13 +387,14 @@ function Reanudar({ maquina, detencion, alCerrar, alGuardar }: { maquina: Maquin
 }
 
 /** Golpes por minuto. Las bandejas por golpe las define el formato que asignó el jefe de turno (o los moldes de la máquina). */
-function CamposGpm({ gpm, setGpm, bandejas, formato, err }: { gpm: string; setGpm: (v: string) => void; bandejas: number; formato: MaquinaPanel['formato_actual']; err: Record<string, string> }) {
+function CamposGpm({ gpm, setGpm, bandejas, formato, unidad, err }: { gpm: string; setGpm: (v: string) => void; bandejas: number; formato: MaquinaPanel['formato_actual']; unidad: string; err: Record<string, string> }) {
   const total = Number(gpm) * bandejas;
+  const uv = unidadVelocidad(unidad);
   return (
-    <div className="campo"><label htmlFor="g-gpm">Golpes por minuto (GPM) *</label>
+    <div className="campo"><label htmlFor="g-gpm">{uv.nombre.charAt(0).toUpperCase() + uv.nombre.slice(1)} ({uv.sigla}) *</label>
       <input id="g-gpm" type="number" min="0.1" max="1000" step="any" inputMode="decimal" required value={gpm} onChange={(e) => setGpm(e.target.value)} autoFocus />
       <small style={{ color: 'var(--gris-3)' }}>
-        {formato ? `Formato ${formato.nombre}${formato.color ? ` ${formato.color}` : ''}` : 'Sin formato asignado'}: {cifra(bandejas)} bandejas por golpe
+        {formato ? `Formato ${formato.nombre}${formato.color ? ` ${formato.color}` : ''}` : 'Sin formato asignado'}: {cifra(bandejas)} bandejas por {uv.singular}
         {gpm && total > 0 ? ` → ${cifra(total)} bandejas por minuto en marcha.` : '.'} El formato lo asigna el jefe de turno.
       </small>
       {err.gpm && <span className="error">{err.gpm}</span>}
@@ -397,19 +407,20 @@ function CambiarGpm({ maquina, registro, alCerrar, alGuardar }: { maquina: Maqui
   const [hora, setHora] = useState('');
   const [obs, setObs] = useState('');
   const bandejas = Number(maquina.formato_actual?.piezas_por_golpe ?? maquina.piezas_por_golpe);
+  const sigla = unidadVelocidad(maquina.unidad_velocidad).sigla;
   const enviar = useMutation({
     mutationFn: () => api.post(`/produccion/registros/${registro.id}/gpm`, {
       gpm: gpm === '' ? null : gpm, observaciones: obs, desde: hora ? new Date(hora).toISOString() : undefined,
     }),
-    onSuccess: () => alGuardar(`${maquina.nombre}: ${cifra(gpm)} GPM registrado${registro.gpm_actual ? ` (antes ${cifra(registro.gpm_actual)} GPM)` : ''}.`),
+    onSuccess: () => alGuardar(`${maquina.nombre}: ${cifra(gpm)} ${sigla} registrado${registro.gpm_actual ? ` (antes ${cifra(registro.gpm_actual)} ${sigla})` : ''}.`),
   });
   const err = erroresDeCampo(enviar.error);
   return (
-    <Modal titulo={`${registro.gpm_actual ? 'Cambio de GPM' : 'Informar GPM'} · ${maquina.nombre}`} alCerrar={alCerrar}>
+    <Modal titulo={`${registro.gpm_actual ? 'Cambio de' : 'Informar'} ${sigla} · ${maquina.nombre}`} alCerrar={alCerrar}>
       <form onSubmit={(e) => { e.preventDefault(); enviar.mutate(); }}>
         {enviar.error && !Object.keys(err).length ? <MensajeError error={enviar.error} /> : null}
-        {registro.gpm_actual && <p>Valor actual: <b>{cifra(registro.gpm_actual)} GPM</b> desde {hhmm(registro.gpm_desde!)}.</p>}
-        <CamposGpm gpm={gpm} setGpm={setGpm} bandejas={bandejas} formato={maquina.formato_actual} err={err} />
+        {registro.gpm_actual && <p>Valor actual: <b>{cifra(registro.gpm_actual)} {sigla}</b> desde {hhmm(registro.gpm_desde!)}.</p>}
+        <CamposGpm gpm={gpm} setGpm={setGpm} bandejas={bandejas} formato={maquina.formato_actual} unidad={maquina.unidad_velocidad} err={err} />
         <div className="campo"><label htmlFor="g-hora">Hora del cambio</label>
           <input id="g-hora" type="datetime-local" value={hora} onChange={(e) => setHora(e.target.value)} />
           <small style={{ color: 'var(--gris-3)' }}>Vacío = ahora (hora del servidor). Puede indicar una hora anterior si informa tarde, pero no antes del último cambio.</small>
@@ -569,6 +580,7 @@ interface TramoBruto { desde: string; hasta: string; gpm: string; piezas_por_gol
 interface RegistroBruto {
   id: string; maquina_id: string; maquina: string; fecha_turno: string; turno: string | null; turno_codigo: string | null; hora_inicio: string; hora_fin: string | null;
   nombres: string; apellidos: string; segundos_totales: number; segundos_detenido: number; golpes: string; piezas: string; segundos_marcha: number; tramos: TramoBruto[];
+  unidad_velocidad: 'GOLPES' | 'CICLOS';
 }
 
 const hoyLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -602,23 +614,23 @@ export function ProduccionBruta() {
   return (
     <section className="tarjeta" style={{ marginTop: 20 }} aria-labelledby="t-bruta">
       <div className="cabecera">
-        <h2 id="t-bruta" style={{ margin: 0 }}>Producción bruta (golpes por minuto)</h2>
+        <h2 id="t-bruta" style={{ margin: 0 }}>Producción bruta (golpes o ciclos por minuto)</h2>
         <div className="acciones">
           <label className="campo-linea">Desde <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} /></label>
           <label className="campo-linea">Hasta <input type="date" value={hasta} min={desde} onChange={(e) => setHasta(e.target.value)} /></label>
         </div>
       </div>
       <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>
-        Golpes = GPM × minutos en marcha de cada tramo (se descuentan las detenciones registradas). Bandejas = golpes × bandejas por golpe (moldes).
+        Golpes (o ciclos en las TPM) = GPM (o CPM) × minutos en marcha de cada tramo, sin las detenciones registradas. Bandejas = golpes o ciclos × bandejas por golpe o ciclo.
         {abiertos && ' Los registros en curso se calculan hasta este momento.'}
       </p>
       {q.isLoading ? <Cargando /> : q.error ? <MensajeError error={q.error} /> : regs.length === 0 ? (
-        <div className="vacio">No hay registros de producción con GPM en estas fechas.</div>
+        <div className="vacio">No hay registros de producción por velocidad (GPM o CPM) en estas fechas.</div>
       ) : (
         <>
           <h3>Por día</h3>
           <div className="tabla-caja"><table>
-            <thead><tr><th>Día</th><th>Máquina</th><th>En marcha</th><th>Detenido</th><th style={{ textAlign: 'right' }}>Golpes</th><th style={{ textAlign: 'right' }}>Bandejas</th></tr></thead>
+            <thead><tr><th>Día</th><th>Máquina</th><th>En marcha</th><th>Detenido</th><th style={{ textAlign: 'right' }}>Golpes / ciclos</th><th style={{ textAlign: 'right' }}>Bandejas</th></tr></thead>
             <tbody>
               {porDiaMaquina.map((a) => (
                 <tr key={`${a.r.fecha_turno}|${a.r.maquina}`}><td>{fechaCorta(a.r.fecha_turno)}</td><td>{a.r.maquina}</td>
@@ -628,14 +640,14 @@ export function ProduccionBruta() {
               {porDia.map((a) => (
                 <tr key={`t-${a.r.fecha_turno}`} className="fila-total"><td><b>Total {fechaCorta(a.r.fecha_turno)}</b></td><td>Todas</td>
                   <td className="mono">{duracion(a.marcha)}</td><td className="mono">{duracion(a.detenido)}</td>
-                  <td className="mono" style={{ textAlign: 'right' }}><b>{cifra(a.golpes)}</b></td><td className="mono" style={{ textAlign: 'right' }}><b>{cifra(a.piezas)}</b></td></tr>
+                  <td className="mono" style={{ textAlign: 'right' }}>—</td><td className="mono" style={{ textAlign: 'right' }}><b>{cifra(a.piezas)}</b></td></tr>
               ))}
             </tbody>
           </table></div>
 
           <h3>Por turno</h3>
           <div className="tabla-caja"><table>
-            <thead><tr><th>Día</th><th>Turno</th><th>Máquina</th><th>Operador</th><th>Horario</th><th>Tramos GPM</th><th>En marcha</th><th style={{ textAlign: 'right' }}>Golpes</th><th style={{ textAlign: 'right' }}>Bandejas</th></tr></thead>
+            <thead><tr><th>Día</th><th>Turno</th><th>Máquina</th><th>Operador</th><th>Horario</th><th>Tramos de velocidad</th><th>En marcha</th><th style={{ textAlign: 'right' }}>Golpes / ciclos</th><th style={{ textAlign: 'right' }}>Bandejas</th></tr></thead>
             <tbody>
               {regs.map((r) => (
                 <tr key={r.id}>
@@ -643,8 +655,8 @@ export function ProduccionBruta() {
                   <td className="mono">{hhmm(r.hora_inicio)}–{r.hora_fin ? hhmm(r.hora_fin) : <span className="estado verde">en curso</span>}</td>
                   <td style={{ fontSize: '0.85rem' }}>
                     {r.tramos.length === 0 ? <span className="estado rojo">Sin GPM informado</span> : r.tramos.map((t) => (
-                      <div key={t.desde}>{hhmm(t.desde)}–{hhmm(t.hasta)}: <b>{cifra(t.gpm)} GPM</b>{t.formato ? ` · ${t.formato}${t.color ? ` ${t.color}` : ''}` : ''} × {cifra(t.piezas_por_golpe)}
-                        {t.segundos_detenido > 0 && <> · detenido {duracion(t.segundos_detenido)}</>} → {cifra(t.golpes)} golpes</div>
+                      <div key={t.desde}>{hhmm(t.desde)}–{hhmm(t.hasta)}: <b>{cifra(t.gpm)} {unidadVelocidad(r.unidad_velocidad).sigla}</b>{t.formato ? ` · ${t.formato}${t.color ? ` ${t.color}` : ''}` : ''} × {cifra(t.piezas_por_golpe)}
+                        {t.segundos_detenido > 0 && <> · detenido {duracion(t.segundos_detenido)}</>} → {cifra(t.golpes)} {unidadVelocidad(r.unidad_velocidad).plural}</div>
                     ))}
                   </td>
                   <td className="mono">{duracion(r.segundos_marcha)}</td>

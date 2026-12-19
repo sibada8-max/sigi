@@ -307,3 +307,6 @@ ol.metodologia li { margin-bottom: 10px; }
   table.formato { font-size: 9pt; }
   table.formato tr { page-break-inside: avoid; }
 }
+
+/* Panel de producción agrupado por nave (0.13.1). */
+.titulo-nave { font-size: 1.1rem; color: var(--marca); margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--marca-3); }

@@ -201,12 +201,12 @@ export async function crearTecnicosDeTurno(db: Db, plantaCodigo = 'P1') {
  * Las áreas internas de cada nave aún no están definidas; se usa un área general por nave, editable desde Administración.
  */
 export const ESTRUCTURA_PLANTA = [
-  { nave: { codigo: 'N1', nombre: 'Nave 1' }, area: { codigo: 'PROD', nombre: 'Producción Nave 1' },
+  { nave: { codigo: 'N1', nombre: 'Nave 1', orden: 10 }, area: { codigo: 'PROD', nombre: 'Producción Nave 1' },
     maquinas: [{ codigo: 'HARTMANN-1', nombre: 'Hartmann 1', produccion_por_gpm: true, piezas_por_golpe: 3 }, { codigo: 'KEYES-2', nombre: 'Keyes 2', produccion_por_gpm: true }] },
-  { nave: { codigo: 'N2', nombre: 'Nave 2' }, area: { codigo: 'PROD', nombre: 'Producción Nave 2' },
+  { nave: { codigo: 'N2', nombre: 'Nave 2', orden: 20 }, area: { codigo: 'PROD', nombre: 'Producción Nave 2' },
     maquinas: [{ codigo: 'HARTMANN-2', nombre: 'Hartmann 2', produccion_por_gpm: true, piezas_por_golpe: 4 }, { codigo: 'HARTMANN-3', nombre: 'Hartmann 3', produccion_por_gpm: true, piezas_por_golpe: 4 },
-      { codigo: 'TPM-1', nombre: 'TPM 1' }, { codigo: 'TPM-2', nombre: 'TPM 2' }] },
-  { nave: { codigo: 'MC', nombre: 'Módulo de conversión' }, area: { codigo: 'CONV', nombre: 'Conversión' },
+      { codigo: 'TPM-1', nombre: 'TPM 1', unidad_velocidad: 'CICLOS' }, { codigo: 'TPM-2', nombre: 'TPM 2', unidad_velocidad: 'CICLOS' }] },
+  { nave: { codigo: 'MC', nombre: 'Módulo de conversión', orden: 100 }, area: { codigo: 'CONV', nombre: 'Conversión' },
     maquinas: [{ codigo: 'PLANCHA-1', nombre: 'Plancha 1' }, { codigo: 'PLANCHA-2', nombre: 'Plancha 2' },
       { codigo: 'IMPRESORA-1', nombre: 'Impresora' }, { codigo: 'IMPRESORA-2', nombre: 'Impresora 2' },
       { codigo: 'ETIQUETADORA-1', nombre: 'Etiquetadora' }] },

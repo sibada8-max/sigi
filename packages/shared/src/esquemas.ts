@@ -52,7 +52,7 @@ export const esquemaPlanta = z.object({
   oee_base: z.preprocess((v) => (v === '' || v === null ? 'CALENDARIO' : v), z.enum(['CALENDARIO', 'REGISTRO'])).default('CALENDARIO'),
 });
 
-export const esquemaNave = z.object({ planta_id: uuid, codigo: codigo(), nombre: texto(120) });
+export const esquemaNave = z.object({ planta_id: uuid, codigo: codigo(), nombre: texto(120), orden: z.coerce.number().int().min(0).max(9999).default(100) });
 export const esquemaArea = z.object({ nave_id: uuid, codigo: codigo(), nombre: texto(120) });
 export const esquemaDepartamento = z.object({ planta_id: uuid, nombre: texto(120) });
 export const esquemaPuesto = z.object({ departamento_id: uuid, nombre: texto(120), descripcion: textoOpcional(500) });
@@ -91,6 +91,8 @@ export const esquemaMaquina = z.object({
   /** Velocidad nominal (GPM estándar) para el rendimiento del OEE. Vacío = sin rendimiento ni OEE. */
   gpm_nominal: z.preprocess((v) => (v === '' || v === undefined ? null : v),
     z.coerce.number({ invalid_type_error: 'Ingrese un número' }).positive('Debe ser mayor que cero').max(1000, 'Máximo 1000 golpes por minuto').nullable()).default(null),
+  /** Unidad de la velocidad: golpes por minuto (Hartmann, Keyes) o ciclos por minuto (TPM). */
+  unidad_velocidad: z.preprocess((v) => (v === '' || v == null ? 'GOLPES' : v), z.enum(['GOLPES', 'CICLOS'])).default('GOLPES'),
   // Códigos SAP PM (exportación a SAP, v0.10.0).
   sap_equipo: codigoSap(/^[A-Za-z0-9._-]{1,18}$/, 'Equipo SAP: hasta 18 letras o números'),
   sap_ubicacion_tecnica: codigoSap(/^[A-Za-z0-9._\/-]{1,40}$/, 'Ubicación técnica SAP: hasta 40 caracteres (letras, números, - . /)'),
@@ -794,3 +796,10 @@ export const esquemaRecibirArea = z.object({
   area_inspeccionada: z.literal(true, { errorMap: () => ({ message: 'Confirme que inspeccionó el área y el equipo' }) }),
   observaciones: textoOpcional(2000),
 });
+
+/** Nombres de la unidad de velocidad de una máquina: golpes por minuto (GPM) o ciclos por minuto (CPM, TPM). */
+export function unidadVelocidad(u: string | null | undefined) {
+  return u === 'CICLOS'
+    ? { sigla: 'CPM', plural: 'ciclos', singular: 'ciclo', nombre: 'ciclos por minuto' }
+    : { sigla: 'GPM', plural: 'golpes', singular: 'golpe', nombre: 'golpes por minuto' };
+}

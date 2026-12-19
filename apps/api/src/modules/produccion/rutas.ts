@@ -19,7 +19,8 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
   /** Estado actual de cada máquina visible para el usuario, con registros, detenciones y solicitudes abiertas. */
   app.get('/produccion/panel', { preHandler: exigirPermiso('produccion.registrar', 'falla.registrar', 'produccion.ver') }, async (req) => {
     const u = req.usuario!;
-    const maquinas = await consultaMaquinas(db, u).orderBy('pl.nombre').orderBy('m.nombre').execute();
+    // Agrupadas por nave según su orden (Nave 1, Nave 2, Módulo de conversión), pedido de Luis (0.13.1).
+    const maquinas = await consultaMaquinas(db, u).orderBy('pl.nombre').orderBy('nv.orden').orderBy('nv.nombre').orderBy('m.nombre').execute();
     const ids = maquinas.map((m) => m.id);
     if (!ids.length) return { hora_servidor: new Date().toISOString(), maquinas: [] };
 
@@ -81,7 +82,7 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
       const abierto = await trx.selectFrom('registro_produccion').select('id').where('maquina_id', '=', m.id).where('hora_fin', 'is', null).executeTakeFirst();
       if (abierto) throw new ErrorSigi(409, 'REGISTRO_ABIERTO', 'La máquina ya tiene un registro de producción abierto');
       if (m.produccion_por_gpm && !d.gpm) {
-        throw new ErrorSigi(400, 'VALIDACION', 'Ingrese los golpes por minuto de la máquina', { campos: { gpm: 'Ingrese los golpes por minuto de la máquina' } });
+        throw new ErrorSigi(400, 'VALIDACION', 'Ingrese la velocidad de la máquina (golpes o ciclos por minuto)', { campos: { gpm: 'Ingrese la velocidad de la máquina (golpes o ciclos por minuto)' } });
       }
       const { turno_id, fecha_turno } = await turnoVigente(trx, m.planta_id);
       const fila = await trx.insertInto('registro_produccion').values({
@@ -119,7 +120,7 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
       if (!reg) throw noEncontrado('Registro de producción');
       const m = await maquinaAccesible(trx, u, reg.maquina_id);
       if (reg.hora_fin) throw new ErrorSigi(409, 'REGISTRO_CERRADO', 'El registro ya está cerrado');
-      if (!m.produccion_por_gpm) throw new ErrorSigi(409, 'SIN_GPM', 'Esta máquina no registra producción por golpes por minuto');
+      if (!m.produccion_por_gpm) throw new ErrorSigi(409, 'SIN_GPM', 'Esta máquina no registra producción por velocidad (golpes o ciclos por minuto)');
       const ahora = (await sql<{ t: Date }>`SELECT now() AS t`.execute(trx)).rows[0]!.t;
       const desde = d.desde ? new Date(d.desde) : ahora;
       if (desde.getTime() > ahora.getTime() + 60_000) throw new ErrorSigi(400, 'VALIDACION', 'La hora del cambio no puede ser futura');
@@ -156,7 +157,7 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
       const tramos = await trx.selectFrom('registro_gpm').select((eb) => eb.fn.countAll<string>().as('n')).where('registro_produccion_id', '=', id).executeTakeFirstOrThrow();
       const porGpm = Number(tramos.n) > 0;
       if (m.produccion_por_gpm && !porGpm) {
-        throw new ErrorSigi(400, 'VALIDACION', 'Informe los golpes por minuto de la máquina antes de cerrar el registro');
+        throw new ErrorSigi(400, 'VALIDACION', 'Informe la velocidad de la máquina (golpes o ciclos por minuto) antes de cerrar el registro');
       }
 
       const inicial = r.contador_inicial === null ? null : Number(r.contador_inicial);
@@ -234,7 +235,7 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
       .innerJoin('usuario as o', 'o.id', 'r.operador_id')
       .leftJoin('turno as t', 't.id', 'r.turno_id')
       .select(['r.id', 'r.maquina_id', 'm.nombre as maquina', 'm.codigo as maquina_codigo', 'r.fecha_turno', 'r.turno_id', 't.nombre as turno', 't.codigo as turno_codigo',
-        'r.hora_inicio', 'r.hora_fin', 'r.unidad', 'o.nombres', 'o.apellidos', ...columnasTiempos(),
+        'r.hora_inicio', 'r.hora_fin', 'r.unidad', 'm.unidad_velocidad', 'o.nombres', 'o.apellidos', ...columnasTiempos(),
         sql<string>`(SELECT golpes FROM sigi_produccion_bruta(r.id))`.as('golpes'),
         sql<string>`(SELECT piezas FROM sigi_produccion_bruta(r.id))`.as('piezas'),
         sql<number>`(SELECT segundos_marcha FROM sigi_produccion_bruta(r.id))`.as('segundos_marcha'),
@@ -264,7 +265,7 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
     return enTransaccion(db, u.id, async (trx) => {
       if (d.maquinas.length) {
         const ok = await trx.selectFrom('maquina').select('id').where('id', 'in', d.maquinas).where('produccion_por_gpm', '=', true).execute();
-        if (ok.length !== new Set(d.maquinas).size) throw new ErrorSigi(400, 'VALIDACION', 'Solo se pueden elegir máquinas que registran producción por GPM', { campos: { maquinas: 'Máquina no válida' } });
+        if (ok.length !== new Set(d.maquinas).size) throw new ErrorSigi(400, 'VALIDACION', 'Solo se pueden elegir máquinas que registran producción por velocidad (GPM o CPM)', { campos: { maquinas: 'Máquina no válida' } });
       }
       const cod = d.codigo ?? (d.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'FORMATO');
       const valores = { nombre: d.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, colores, descripcion: d.descripcion ?? null, activo: d.activo,
@@ -307,7 +308,7 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
     const m = await maquinaAccesible(db, u, id);
     const r = await enTransaccion(db, u.id, async (trx) => {
       await bloquearMaquina(trx, m.id);
-      if (!m.produccion_por_gpm) throw new ErrorSigi(409, 'SIN_GPM', 'Esta máquina no registra producción por golpes por minuto');
+      if (!m.produccion_por_gpm) throw new ErrorSigi(409, 'SIN_GPM', 'Esta máquina no registra producción por velocidad (golpes o ciclos por minuto)');
       const f = await trx.selectFrom('formato_fabricacion').selectAll().where('id', '=', d.formato_id).where('activo', '=', true).executeTakeFirst();
       if (!f) throw new ErrorSigi(400, 'VALIDACION', 'Formato no válido o inactivo', { campos: { formato_id: 'Seleccione un formato activo' } });
       const habilitado = await trx.selectFrom('formato_maquina').select('formato_id').where('formato_id', '=', f.id).where('maquina_id', '=', m.id).executeTakeFirst();
