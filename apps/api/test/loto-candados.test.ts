@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
-import { Cliente, PASS, clienteCon, crearEstructura, nuevaApp } from './ayudas';
+import { Cliente, PASS, clienteCon, crearEstructura, nuevaApp, METODOLOGIA_OK } from './ayudas';
 
 let app: FastifyInstance;
 let admin: Cliente;
@@ -41,10 +41,10 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const oid = r.json().id;
     await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
     const pl = (await x.tec.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).json();
-    const terminar = { candados: 'Pinza PZ-1', candado_personal: 'CP-ROJO-07', llaves_en_caja: true };
+    const terminar = { candados: 'Pinza PZ-1', candado_personal: 'CP-ROJO-07', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
     // Ficha obligatoria: sin el punto no se terminan los bloqueos (API y base de datos).
     expect((await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, terminar)).json().error.codigo).toBe('PUNTOS_PENDIENTES');
-    await expect(app.db.updateTable('permiso_loto').set({ terminado_en: new Date(), candados: 'x', llaves_en_caja: true }).where('id', '=', pl.id).execute()).rejects.toThrow(/obligatoria/);
+    await expect(app.db.updateTable('permiso_loto').set({ terminado_en: new Date(), candados: 'x', llaves_en_caja: true, metodologia: JSON.stringify(METODOLOGIA_OK) }).where('id', '=', pl.id).execute()).rejects.toThrow(/obligatoria/);
     expect((await x.tec.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1' })).statusCode).toBe(400); // sin energía cero
     expect((await x.sup.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1', energia_cero: true })).statusCode).toBe(403); // no es técnico de turno
     expect((await x.tec2.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1', energia_cero: true })).json().error.codigo).toBe('NO_TURNO'); // horario administrativo
@@ -136,7 +136,7 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const oid = r.json().id;
     await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
     const pl = (await x.tec.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).json();
-    const t = await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true });
+    const t = await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, metodologia: METODOLOGIA_OK });
     expect(t.json().advertencia).toMatch(/no tiene ficha/);
     // El ejecutor de horario administrativo no declara los bloqueos: los hace el técnico de turno.
     expect((await x.tec2.c.post(`/api/loto/${pl.id}/candados`, { candado: 'CP-2' })).statusCode).toBe(201);
@@ -178,7 +178,7 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     expect(detOrden.estado).toBe('ESPERA_BLOQUEO');
     expect(detOrden.loto[0].ordenes_cubiertas).toHaveLength(2);
     // Los bloqueos los declara el técnico de turno (no el ejecutor de horario administrativo).
-    const terminar = { candados: 'C-10', llaves_en_caja: true };
+    const terminar = { candados: 'C-10', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
     expect((await x.tec2.c.post(`/api/ordenes/${o('Cambio de rodamientos')}/loto/terminar`, terminar)).json().error.codigo).toBe('NO_TURNO');
     expect((await x.tec.c.post(`/api/ordenes/${o('Cambio de rodamientos')}/loto/terminar`, terminar)).statusCode).toBe(200);
     // Cada ejecutor pone su candado; el supervisor el suyo; prevención firma una vez y ambas órdenes pasan a ejecución.

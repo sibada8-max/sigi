@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
-import { Cliente, PASS, clienteCon, crearEstructura, nuevaApp } from './ayudas';
+import { Cliente, PASS, clienteCon, crearEstructura, nuevaApp, METODOLOGIA_OK } from './ayudas';
 
 let app: FastifyInstance;
 let admin: Cliente;
@@ -110,7 +110,7 @@ describe('Tareas tipo cargadas por prevención (v0.9.0)', () => {
     const lotoDet = (await tec.c.get(`/api/loto/${pl.id}/candados`)).json();
     expect(lotoDet.puntos.find((x: { id: string }) => x.id === p1.id).exigido_procedimiento).toBe(true);
     expect(lotoDet.puntos.find((x: { id: string }) => x.id === p2.id).exigido_procedimiento).toBe(false);
-    const terminar = { candados: 'C-1', candado_personal: 'CP-T', llaves_en_caja: true };
+    const terminar = { candados: 'C-1', candado_personal: 'CP-T', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
     const sinPunto = (await tec.c.post(`/api/ordenes/${tc.orden_id}/loto/terminar`, terminar)).json();
     expect(sinPunto.error).toMatchObject({ codigo: 'PUNTOS_PENDIENTES' });
     expect(sinPunto.error.mensaje).toContain('V-AIRE-1');
@@ -120,10 +120,20 @@ describe('Tareas tipo cargadas por prevención (v0.9.0)', () => {
     expect((await sup.c.post(`/api/loto/${pl.id}/candado-supervisor`, { candado: 'S-1' })).statusCode).toBe(201);
 
     // 6. Con un permiso sin autorizar, la firma del LOTO no inicia el trabajo.
+    // Formatos de prevención (0.11.0): firma del supervisor solicitante (altura) y del supervisor CHIMOLSA con atmósfera medida (confinado).
+    expect((await prev.c.post(`/api/permisos-trabajo/${id('ALTURA')}/autorizar`, { credencial: cred, revisado: true })).json().error.codigo).toBe('FORMATO_INCOMPLETO');
+    expect((await sup.c.post(`/api/permisos-trabajo/${id('ALTURA')}/firmar`, { rol: 'SOLICITANTE', credencial: cred, conforme: true })).statusCode).toBe(201);
+    expect((await sup.c.post(`/api/permisos-trabajo/${id('CONFINADO')}/firmar`, { rol: 'SUPERVISOR', credencial: cred, conforme: true })).statusCode).toBe(201);
     for (const c of ['MECANICO', 'ALTURA']) expect((await prev.c.post(`/api/permisos-trabajo/${id(c)}/autorizar`, { credencial: cred, revisado: true })).statusCode).toBe(200);
     const firma = await prev.c.post(`/api/ordenes/${tc.orden_id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true });
     expect(firma.statusCode).not.toBe(200);
     expect(JSON.stringify(firma.json())).toMatch(/permiso de trabajo/i);
+    const confSinMedir = await prev.c.post(`/api/permisos-trabajo/${id('CONFINADO')}/autorizar`, { credencial: cred, revisado: true });
+    expect(confSinMedir.json().error.mensaje).toMatch(/medición de atmósfera/);
+    const medir = (o2: number, co: number) => prev.c.post(`/api/permisos-trabajo/${id('CONFINADO')}/mediciones`, { medido_en: new Date().toISOString(), o2, lie: 0, co, h2s: 0 });
+    expect((await medir(20.9, 5)).json().dentro_limites).toBe(false);
+    expect((await prev.c.post(`/api/permisos-trabajo/${id('CONFINADO')}/autorizar`, { credencial: cred, revisado: true })).json().error.mensaje).toMatch(/dentro de los límites/);
+    expect((await medir(20.9, 0)).json().dentro_limites).toBe(true);
     expect((await prev.c.post(`/api/permisos-trabajo/${id('CONFINADO')}/autorizar`, { credencial: cred, revisado: true })).statusCode).toBe(200);
     expect((await prev.c.post(`/api/ordenes/${tc.orden_id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
     expect((await portal.pedir('GET', '/api/portal/trabajo')).json()).toMatchObject({ estado: 'EN_EJECUCION' });
@@ -158,6 +168,7 @@ describe('Tareas tipo cargadas por prevención (v0.9.0)', () => {
     expect(JSON.stringify(sin.json())).toMatch(/trabajo en altura/i);
     const pt = (await tec.c.post('/api/permisos-trabajo', { tipo_id: alt.id, orden_id: o.id, descripcion: 'Cambio de luminarias', inicio_previsto: new Date().toISOString(),
       fin_previsto: new Date(Date.now() + 3 * 3600_000).toISOString(), requisitos: alt.requisitos.map((q) => ({ requisito: q, cumple: true })) })).json();
+    expect((await tec.c.post(`/api/permisos-trabajo/${pt.id}/firmar`, { rol: 'SOLICITANTE', credencial: cred, conforme: true })).statusCode).toBe(201);
     expect((await prev.c.post(`/api/permisos-trabajo/${pt.id}/autorizar`, { credencial: cred, revisado: true })).statusCode).toBe(200);
     expect((await tec.c.post(`/api/ordenes/${o.id}/iniciar`)).statusCode).toBe(200);
   });

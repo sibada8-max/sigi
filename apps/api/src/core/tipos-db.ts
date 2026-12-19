@@ -136,6 +136,7 @@ export interface DB {
   trabajo_contratista_tipo_permiso: TrabajoContratistaTipoPermisoT; maquina_ficha_loto: MaquinaFichaLotoT; punto_aislamiento: PuntoAislamientoT; orden_ejecutor: OrdenEjecutorT;
   loto_punto_bloqueo: LotoPuntoBloqueoT; loto_candado_personal: LotoCandadoPersonalT; loto_retiro_excepcional: LotoRetiroExcepcionalT; permiso_loto_orden: PermisoLotoOrdenT;
   tipo_permiso_trabajo: TipoPermisoTrabajoT; permiso_trabajo: PermisoTrabajoT; permiso_trabajo_archivo: PermisoTrabajoArchivoT; permiso_trabajo_trabajador: PermisoTrabajoTrabajadorT;
+  permiso_trabajo_firma: PermisoTrabajoFirmaT; permiso_trabajo_medicion: PermisoTrabajoMedicionT; loto_firma: LotoFirmaT;
   empresa_contratista: EmpresaContratistaT; trabajador_contratista: TrabajadorContratistaT; empresa_contratista_documento: EmpresaContratistaDocumentoT;
   trabajo_contratista: TrabajoContratistaT; trabajo_contratista_trabajador: TrabajoContratistaTrabajadorT; sesion_contratista: SesionContratistaT; trabajo_contratista_archivo: TrabajoContratistaArchivoT;
 }
@@ -165,6 +166,14 @@ export interface PermisoLotoT {
   retiro_declarado_por: string | null; retiro_declarado_en: TsNull; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
   modo: Generated<'PREVENCION' | 'AUTOVERIFICADO'>; prevencionistas_avisados: number | null; motivo_autoverificacion: string | null;
   revisado_por: string | null; revisado_en: TsNull; revision_resultado: 'CONFORME' | 'OBSERVADO' | null; revision_observaciones: string | null;
+  area_solicitante: string | null; empresa: 'PLANTA' | 'EECC' | null;
+  metodologia: ColumnType<RespuestaLoto[] | null, string | null, string | null>;
+  cierre_respuestas: ColumnType<{ n: number; respuesta: 'SI' | 'NO' | 'NA'; informacion: string | null }[] | null, string | null, string | null>;
+  cierre_por: string | null; cierre_en: TsNull; cierre_metodo: 'password' | 'pin' | null; cierre_observaciones: string | null;
+}
+export interface RespuestaLoto { n: number; respuesta: 'SI' | 'NO' | 'NA'; observacion: string | null }
+export interface LotoFirmaT {
+  permiso_loto_id: string; rol: 'SUPERVISOR_TRABAJO' | 'SOLICITANTE_SERVICIO'; usuario_id: string; firmado_en: Auto<Date>; metodo: 'password' | 'pin'; observaciones: string | null;
 }
 export interface ConfiguracionLotoT { id: Generated<boolean>; autoverificacion_activa: Generated<boolean>;
   prevencion_dias: Generated<number[]>; prevencion_desde: Generated<string>; prevencion_hasta: Generated<string>; actualizado_en: Auto<Date> }
@@ -270,17 +279,35 @@ export interface PermisoLotoOrdenT { permiso_loto_id: string; orden_id: string; 
 export interface TipoPermisoTrabajoT {
   id: Generated<string>; codigo: string; nombre: string; descripcion: string | null; exige_loto: Generated<boolean>; requisitos: Generated<string[]>;
   documentos: Generated<string[]>; vigencia_horas: Generated<number>; activo: Generated<boolean>; creado_por: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  formato: string | null; nota: string | null; examen_trabajador: string | null; declaracion_trabajador: string | null; mediciones_atmosfera: Generated<boolean>;
+  vigilancia_minutos: number | null; firmas: ColumnType<FirmaFormato[], string | undefined, string>; cierre_preguntas: Generated<string[]>;
 }
+export interface FirmaFormato { rol: 'SOLICITANTE' | 'SUPERVISOR' | 'ENCARGADO_AREA'; etiqueta: string }
+export interface RequisitoPermiso { requisito: string; cumple: boolean; respuesta?: 'SI' | 'NA' | null }
 export interface PermisoTrabajoT {
   id: Generated<string>; codigo: string; tipo_id: string; maquina_id: string | null; solicitud_id: string | null; orden_id: string | null;
-  descripcion: string; ubicacion: string | null; inicio_previsto: Date; fin_previsto: Date; requisitos: ColumnType<{ requisito: string; cumple: boolean }[], string, string>;
+  descripcion: string; ubicacion: string | null; inicio_previsto: Date; fin_previsto: Date; requisitos: ColumnType<RequisitoPermiso[], string, string>;
   estado: Generated<'SOLICITADO' | 'CORRECCION' | 'AUTORIZADO' | 'RECHAZADO' | 'CERRADO' | 'ANULADO'>; solicitado_por: string; solicitado_en: Auto<Date>;
   correccion_motivo: string | null; correccion_por: string | null; correccion_en: TsNull; autorizado_por: string | null; autorizado_en: TsNull; autorizado_hasta: TsNull;
   observaciones_prevencion: string | null; rechazado_por: string | null; rechazado_en: TsNull; motivo_rechazo: string | null;
   cerrado_por: string | null; cerrado_en: TsNull; observaciones_cierre: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
+  n_apts: string | null; departamento_solicitante: string | null; personal: Generated<'PROPIO' | 'CONTRATISTA'>; empresa_contratista: string | null; otra_medida: string | null;
+  termino_faena: TsNull; vigilancia_inicio: TsNull; vigilancia_termino: TsNull;
+  cierre_respuestas: ColumnType<{ pregunta: string; respuesta: 'SI' | 'NO' | 'NA' }[], string | undefined, string>;
+}
+export interface PermisoTrabajoFirmaT {
+  id: Generated<string>; permiso_trabajo_id: string; rol: 'SOLICITANTE' | 'SUPERVISOR' | 'ENCARGADO_AREA'; usuario_id: string; firmado_en: Auto<Date>;
+  metodo: 'password' | 'pin'; observaciones: string | null; anulada_en: TsNull; anulada_motivo: string | null;
+}
+export interface PermisoTrabajoMedicionT {
+  id: Generated<string>; permiso_trabajo_id: string; medido_en: Date; o2: ColumnType<string, number, number>; lie: ColumnType<string, number, number>;
+  co: ColumnType<string, number, number>; h2s: ColumnType<string, number, number>; otro: string | null; dentro_limites: ColumnType<boolean, never, never>;
+  registrado_por: string; registrado_en: Auto<Date>;
 }
 export interface PermisoTrabajoArchivoT { permiso_trabajo_id: string; archivo_id: string; descripcion: string; agregado_por: string; agregado_en: Auto<Date> }
-export interface PermisoTrabajoTrabajadorT { permiso_trabajo_id: string; usuario_id: string }
+export interface PermisoTrabajoTrabajadorT {
+  permiso_trabajo_id: string; usuario_id: string; examen: boolean | null; firmado_en: TsNull; firma_metodo: 'password' | 'pin' | null; declaracion_aceptada: Generated<boolean>;
+}
 
 export interface EmpresaContratistaT {
   id: Generated<string>; rut: string; razon_social: string; nombre_fantasia: string | null; giro: string | null; contacto_nombre: string;

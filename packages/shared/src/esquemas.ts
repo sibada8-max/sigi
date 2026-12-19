@@ -334,6 +334,9 @@ export const esquemaTerminarBloqueos = z.object({
   candado_personal: z.string().trim().max(100).optional().transform((v) => v || undefined),
   llaves_en_caja: z.literal(true, { errorMap: () => ({ message: 'Confirme que dejó las llaves en la caja de bloqueo departamental' }) }),
   observaciones: textoOpcional(1000),
+  /** III. Metodología de bloqueo del verificador LOTO (0.11.0). */
+  metodologia: z.lazy(() => esquemaMetodologiaLoto),
+  area_solicitante: textoOpcional(120), empresa: z.enum(['PLANTA', 'EECC']).optional().nullable(),
 });
 /** Bloqueo de un punto de aislamiento de la ficha, con verificación de energía cero (decisión 2 de la etapa 5). */
 export const esquemaBloqueoPunto = z.object({
@@ -523,10 +526,10 @@ export const esquemaTerminarOrden = z.object({
 // ---------------------------------------------------------------------
 // Etapa 5: prevención de riesgos (9.1, 9.2) y ficha LOTO por máquina (10)
 // ---------------------------------------------------------------------
-export const TIPOS_ENERGIA = ['ELECTRICA', 'NEUMATICA', 'HIDRAULICA', 'MECANICA', 'TERMICA', 'ALMACENADA', 'QUIMICA', 'GRAVITACIONAL', 'OTRA'] as const;
+export const TIPOS_ENERGIA = ['ELECTRICA', 'NEUMATICA', 'HIDRAULICA', 'MECANICA', 'TERMICA', 'ALMACENADA', 'QUIMICA', 'GRAVITACIONAL', 'GAS', 'VAPOR', 'OTRA'] as const;
 export const NOMBRES_ENERGIA: Record<(typeof TIPOS_ENERGIA)[number], string> = {
   ELECTRICA: 'Eléctrica', NEUMATICA: 'Neumática', HIDRAULICA: 'Hidráulica', MECANICA: 'Mecánica', TERMICA: 'Térmica',
-  ALMACENADA: 'Almacenada (resortes, condensadores, acumuladores)', QUIMICA: 'Química', GRAVITACIONAL: 'Gravitacional', OTRA: 'Otra',
+  ALMACENADA: 'Residual o almacenada (resortes, condensadores, acumuladores)', QUIMICA: 'Química', GRAVITACIONAL: 'Gravitacional', GAS: 'Gas', VAPOR: 'Vapor', OTRA: 'Otra',
 };
 export const NOMBRES_ESTADO_DOCUMENTO = { BORRADOR: 'Borrador', VIGENTE: 'Vigente', OBSOLETA: 'Obsoleta' } as const;
 
@@ -571,19 +574,39 @@ export const esquemaPuntoAislamiento = z.object({
 
 // ------------------------------------------------------------------ Permisos de trabajo (9.3; decisión 4 de la etapa 5)
 const listaTextos = (max: number) => z.array(z.string().trim().min(1).max(300)).max(max).default([]);
+export const ROLES_FIRMA_PERMISO = ['SOLICITANTE', 'SUPERVISOR', 'ENCARGADO_AREA'] as const;
+export const NOMBRES_ROL_FIRMA: Record<(typeof ROLES_FIRMA_PERMISO)[number], string> = {
+  SOLICITANTE: 'Solicitante del servicio (quien pidió el permiso)', SUPERVISOR: 'Supervisor CHIMOLSA a cargo', ENCARGADO_AREA: 'Encargado del área (toma conocimiento)',
+};
 export const esquemaTipoPermisoTrabajo = z.object({
   codigo: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{2,30}$/, 'Use mayúsculas, números o _ (2 a 30)'),
   nombre: textoReq(3, 120), descripcion: textoOpcional(2000), exige_loto: z.boolean().default(false),
   requisitos: listaTextos(40), documentos: listaTextos(20),
   vigencia_horas: z.coerce.number().int().min(1, 'Mínimo 1 hora').max(168, 'Máximo 168 horas').default(12),
   activo: z.boolean().default(true),
+  // Formato en papel de prevención (0.11.0).
+  formato: textoOpcional(200), nota: textoOpcional(1000),
+  examen_trabajador: z.string().trim().max(120).optional().nullable().transform((v) => (v && v.length >= 3 ? v : null)),
+  declaracion_trabajador: z.string().trim().max(1000).optional().nullable().transform((v) => (v && v.length >= 3 ? v : null)),
+  mediciones_atmosfera: z.boolean().default(false),
+  vigilancia_minutos: z.union([z.coerce.number().int().min(1).max(480), z.null()]).optional().transform((v) => v ?? null),
+  firmas: z.array(z.object({ rol: z.enum(ROLES_FIRMA_PERMISO), etiqueta: textoReq(3, 120) })).max(3).default([])
+    .refine((f) => new Set(f.map((x) => x.rol)).size === f.length, 'Cada firma se pide una sola vez'),
+  cierre_preguntas: z.array(z.string().trim().min(3).max(300)).min(1, 'Indique al menos una pregunta de la verificación final').max(10)
+    .default(['La faena finalizó sin incidentes']),
 });
 const camposPermisoTrabajo = {
   descripcion: textoReq(3, 2000, 'Describa el trabajo'), ubicacion: textoOpcional(300),
   inicio_previsto: z.coerce.date({ errorMap: () => ({ message: 'Fecha y hora inválidas' }) }),
   fin_previsto: z.coerce.date({ errorMap: () => ({ message: 'Fecha y hora inválidas' }) }),
-  requisitos: z.array(z.object({ requisito: z.string().trim().min(1).max(300), cumple: z.boolean() })).max(40).default([]),
+  /** Cada medida de control se responde SÍ o N/A, como en el formato; `cumple` se mantiene por compatibilidad (true = SÍ). */
+  requisitos: z.array(z.object({ requisito: z.string().trim().min(1).max(300), cumple: z.boolean().optional(), respuesta: z.enum(['SI', 'NA']).optional().nullable() }))
+    .max(40).default([]),
   trabajadores_ids: z.array(uuid).max(30).default([]),
+  /** Examen del formato (altura física, espacio confinado, calificado) por trabajador: { usuario_id: true | false }. */
+  examenes: z.record(uuid, z.boolean()).default({}),
+  n_apts: textoOpcional(60), departamento_solicitante: textoOpcional(120),
+  personal: z.enum(['PROPIO', 'CONTRATISTA']).default('PROPIO'), empresa_contratista: textoOpcional(200), otra_medida: textoOpcional(500),
   archivos: z.array(z.object({ archivo_id: uuid, descripcion: z.string().trim().min(1, 'Indique qué documento es').max(200) })).max(20).default([]),
 };
 export const esquemaPermisoTrabajo = z.object({
@@ -602,6 +625,72 @@ export const esquemaCerrarPermisoTrabajo = z.object({
   credencial: esquemaCredencial,
   area_normalizada: z.literal(true, { errorMap: () => ({ message: 'Confirme que el trabajo terminó y el área quedó normalizada' }) }),
   observaciones: textoOpcional(1000),
+  /** Verificación final del formato: una respuesta por pregunta del tipo. */
+  cierre_respuestas: z.array(z.object({ pregunta: z.string().trim().min(1).max(300), respuesta: z.enum(['SI', 'NO', 'NA']) })).max(10).default([]),
+  termino_faena: z.coerce.date().optional(),
+  vigilancia_inicio: z.coerce.date().optional(), vigilancia_termino: z.coerce.date().optional(),
+});
+/** Firma de autorización de un rol del formato (supervisor solicitante, supervisor CHIMOLSA, encargado del área). */
+export const esquemaFirmaPermisoTrabajo = z.object({
+  rol: z.enum(ROLES_FIRMA_PERMISO), credencial: esquemaCredencial,
+  conforme: z.literal(true, { errorMap: () => ({ message: 'Confirme que revisó las medidas de control y las condiciones del trabajo' }) }),
+  observaciones: textoOpcional(1000),
+});
+/** Firma del trabajador que realizará el trabajo (nombre y firma del formato), con la declaración del tipo si la tiene. */
+export const esquemaFirmaTrabajadorPermiso = z.object({
+  credencial: esquemaCredencial,
+  conoce_riesgos: z.literal(true, { errorMap: () => ({ message: 'Confirme que conoce los riesgos y medidas de control de la actividad' }) }),
+  declaracion: z.boolean().default(false),
+});
+/** Medición de atmósfera (espacio confinado). Límites del formato: O2 18,5 a 23,5 %; 0 % LIE; CO 0 ppm; H2S 0 ppm. */
+export const esquemaMedicionAtmosfera = z.object({
+  medido_en: z.coerce.date({ errorMap: () => ({ message: 'Hora inválida' }) }),
+  o2: z.coerce.number().min(0).max(100), lie: z.coerce.number().min(0).max(100), co: z.coerce.number().min(0).max(100000), h2s: z.coerce.number().min(0).max(100000),
+  otro: textoOpcional(200),
+});
+export const LIMITES_ATMOSFERA = { o2_min: 18.5, o2_max: 23.5, lie: 0, co: 0, h2s: 0 } as const;
+
+// ------------------------------------------------------------------ Verificador LOTO (formato de prevención V 0.2)
+export const PREGUNTAS_METODOLOGIA_LOTO = [
+  'Preparación del apagado: ¿existe coordinación con el área a cargo del equipo o máquina a intervenir?',
+  'Apagado del equipo: ¿la máquina o equipo se apagó o desconectó mediante lo establecido en el procedimiento y de manera sistemática para evitar riesgos de accidentes?',
+  'Aislamiento de energía: ¿es posible aislar las energías asociadas al equipo a través del cierre de válvulas, breaker y dispositivos?',
+  'Bloqueo y etiquetado de energía: ¿están instalados todos los dispositivos de bloqueo y etiquetado de energías de acuerdo a las cartillas LOTO?',
+  'Gestión de energías residuales: ¿se realizó la liberación, descompresión, desconexión y/o limitación de energías almacenadas o residuales?',
+  'Verificación de energía "0" (try out): ¿se verificó la inexistencia de energía en la máquina a través de una acción de intento de encendido, apertura de válvulas, entre otras?',
+] as const;
+export const PREGUNTAS_CIERRE_LOTO = [
+  '¿Todo el personal involucrado retiró sus candados y dispositivos de bloqueo y etiquetado de energía?',
+  '¿Se informó al personal afectado y a la jefatura sobre el término del bloqueo?',
+  '¿Se logró energizar la máquina/equipo de manera correcta sin presentar fallas ni incidentes?',
+] as const;
+const respuestaSiNoNa = z.enum(['SI', 'NO', 'NA']);
+/**
+ * III. Metodología de bloqueo: las 6 preguntas del verificador. Ninguna puede quedar en NO (se corrige antes de declarar los bloqueos);
+ * el bloqueo y etiquetado (4) y la verificación de energía cero (6) deben ser SÍ; un N/A se explica en la observación.
+ */
+export const esquemaMetodologiaLoto = z.array(z.object({ n: z.number().int().min(1).max(6), respuesta: respuestaSiNoNa, observacion: textoOpcional(500) }))
+  .length(6, 'Responda las 6 preguntas de la metodología de bloqueo')
+  .superRefine((m, ctx) => {
+    if (new Set(m.map((x) => x.n)).size !== 6) ctx.addIssue({ code: 'custom', message: 'Responda las 6 preguntas de la metodología de bloqueo' });
+    for (const x of m) {
+      if (x.respuesta === 'NO') ctx.addIssue({ code: 'custom', message: `Pregunta ${x.n} en NO: corrija la condición antes de declarar los bloqueos terminados` });
+      if ((x.n === 4 || x.n === 6) && x.respuesta !== 'SI') ctx.addIssue({ code: 'custom', message: `La pregunta ${x.n} (${x.n === 4 ? 'bloqueo y etiquetado' : 'energía cero'}) debe ser SÍ` });
+      if (x.respuesta === 'NA' && !x.observacion) ctx.addIssue({ code: 'custom', message: `Explique en la observación por qué la pregunta ${x.n} no aplica` });
+    }
+  })
+  .transform((m) => [...m].sort((a, b) => a.n - b.n).map((x) => ({ n: x.n, respuesta: x.respuesta, observacion: x.observacion ?? null })));
+export const esquemaEncabezadoLoto = z.object({ area_solicitante: textoOpcional(120), empresa: z.enum(['PLANTA', 'EECC']).optional().nullable() });
+export const ROLES_FIRMA_LOTO = ['SUPERVISOR_TRABAJO', 'SOLICITANTE_SERVICIO'] as const;
+export const esquemaFirmaVerificadorLoto = z.object({ rol: z.enum(ROLES_FIRMA_LOTO), credencial: esquemaCredencial, observaciones: textoOpcional(1000) });
+export const esquemaCierreVerificadorLoto = z.object({
+  credencial: esquemaCredencial,
+  respuestas: z.array(z.object({ n: z.number().int().min(2).max(3), respuesta: respuestaSiNoNa, informacion: textoOpcional(500) })).length(2, 'Responda las preguntas 2 y 3 del cierre')
+    .superRefine((r, ctx) => {
+      if (new Set(r.map((x) => x.n)).size !== 2) ctx.addIssue({ code: 'custom', message: 'Responda las preguntas 2 y 3 del cierre' });
+      for (const x of r) if (x.respuesta !== 'SI' && !x.informacion) ctx.addIssue({ code: 'custom', message: `Indique la información de la pregunta ${x.n} (respuesta ${x.respuesta === 'NO' ? 'NO' : 'N/A'})` });
+    }),
+  observaciones: textoOpcional(2000),
 });
 
 // ------------------------------------------------------------------ Contratistas (sección 11, etapa 6)

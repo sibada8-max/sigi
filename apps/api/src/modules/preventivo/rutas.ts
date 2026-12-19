@@ -1,4 +1,5 @@
 import { cerrarPermisoSiCorresponde, esTecnicoTurno, exigirSinCandados, ordenesPermiso, ponerCandado, retirarCandadoPropio, revisarPuntos, tecnicosTurnoBloqueo, trabajadoresPermiso } from '../mantenimiento/candados';
+import { datosVerificador } from '../mantenimiento/verificador-loto';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -571,7 +572,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
       const advertencia = await revisarPuntos(trx, p);
       if (d.candado_personal) await ponerCandado(trx, p, u.id, d.candado_personal, req.ip);
       const act = await trx.updateTable('permiso_loto').set({ terminado_en: sql`clock_timestamp()` as never, candados: d.candados, llaves_en_caja: true,
-        observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
+        observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico, ...datosVerificador(d, p) }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
         observaciones: `Candados: ${d.candados}.${d.candado_personal ? ` Candado personal: ${d.candado_personal}.` : ''} Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id, ordenes: await ordenesPermiso(trx, p) }, ip: req.ip });
       const dest = p.en_camino_por ? [p.en_camino_por] : await prevencionistasDestino(trx, o.maquina_id);

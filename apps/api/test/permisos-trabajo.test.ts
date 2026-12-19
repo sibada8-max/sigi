@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
-import { Cliente, PASS, clienteCon, crearEstructura, nuevaApp } from './ayudas';
+import { Cliente, PASS, clienteCon, crearEstructura, nuevaApp, METODOLOGIA_OK } from './ayudas';
 
 let app: FastifyInstance;
 let admin: Cliente;
@@ -34,7 +34,8 @@ describe('Permisos de trabajo por tipo (9.3; decisión 4: solo prevención autor
     const x = await escenario();
     // Tipos de base del documento maestro.
     const tipos = (await x.tec.c.get('/api/permisos-trabajo/tipos')).json().map((t: { codigo: string }) => t.codigo);
-    expect(tipos).toEqual(expect.arrayContaining(['ELECTRICO', 'MECANICO', 'CALIENTE', 'ALTURA', 'CONFINADO', 'EXCAVACION', 'OTRO']));
+    expect(tipos).toEqual(expect.arrayContaining(['ELECTRICO', 'MECANICO', 'CALIENTE', 'ALTURA', 'CONFINADO', 'EXCAVACION', 'OTRO',
+      'BLOQUEO', 'IZAJE', 'ANDAMIO', 'SUSPEL', 'ALTURA_VO', 'CONFINADO_VO', 'INCENDIO_VO', 'SUSPEL_VO']));
     expect((await x.sup.c.post('/api/permisos-trabajo/tipos', { codigo: `IZ${n}`, nombre: 'Izaje de cargas' })).statusCode).toBe(403);
     const izaje = await x.prev.c.post('/api/permisos-trabajo/tipos', { codigo: `iz${n}`, nombre: 'Izaje de cargas', requisitos: ['Rigger certificado'], vigencia_horas: 4 });
     expect(izaje.statusCode).toBe(201);
@@ -69,6 +70,14 @@ describe('Permisos de trabajo por tipo (9.3; decisión 4: solo prevención autor
     // La base de datos impide que un no prevencionista autorice.
     await expect(sql`UPDATE permiso_trabajo SET estado = 'AUTORIZADO', autorizado_por = ${x.sup.id}, autorizado_en = now(), autorizado_hasta = now() + interval '1 hour' WHERE id = ${pid}`.execute(app.db)).rejects.toThrow(/prevención/);
     expect((await x.prev.c.post(`/api/permisos-trabajo/${pid}/autorizar`, { ...firma, credencial: { password: 'mala-clave-123' } })).statusCode).toBe(401);
+    // Formato de prevención: firma del trabajador (nombre y firma) y del supervisor solicitante antes de la autorización.
+    const falta = (await x.prev.c.post(`/api/permisos-trabajo/${pid}/autorizar`, firma)).json().error;
+    expect(falta.codigo).toBe('FORMATO_INCOMPLETO');
+    expect(falta.mensaje).toMatch(/Supervisor solicitante/);
+    expect((await x.sup.c.post(`/api/permisos-trabajo/${pid}/firmar`, { rol: 'SOLICITANTE', credencial: cred, conforme: true })).statusCode).toBe(403);
+    expect((await x.tec.c.post(`/api/permisos-trabajo/${pid}/firmar`, { rol: 'SOLICITANTE', credencial: cred, conforme: true })).statusCode).toBe(201);
+    expect((await x.tec.c.post(`/api/permisos-trabajo/${pid}/firma-trabajador`, { credencial: cred, conoce_riesgos: true })).json().error.codigo).toBe('NO_PARTICIPA');
+    expect((await x.adm.c.post(`/api/permisos-trabajo/${pid}/firma-trabajador`, { credencial: cred, conoce_riesgos: true })).statusCode).toBe(200);
     const ok = await x.prev.c.post(`/api/permisos-trabajo/${pid}/autorizar`, { ...firma, vigencia_horas: 100, observaciones: 'Revisado en terreno' });
     expect(ok.statusCode).toBe(200);
     const horas = (new Date(ok.json().autorizado_hasta).getTime() - new Date(ok.json().autorizado_en).getTime()) / 3600_000;
@@ -79,9 +88,18 @@ describe('Permisos de trabajo por tipo (9.3; decisión 4: solo prevención autor
     expect(det.trabajadores.map((t: { id: string }) => t.id)).toEqual([x.adm.id]);
     expect(det.yo.puede_cerrar).toBe(true);
     expect((await x.adm.c.post(`/api/permisos-trabajo/${pid}/cerrar`, { credencial: cred })).statusCode).toBe(400);
-    expect((await x.adm.c.post(`/api/permisos-trabajo/${pid}/cerrar`, { credencial: cred, area_normalizada: true })).statusCode).toBe(200);
-    const ev = (await x.prev.c.get(`/api/permisos-trabajo/${pid}`)).json().eventos.map((e: { tipo: string }) => e.tipo);
-    expect(ev).toEqual(['PERMISO_TRABAJO_SOLICITADO', 'PERMISO_TRABAJO_CORRECCION', 'PERMISO_TRABAJO_CORREGIDO', 'PERMISO_TRABAJO_AUTORIZADO', 'PERMISO_TRABAJO_CERRADO']);
+    expect((await x.adm.c.post(`/api/permisos-trabajo/${pid}/cerrar`, { credencial: cred, area_normalizada: true })).json().error.mensaje).toMatch(/verificación final/);
+    const incidente = [{ pregunta: 'La faena finalizó sin incidentes', respuesta: 'NO' }];
+    expect((await x.adm.c.post(`/api/permisos-trabajo/${pid}/cerrar`, { credencial: cred, area_normalizada: true, cierre_respuestas: incidente })).json().error.mensaje).toMatch(/informe/);
+    expect((await x.adm.c.post(`/api/permisos-trabajo/${pid}/cerrar`, { credencial: cred, area_normalizada: true, cierre_respuestas: incidente,
+      observaciones: 'Golpe leve en la mano, informado a prevención' })).statusCode).toBe(200);
+    const cerrado = (await x.prev.c.get(`/api/permisos-trabajo/${pid}`)).json();
+    expect(cerrado.cierre_respuestas).toEqual(incidente);
+    expect(cerrado.trabajadores[0].firmado_en).toBeTruthy();
+    expect(cerrado.firmas.map((f: { rol: string }) => f.rol)).toEqual(['SOLICITANTE']);
+    const ev = cerrado.eventos.map((e: { tipo: string }) => e.tipo);
+    expect(ev).toEqual(['PERMISO_TRABAJO_SOLICITADO', 'PERMISO_TRABAJO_CORRECCION', 'PERMISO_TRABAJO_CORREGIDO', 'PERMISO_TRABAJO_FIRMADO', 'PERMISO_TRABAJO_FIRMA_TRABAJADOR',
+      'PERMISO_TRABAJO_AUTORIZADO', 'PERMISO_TRABAJO_CERRADO']);
   });
 
   it('un permiso que exige LOTO se asocia al trabajo, pone LOTO a la orden, se autoriza con el LOTO en curso y sin él la orden no inicia', async () => {
@@ -103,7 +121,7 @@ describe('Permisos de trabajo por tipo (9.3; decisión 4: solo prevención autor
     expect(sin.json().error.mensaje).toMatch(/LOTO/);
     // LOTO completo, pero con el permiso de trabajo sin autorizar la firma LOTO no deja iniciar la orden.
     const pl = (await x.tec.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).json();
-    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, metodologia: METODOLOGIA_OK })).statusCode).toBe(200);
     expect((await x.sup.c.post(`/api/loto/${pl.id}/candado-supervisor`, { candado: 'S-1' })).statusCode).toBe(201);
     // Decisión de Luis Sibada: el supervisor ya no firma el LOTO; solo prevención.
     expect((await x.sup.c.post(`/api/ordenes/${o.id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(403);
