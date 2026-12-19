@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
-import { Cliente, clienteCon, crearEstructura, nuevaApp, PASS } from './ayudas';
+import { Cliente, clienteCon, crearEstructura, nuevaApp, PASS, METODOLOGIA_OK } from './ayudas';
 import { procesarPreventivo } from '../src/modules/preventivo/servicio';
 
 let app: FastifyInstance;
@@ -121,7 +121,7 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/iniciar`)).json().error.codigo).toBe('LOTO_REQUERIDO');
     await expect(app.db.updateTable('orden_trabajo').set({ estado: 'EN_EJECUCION', iniciada_por: x.tec.id, iniciada_en: new Date() }).where('id', '=', o.id).execute()).rejects.toThrow(/LOTO/);
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).statusCode).toBe(201);
-    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-31', candado_personal: 'CP-C-31', llaves_en_caja: true })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-31', candado_personal: 'CP-C-31', llaves_en_caja: true, metodologia: METODOLOGIA_OK })).statusCode).toBe(200);
     // No hay autoverificación en el preventivo; el ejecutor no firma su permiso.
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/autoverificar`, {})).statusCode).toBe(404);
     const firma = { credencial: cred, bloqueos_revisados: true };
@@ -170,7 +170,7 @@ describe('Mantenimiento preventivo (13) con LOTO completo', () => {
     expect(o.responsable_id).toBe(adm.id);
     expect((await adm.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).statusCode).toBe(201);
     // Los bloqueos los hace y declara el técnico de turno; el ejecutor de horario administrativo pone su candado personal.
-    const term = { candados: 'C-50', llaves_en_caja: true };
+    const term = { candados: 'C-50', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
     expect((await adm.c.post(`/api/ordenes/${o.id}/loto/terminar`, term)).json().error.codigo).toBe('NO_TURNO');
     expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, term)).statusCode).toBe(200);
     const lid = (await adm.c.get(`/api/ordenes/${o.id}`)).json().loto[0].id;

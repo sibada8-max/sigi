@@ -2,6 +2,26 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.11.0] Permisos de trabajo y verificador LOTO según los formatos de prevención · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): que los permisos de SIGI sigan los formatos en papel que usa prevención de riesgos de CHIMOLSA ("Permisos y verificadores 3.xlsx" y "Verificador Operacional - LOTO.pdf", V 0.2). Luis eligió "Sí, todo como en el papel"; prevención sigue firmando siempre y ningún control anterior se quita. Prevención usa las dos versiones (permiso de trabajo CHIMOLSA y verificador operacional CMPC 2024) "cada uno dependiendo el trabajo": quedan como tipos separados.
+
+### Agregado
+- **Tipos con las preguntas reales del papel** (migración 022): Trabajo en altura (PT V3, 17), Espacio confinado (PT V3, 13, con mediciones y declaración DS 40), Riesgo de incendio (PT V4, 18, vigilancia 60 min), Demolición y excavación (VO, 18), y nuevos: Bloqueo de energías (PT V3, exige LOTO), Izaje (VO), Andamios (VO), Sustancias peligrosas (PT, firma del solicitante y toma de conocimiento del encargado del área), y los verificadores CMPC de altura, espacio confinado, incendio (vigilancia 30 min) y sustancias peligrosas. Solo se reemplazaron los requisitos genéricos de 0.5.3; un tipo que prevención ya editó no se tocó. Eléctrico, Mecánico y Otros siguen disponibles.
+- **Medidas de control SÍ / N/A** (antes solo "cumple"), "Otra (especificar)", N° APTS/ATS, departamento solicitante y personal propio o contratista. El portal de contratistas también responde SÍ o N/A.
+- **Firma de cada trabajador** ("Personas que realizarán el trabajo, nombre y firma") desde su usuario, con su examen (altura física, espacio confinado, calificado) y la declaración del tipo. Sin todas las firmas no se autoriza.
+- **Firmas de autorización del formato** además de prevención: solicitante del servicio (quien pidió el permiso), supervisor CHIMOLSA a cargo (permiso nuevo `permiso_trabajo.firmar_supervisor`, supervisores eléctrico y mecánico) y encargado del área (toma conocimiento). Una corrección anula las firmas anteriores. Quien firmó otro rol no autoriza como prevención.
+- **Mediciones de atmósfera** (O2, %LIE, CO, H2S, otros) con los límites del formato; sin una última medición dentro de límites no se autoriza; una medición fuera de límites avisa con prioridad crítica al equipo y a prevención.
+- **Verificación final** con las preguntas del tipo (sin incidentes, área libre de residuos, vigilancia verificada); un NO exige informar lo ocurrido y avisa con prioridad alta. En riesgo de incendio el cierre exige la vigilancia mínima posterior al término de la faena.
+- **Verificador LOTO** (formato V 0.2) en `/app/loto/:id/verificador`: encabezado (área solicitante, empresa planta o EE.CC.), I. energías con TAG, II. ejecutantes con cargo y candados, III. metodología (6 preguntas Sí/No/N/A, obligatoria al declarar los bloqueos: ninguna en NO, la 4 y la 6 en Sí, un N/A se explica; también en la base de datos), IV. trabajadores con su candado y horas, V. firmas del supervisor de trabajo, del solicitante del servicio y de prevención, VI. cierre con responsable, fecha, hora y firma después del retiro de todos los candados. Bandeja "Verificadores LOTO por cerrar".
+- Energías gas y vapor; "almacenada" se muestra como residual.
+- **Vistas para imprimir** del permiso de trabajo y del verificador LOTO con el orden del papel (o guardar en PDF desde el navegador).
+- API: `POST /permisos-trabajo/:id/firmar`, `/firma-trabajador`, `/mediciones`; `GET /loto/:id/verificador`, `GET /loto/verificadores/por-cerrar`, `PUT /loto/:id/encabezado`, `POST /loto/:id/firmas`, `POST /loto/:id/cierre`.
+
+### Cambiado
+- Declarar bloqueos terminados (fallas y órdenes) pide la metodología del verificador.
+- Cerrar un permiso de trabajo pide la verificación final del tipo.
+
 ## [0.10.1] Puesta en marcha desde Inicio y equipos bloqueados · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-18): que el supervisor de turno confirme la puesta en marcha desde Inicio apenas el técnico entrega, y que los técnicos eléctricos y mecánicos (de turno y de horario administrativo) vean qué equipos siguen bloqueados y quién responde por cada bloqueo, porque a veces alguien se lleva la llave y no se sabe de quién es el candado.

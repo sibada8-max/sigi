@@ -58,6 +58,7 @@ export const PERMISOS = [
   { codigo: 'prevencion.procedimientos.gestionar', modulo: 'Prevención', descripcion: 'Crear y versionar procedimientos de trabajo', etapa: 5 },
   { codigo: 'permiso_trabajo.solicitar', modulo: 'Prevención', descripcion: 'Solicitar permisos de trabajo', etapa: 5 },
   { codigo: 'permiso_trabajo.aprobar', modulo: 'Prevención', descripcion: 'Autorizar o rechazar permisos de trabajo', etapa: 5 },
+  { codigo: 'permiso_trabajo.firmar_supervisor', modulo: 'Prevención', descripcion: 'Firmar como supervisor CHIMOLSA a cargo en los permisos de trabajo y el verificador LOTO', etapa: 5 },
   { codigo: 'inspeccion.registrar', modulo: 'Prevención', descripcion: 'Registrar inspecciones', etapa: 5 },
   { codigo: 'loto.puntos.gestionar', modulo: 'LOTO', descripcion: 'Gestionar fichas de energía y puntos de aislamiento', etapa: 5 },
   { codigo: 'loto.ejecutar', modulo: 'LOTO', descripcion: 'Ejecutar y verificar bloqueos físicos', etapa: 5 },
@@ -96,7 +97,7 @@ const SUPERVISOR_TURNO: CodigoPermiso[] = [
 const SUPERVISOR_ESPECIALIDAD: CodigoPermiso[] = [
   ...SUPERVISOR_TURNO, 'solicitud.asignar', 'solicitud.atender', 'orden.ejecutar', 'preventivo.gestionar', 'loto.ver',
   'loto.ejecutar', 'permiso_trabajo.solicitar', 'reportes.exportar', 'repuestos.gestionar', 'loto.retiro.aprobar_supervision', 'loto.candado_supervisor',
-  'contratistas.trabajos.programar',
+  'contratistas.trabajos.programar', 'permiso_trabajo.firmar_supervisor',
 ];
 
 const TECNICO: CodigoPermiso[] = [

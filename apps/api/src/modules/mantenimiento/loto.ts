@@ -11,6 +11,7 @@ import { consultaMaquinas } from '../activos/consultas';
 import { cambiarEstado, crearNotificacion, datosSolicitud, participantes, prevencionistasDestino, publicarAviso, textoUbicacion } from '../notificaciones/servicio';
 import { miIntervencion, solicitudParaAccion } from './atencion';
 import { ponerCandado, revisarPuntos } from './candados';
+import { datosVerificador } from './verificador-loto';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
@@ -93,7 +94,7 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
       const advertencia = await revisarPuntos(trx, p);
       await ponerCandado(trx, p, u.id, d.candado_personal, req.ip);
       const act = await trx.updateTable('permiso_loto').set({ terminado_en: sql`clock_timestamp()` as never, candados: d.candados, llaves_en_caja: true,
-        observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
+        observaciones_tecnico: d.observaciones ?? p.observaciones_tecnico, ...datosVerificador(d, p) }).where('id', '=', p.id).returningAll().executeTakeFirstOrThrow();
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, solicitudId: id, maquinaId: s.maquina_id,
         observaciones: `Candados: ${d.candados}. Candado personal: ${d.candado_personal}. Llaves en caja de bloqueo departamental.${advertencia ? ` ${advertencia}` : ''}`, ip: req.ip });
       const datos = await datosSolicitud(trx, id);

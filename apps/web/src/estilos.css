@@ -286,3 +286,24 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-a
 .campo-linea { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; }
 .campo-linea input { width: auto; }
 tr.fila-total td { background: rgba(15, 81, 48, 0.06); }
+
+/* Formatos de prevención (0.11.0): verificador LOTO y permisos de trabajo con el orden del papel, imprimibles. */
+.hoja-formato { max-width: 1100px; }
+table.formato { width: 100%; border-collapse: collapse; background: #fff; font-size: 0.85rem; }
+table.formato th, table.formato td { border: 1px solid #9aa3a9; padding: 4px 6px; vertical-align: top; text-align: left; }
+table.formato th { background: #eef2ef; font-weight: 600; }
+table.formato .titulo-formato { background: #2e3a40; color: #fff; text-align: center; font-size: 0.95rem; }
+table.formato .seccion { background: #d9e8dc; text-align: center; }
+table.formato .nota-formato { font-size: 0.78rem; font-style: italic; color: #4a555b; }
+table.formato .centro { text-align: center; font-weight: 700; }
+table.medidas { width: 100%; border-collapse: collapse; }
+table.medidas td { border-bottom: 1px solid var(--gris-1, #e3e7ea); padding: 4px; font-size: 0.9rem; }
+table.medidas td:not(:first-child) { white-space: nowrap; width: 1%; }
+ol.metodologia { padding-left: 20px; }
+ol.metodologia li { margin-bottom: 10px; }
+@media print {
+  .lateral, .cabecera, .boton-menu, .fondo-menu, .solo-pantalla, .alertas-flotantes { display: none !important; }
+  .app, .contenido { display: block !important; margin: 0 !important; padding: 0 !important; }
+  table.formato { font-size: 9pt; }
+  table.formato tr { page-break-inside: avoid; }
+}

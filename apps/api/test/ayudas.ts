@@ -71,3 +71,6 @@ export async function crearEstructura(admin: Cliente, sufijo: string) {
 }
 
 export const ahoraDb = async (app: FastifyInstance) => (await sql<{ t: Date }>`SELECT now() AS t`.execute(app.db)).rows[0]!.t;
+
+/** III. Metodología del verificador LOTO respondida completa (0.11.0): obligatoria al declarar los bloqueos terminados. */
+export const METODOLOGIA_OK = [1, 2, 3, 4, 5, 6].map((n) => ({ n, respuesta: 'SI' as const }));

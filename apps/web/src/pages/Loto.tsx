@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { VerificadoresPorCerrar } from '../components/VerificadorLoto';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NOMBRES_PRIORIDAD } from '@sigi/shared';
 import { api, fechaHora } from '../lib/api';
@@ -82,6 +83,7 @@ export function Loto() {
         : 'Bloqueos LOTO activos en sus máquinas (solo consulta). Cada trabajo exige su propio permiso LOTO firmado por prevención.'}</p>
       <MensajeError error={q.error ?? enCamino.error} />
       <EquiposBloqueados lista={lista} />
+      <VerificadoresPorCerrar />
       <h2>{prevencion ? 'Por revisar y firmar' : 'Bloqueos en curso, esperando firma de prevención'} ({porFirmar.length})</h2>
       {porFirmar.length === 0 && <p className="vacio">No hay bloqueos pendientes.</p>}
       <div className="rejilla-maquinas">
@@ -97,6 +99,7 @@ export function Loto() {
             <div className="acciones" style={{ marginTop: 8 }}>
               {prevencion && !p.en_camino_en && <button className="btn" disabled={enCamino.isPending} onClick={() => enCamino.mutate(p)}>Voy en camino</button>}
               <Link className="btn secundario" to={enlace(p)}>{prevencion && p.terminado_en ? 'Revisar y firmar' : p.orden_id ? 'Ver orden' : 'Ver solicitud'}</Link>
+              <Link className="btn secundario" to={`/app/loto/${p.id}/verificador`}>Verificador</Link>
             </div>
           </div>
         ))}
@@ -106,7 +109,7 @@ export function Loto() {
         <div className="tarjeta tabla-caja" style={{ padding: 0 }}><table>
           <thead><tr><th>Permiso</th><th>Máquina</th><th>Técnico</th><th>Candados</th><th>Firmado</th></tr></thead>
           <tbody>{vigentes.map((p) => (
-            <tr key={p.id}><td><Link to={enlace(p)} className="mono">{p.codigo}</Link></td><td>{p.maquina}</td><td>{p.tecnico}</td><td>{p.candados}</td><td>{fechaHora(p.firmado_en)}</td></tr>
+            <tr key={p.id}><td><Link to={enlace(p)} className="mono">{p.codigo}</Link> · <Link to={`/app/loto/${p.id}/verificador`}>verificador</Link></td><td>{p.maquina}</td><td>{p.tecnico}</td><td>{p.candados}</td><td>{fechaHora(p.firmado_en)}</td></tr>
           ))}</tbody>
         </table></div>
       )}

@@ -118,11 +118,11 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
   const qc = useQueryClient();
   const [leido, setLeido] = useState(false);
   const [equipo, setEquipo] = useState<string[]>(t.asignados.length ? t.asignados : [t.responsable_id]);
-  const [cumple, setCumple] = useState<Record<string, boolean>>({});
+  const [cumple, setCumple] = useState<Record<string, 'SI' | 'NA'>>({});
   const [obs, setObs] = useState(t.observaciones_contratista ?? '');
   const m = useMutation({
     mutationFn: () => api.post<{ permiso: string }>('/portal/trabajo/enviar', { trabajadores_ids: equipo, instruccion_declarada: leido,
-      requisitos: [...new Set(t.permisos.flatMap((x) => x.requisitos))].map((r) => ({ requisito: r, cumple: !!cumple[r] })), observaciones: obs || null }),
+      requisitos: [...new Set(t.permisos.flatMap((x) => x.requisitos))].map((r) => ({ requisito: r, respuesta: cumple[r] ?? null })), observaciones: obs || null }),
     onSuccess: () => { setLeido(false); void qc.invalidateQueries({ queryKey: ['portal'] }); },
   });
   const e = erroresDeCampo(m.error);
@@ -184,8 +184,12 @@ function Trabajo({ t }: { t: TrabajoPortal }) {
             {e.trabajadores_ids && <span className="error">{e.trabajadores_ids}</span>}
           </fieldset>
           {t.permisos.filter((x) => x.requisitos.length > 0 && (!x.permiso_trabajo_id || x.permiso_estado === 'CORRECCION')).map((p) => (
-            <fieldset key={p.tipo_permiso_id} className="campo"><legend>Requisitos del permiso de {p.tipo.toLowerCase()} (marque los que cumple)</legend>
-              {p.requisitos.map((r) => <label key={r} className="casilla"><input type="checkbox" checked={!!cumple[r]} onChange={(x) => setCumple({ ...cumple, [r]: x.target.checked })} /> <span>{r}</span></label>)}
+            <fieldset key={p.tipo_permiso_id} className="campo"><legend>Requisitos del permiso de {p.tipo.toLowerCase()} (responda SÍ o N/A)</legend>
+              <table className="medidas"><tbody>{p.requisitos.map((r, i) => (
+                <tr key={r}><td>{i + 1}. {r}</td>
+                  <td><label className="casilla"><input type="radio" name={`${p.tipo_permiso_id}-${i}`} checked={cumple[r] === 'SI'} onChange={() => setCumple({ ...cumple, [r]: 'SI' })} /> SÍ</label></td>
+                  <td><label className="casilla"><input type="radio" name={`${p.tipo_permiso_id}-${i}`} checked={cumple[r] === 'NA'} onChange={() => setCumple({ ...cumple, [r]: 'NA' })} /> N/A</label></td></tr>
+              ))}</tbody></table>
             </fieldset>
           ))}
           <div className="campo"><label htmlFor="ex-obs">Observaciones para prevención</label><textarea id="ex-obs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>

@@ -1,3 +1,4 @@
+import { CamposVerificador, metodologiaCuerpo, metodologiaVacia } from '../components/VerificadorLoto';
 import { PanelCandados } from '../components/PanelCandados';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -289,13 +290,16 @@ function DialogoLotoTerminar({ id, loto, alListo, alCerrar }: { id: string; loto
   const [personal, setPersonal] = useState('');
   const [llaves, setLlaves] = useState(false);
   const [obs, setObs] = useState('');
+  const [metodologia, setMetodologia] = useState(metodologiaVacia());
+  const [area, setArea] = useState(''); const [empresa, setEmpresa] = useState('PLANTA');
   const m = usePost(`/solicitudes/${id}/loto/terminar`, alListo);
   const e = erroresDeCampo(m.error);
   return (
     <Modal titulo={`Terminar bloqueos · ${loto.codigo}`} alCerrar={alCerrar}>
-      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ candados, candado_personal: personal, llaves_en_caja: llaves, observaciones: obs || null }); }}>
+      <form onSubmit={(ev) => { ev.preventDefault(); m.mutate({ candados, candado_personal: personal, llaves_en_caja: llaves, observaciones: obs || null,
+        metodologia: metodologiaCuerpo(metodologia), area_solicitante: area || null, empresa: empresa || null }); }}>
         {loto.motivo_rechazo && <div className="alerta error">Prevención pidió corregir: {loto.motivo_rechazo}</div>}
-        <Errores error={m.error} campos={['candados', 'candado_personal', 'llaves_en_caja']} />
+        <Errores error={m.error} campos={['candados', 'candado_personal', 'llaves_en_caja', 'metodologia']} />
         <div className="campo"><label htmlFor="cand">Candados colocados *</label>
           <input id="cand" required value={candados} onChange={(x) => setCandados(x.target.value)} placeholder="Ej.: C-12, C-13" />
           {e.candados && <span className="error">{e.candados}</span>}</div>
@@ -306,6 +310,7 @@ function DialogoLotoTerminar({ id, loto, alListo, alCerrar }: { id: string; loto
         <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required />
           Dejé las llaves en la caja de bloqueo departamental</label>
         {e.llaves_en_caja && <span className="error">{e.llaves_en_caja}</span>}
+        <CamposVerificador metodologia={metodologia} alCambiar={setMetodologia} area={area} alCambiarArea={setArea} empresa={empresa} alCambiarEmpresa={setEmpresa} error={e.metodologia} />
         <div className="campo"><label htmlFor="tobs">Observaciones</label><textarea id="tobs" value={obs} onChange={(x) => setObs(x.target.value)} /></div>
         <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Esta declaración no da por bloqueado el equipo: el trabajo comienza solo cuando prevención revisa en terreno y firma.</p>
         <button className="btn peligro" type="submit" disabled={m.isPending}>Declarar bloqueos terminados</button>
