@@ -14,6 +14,7 @@ export interface NuevaNotificacion {
   permisoTrabajoId?: string | null;
   trabajoContratistaId?: string | null;
   maquinaId?: string | null;
+  fallaRecurrenteId?: string | null;
   prioridad: string;
   titulo: string;
   cuerpo: string;
@@ -31,7 +32,7 @@ export async function crearNotificacion(trx: Trx, n: NuevaNotificacion): Promise
   const vistos = new Map<string, MotivoDestino>();
   for (const d of n.destinatarios) if (!vistos.has(d.usuarioId)) vistos.set(d.usuarioId, d.motivo);
   const noti = await trx.insertInto('notificacion').values({
-    tipo: n.tipo, solicitud_id: n.solicitudId ?? null, orden_id: n.ordenId ?? null, permiso_trabajo_id: n.permisoTrabajoId ?? null, trabajo_contratista_id: n.trabajoContratistaId ?? null, maquina_id: n.maquinaId ?? null, prioridad: n.prioridad,
+    tipo: n.tipo, solicitud_id: n.solicitudId ?? null, orden_id: n.ordenId ?? null, permiso_trabajo_id: n.permisoTrabajoId ?? null, trabajo_contratista_id: n.trabajoContratistaId ?? null, falla_recurrente_id: n.fallaRecurrenteId ?? null, maquina_id: n.maquinaId ?? null, prioridad: n.prioridad,
     titulo: n.titulo, cuerpo: n.cuerpo, requiere_reconocimiento: n.requiereReconocimiento ?? false,
   }).returning('id').executeTakeFirstOrThrow();
   const usuarios = [...vistos.keys()];

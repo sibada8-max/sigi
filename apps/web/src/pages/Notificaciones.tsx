@@ -33,6 +33,7 @@ export function Notificaciones() {
               <td><b>{n.titulo}</b><div style={{ fontSize: '0.85rem' }}>{n.cuerpo}</div>
                 {n.solicitud_id && <Link to={`/app/solicitudes/${n.solicitud_id}`} style={{ fontSize: '0.85rem' }}>Ver solicitud</Link>}
                 {n.orden_id && <Link to={`/app/ordenes/${n.orden_id}`} style={{ fontSize: '0.85rem' }}>Ver orden</Link>}
+                {n.falla_recurrente_id && <> <Link to={`/app/fallas-recurrentes/${n.falla_recurrente_id}`} style={{ fontSize: '0.85rem' }}>Ver falla recurrente</Link></>}
                 {n.permiso_trabajo_id && <> <Link to={`/app/permisos-trabajo/${n.permiso_trabajo_id}`} style={{ fontSize: '0.85rem' }}>Ver permiso de trabajo</Link></>}</td>
               <td>{MOTIVOS[n.motivo] ?? n.motivo}</td>
               <td style={{ fontSize: '0.85rem' }}>

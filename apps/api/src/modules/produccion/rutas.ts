@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { alertarNuevaSolicitud } from '../notificaciones/servicio';
+import { detectarRecurrencia } from '../recurrencia/servicio';
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { esquemaAsignarFormato, esquemaCambioGpm, esquemaFormatoFabricacion, esquemaCierreProduccion, esquemaFalla, esquemaInicioProduccion, esquemaReanudar } from '@sigi/shared';
@@ -425,7 +426,10 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
       }
       return { falla, detencion, solicitud };
     });
-    return reply.status(201).send(resultado);
+    // Fallas recurrentes (v0.14.0): después de confirmar la falla; si la revisión falla, la falla igual queda registrada.
+    let recurrencia: { creados: string[]; actualizados: string[] } = { creados: [], actualizados: [] };
+    try { recurrencia = await detectarRecurrencia(db, resultado.falla.id); } catch (e) { req.log.error({ err: e }, 'No se pudo revisar la recurrencia de la falla'); }
+    return reply.status(201).send({ ...resultado, recurrencia });
   });
 
   /**

@@ -27,6 +27,7 @@ import { Contratistas, DetalleContratista } from './pages/Contratistas';
 import { DetalleTrabajoContratista } from './pages/TrabajosContratistas';
 import { IngresoExterno, TrabajoExterno } from './pages/Externo';
 import { Notificaciones } from './pages/Notificaciones';
+import { DetalleFallaRecurrente, FallasRecurrentes } from './pages/FallasRecurrentes';
 import { CalendarioTurnos } from './pages/Turnos';
 import { ExportarSap } from './pages/ExportarSap';
 import { PoliticaAlertas } from './pages/admin/PoliticaAlertas';
@@ -88,6 +89,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="loto" element={<Requiere permisos={['loto.autorizar', 'loto.ver']}><Loto /></Requiere>} />
               <Route path="loto/:id/verificador" element={<Requiere permisos={['loto.ver', 'loto.autorizar', 'loto.ejecutar', 'solicitud.atender', 'orden.ejecutar', 'supervision.panel']}><VerificadorLotoPagina /></Requiere>} />
               <Route path="sap" element={<SoloConSap><Requiere permisos={['reportes.exportar']}><ExportarSap /></Requiere></SoloConSap>} />
+              <Route path="fallas-recurrentes" element={<Requiere permisos={['preventivo.gestionar', 'supervision.panel']}><FallasRecurrentes /></Requiere>} />
+              <Route path="fallas-recurrentes/:id" element={<Requiere permisos={['preventivo.gestionar', 'supervision.panel']}><DetalleFallaRecurrente /></Requiere>} />
               <Route path="notificaciones" element={<Notificaciones />} />
               <Route path="turnos" element={<CalendarioTurnos />} />
               <Route path="admin/alertas" element={<Requiere permisos={['admin.notificaciones.configurar']}><PoliticaAlertas /></Requiere>} />

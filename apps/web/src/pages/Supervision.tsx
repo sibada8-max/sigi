@@ -12,6 +12,7 @@ import { useEspera } from './Solicitudes';
 import { DialogoAsignarTecnico, DialogoPrioridad } from './Atencion';
 import { ListaOrdenes } from './Preventivo';
 import type { FilaOrden } from './Ordenes';
+import type { FilaRecurrente } from './FallasRecurrentes';
 
 interface FilaSol {
   id: string; codigo: string; prioridad: keyof typeof NOMBRES_PRIORIDAD; estado: string; estado_nombre: string; descripcion: string; creada_en: string; maquina_id: string;
@@ -51,6 +52,7 @@ function PanelPlanta() {
   const hoy = hoyLocal();
   const ordenes = useQuery({ queryKey: ['ordenes', 'hoy', hoy], queryFn: () => api.get<FilaOrden[]>(`/ordenes?desde=${hoy}&hasta=${hoy}&estado=PROGRAMADA,ESPERA_BLOQUEO,EN_EJECUCION`),
     enabled: puede('preventivo.gestionar', 'orden.ejecutar', 'supervision.panel') });
+  const recurrentes = useQuery({ queryKey: ['fallas-recurrentes', 'vigentes'], queryFn: () => api.get<FilaRecurrente[]>('/fallas-recurrentes?estado=vigentes') });
   const espera = useEspera(q.dataUpdatedAt);
   const [asignar, setAsignar] = useState<FilaSol | null>(null);
   const [prioridad, setPrioridad] = useState<FilaSol | null>(null);
@@ -87,6 +89,14 @@ function PanelPlanta() {
         <div className={`indicador ${r.sin_asignar ? 'rojo' : ''}`}><span>Sin técnico</span><b>{r.sin_asignar}</b></div>
         <div className="indicador"><span>Técnicos disponibles</span><b>{r.tecnicos_disponibles} / {r.tecnicos_en_turno}</b><small>en turno</small></div>
       </div>
+      {(() => {
+        const sinRevisar = (recurrentes.data ?? []).filter((x) => x.estado === 'ABIERTA');
+        return sinRevisar.length > 0 && (
+          <div className="alerta error"><b>Fallas recurrentes sin revisar ({sinRevisar.length}):</b>{' '}
+            {sinRevisar.slice(0, 4).map((x) => `${x.nombre} en ${x.maquina} (${x.cantidad} veces)`).join(' · ')}.{' '}
+            <Link to="/app/fallas-recurrentes">Revisar</Link></div>
+        );
+      })()}
 
       <h2>Solicitudes pendientes de asignación ({p.pendientes.length})</h2>
       <div className="tarjeta" style={{ padding: 0 }}>{tabla(p.pendientes, 'No hay solicitudes esperando técnico.', true)}</div>
