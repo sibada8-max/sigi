@@ -19,7 +19,7 @@ export interface PermisoLoto {
   en_camino_en: string | null; firmado_en: string | null; rechazado_en: string | null; motivo_rechazo: string | null; retiro_declarado_en: string | null;
   observaciones_tecnico: string | null; observaciones_prevencion: string | null; tecnico: string; firmado_por: string | null; en_camino_por: string | null;
   modo: 'PREVENCION' | 'AUTOVERIFICADO'; motivo_autoverificacion: string | null; revisado_en: string | null; revision_resultado: 'CONFORME' | 'OBSERVADO' | null;
-  revision_observaciones: string | null; autoverificacion_disponible: boolean;
+  revision_observaciones: string | null; autoverificacion_disponible: boolean; caja_departamental?: string | null;
 }
 export interface Accion { id: string; tipo: 'RECHAZO' | 'APOYO' | 'DERIVACION'; motivo: string; ocurrido_en: string; usuario_id: string; nombres: string; apellidos: string; especialidad: string | null }
 
@@ -496,7 +496,7 @@ export function PasosLoto({ p }: { p: PermisoLoto }) {
       {paso(true, <>Bloqueos iniciados por {p.tecnico} · {fechaHora(p.iniciado_en)}{p.observaciones_tecnico ? ` · ${p.observaciones_tecnico}` : ''}</>)}
       {paso(!!p.en_camino_en, p.en_camino_en ? <>Prevención en camino: {p.en_camino_por} · {fechaHora(p.en_camino_en)}</> : 'Prevención aún no confirma que va en camino')}
       {p.rechazado_en && !p.terminado_en && paso(false, <>Corrección pedida por prevención: {p.motivo_rechazo} · {fechaHora(p.rechazado_en)}</>)}
-      {paso(!!p.terminado_en, p.terminado_en ? <>Bloqueos terminados · candados {p.candados} · llaves en caja departamental · {fechaHora(p.terminado_en)}</> : 'Bloqueos en curso')}
+      {paso(!!p.terminado_en, p.terminado_en ? <>Bloqueos terminados · candados {p.candados} · llaves en caja departamental{p.caja_departamental ? ` ${p.caja_departamental}` : ''} · {fechaHora(p.terminado_en)}</> : 'Bloqueos en curso')}
       {p.modo === 'AUTOVERIFICADO'
         ? <>
             {paso(true, <><span className="estado amarillo">Autoverificado sin prevencionista</span> por {p.firmado_por} · {fechaHora(p.firmado_en)} · motivo: {p.motivo_autoverificacion}{p.observaciones_prevencion ? ` · ${p.observaciones_prevencion}` : ''}</>)}

@@ -248,7 +248,7 @@ export const rutasLoto: FastifyPluginAsync = async (app) => {
         sql<string>`coalesce(s.prioridad, 'MEDIA')`.as('prioridad'), 'm.nombre as maquina', 'm.ubicacion', 'p.iniciado_en', 'p.terminado_en',
         'p.candados', 'p.en_camino_en', 'p.firmado_en', 'p.rechazado_en', 'p.motivo_rechazo',
         sql<string>`t.nombres || ' ' || t.apellidos`.as('tecnico'), sql<string | null>`t.telefono`.as('tecnico_telefono'),
-        sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino'), 'p.grupal', 'p.modo',
+        sql<string | null>`c.nombres || ' ' || c.apellidos`.as('en_camino'), 'p.grupal', 'p.modo', 'p.caja_departamental',
         // Quién responde por cada bloqueo: candados por punto (técnico que bloqueó) y candados personales que siguen puestos.
         sql<{ punto: string; ubicacion: string; energia: string; candado: string; responsable: string; telefono: string | null; en: string }[]>`coalesce((
           SELECT json_agg(json_build_object('punto', pa.codigo, 'ubicacion', pa.ubicacion, 'energia', pa.tipo_energia, 'candado', lb.candado,

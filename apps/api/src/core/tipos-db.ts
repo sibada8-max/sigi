@@ -165,7 +165,7 @@ export interface RepuestoUsadoT {
 }
 export interface PermisoLotoT {
   id: Auto<string>; codigo: string; solicitud_id: string | null; orden_id: string | null; maquina_id: string; iniciado_por: string; iniciado_en: Auto<Date>; terminado_en: TsNull;
-  grupal: Generated<boolean>; programa_id: string | null; exige_supervisor: Generated<boolean>;
+  grupal: Generated<boolean>; programa_id: string | null; exige_supervisor: Generated<boolean>; caja_departamental: string | null;
   candados: string | null; llaves_en_caja: Generated<boolean>; observaciones_tecnico: string | null; en_camino_por: string | null; en_camino_en: TsNull;
   firmado_por: string | null; firmado_en: TsNull; observaciones_prevencion: string | null; rechazado_en: TsNull; motivo_rechazo: string | null;
   retiro_declarado_por: string | null; retiro_declarado_en: TsNull; creado_en: Auto<Date>; actualizado_en: Auto<Date>;

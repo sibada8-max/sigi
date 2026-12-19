@@ -353,6 +353,8 @@ export const esquemaTerminarBloqueos = z.object({
    */
   candado_personal: z.string().trim().max(100).optional().transform((v) => v || undefined),
   llaves_en_caja: z.literal(true, { errorMap: () => ({ message: 'Confirme que dejó las llaves en la caja de bloqueo departamental' }) }),
+  /** Caja de bloqueo departamental de este trabajo (v0.17.0): cada trabajo de la carta Gantt usa la suya. Obligatoria en órdenes. */
+  caja_departamental: z.string().trim().max(100).optional().transform((v) => v || undefined),
   observaciones: textoOpcional(1000),
   /** III. Metodología de bloqueo del verificador LOTO (0.11.0). */
   metodologia: z.lazy(() => esquemaMetodologiaLoto),
@@ -377,13 +379,15 @@ export const esquemaCandadosBloqueo = z.object({
     .transform((v) => v.filter((x) => x.equipo.length > 0 || x.candado.length > 0))
     .superRefine((v, ctx) => { if (v.some((x) => !x.equipo || !x.candado)) ctx.addIssue({ code: 'custom', message: 'Cada equipo lleva su nombre y su número de candado' }); }),
   otra_especialidad: z.boolean().default(false),
+  /** Caja de bloqueo departamental de este trabajo (v0.17.0): cada trabajo de la carta Gantt usa la suya. Obligatoria en órdenes. */
+  caja_departamental: z.string().trim().max(100).optional().transform((v) => v || undefined),
   confirmado: z.literal(true, { errorMap: () => ({ message: 'Confirme que verificó energía cero y dejó las llaves en la caja de bloqueo departamental' }) }),
 });
 export const esquemaCandadoPersonal = z.object({ candado: z.string().trim().min(1, 'Identifique su candado personal').max(100) });
 /** Bloqueo grupal de la carta Gantt: un permiso LOTO para varias órdenes de la misma máquina. */
-export const esquemaBloqueoGrupal = z.object({
-  maquina_id: uuid,
-  ordenes_ids: z.array(uuid).min(1, 'Elija las órdenes que cubre el bloqueo').max(50),
+/** Bloqueos de la carta Gantt (v0.17.0): un permiso LOTO por cada trabajo elegido, cada uno con su caja departamental. */
+export const esquemaBloqueosPrograma = z.object({
+  ordenes_ids: z.array(uuid).min(1, 'Elija los trabajos que necesitan bloqueo').max(60),
   observaciones: textoOpcional(1000),
 });
 export const esquemaRetiroPropio = z.object({

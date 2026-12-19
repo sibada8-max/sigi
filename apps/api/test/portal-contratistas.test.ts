@@ -160,7 +160,7 @@ describe('Portal de contratistas (etapa 6 parte 2: acceso por código del trabaj
     const pl = (await x.tec.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).json();
     // Antes de que el técnico termine los bloqueos, el contratista no pone su candado.
     expect((await p.pedir('POST', '/api/portal/candados', { rut: x.resp.rut, candado: 'K-1' })).json().error.codigo).toBe('BLOQUEOS_EN_CURSO');
-    expect((await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-T', llaves_en_caja: true, metodologia: METODOLOGIA_OK })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-T', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: METODOLOGIA_OK })).statusCode).toBe(200);
     expect((await p.pedir('POST', '/api/portal/candados', { rut: x.vencido.rut, candado: 'K-9' })).json().error.codigo).toBe('NO_PARTICIPA');
     expect((await p.pedir('POST', '/api/portal/candados', { rut: x.resp.rut, candado: 'K-1' })).statusCode).toBe(200);
     expect((await p.pedir('POST', '/api/portal/candados', { rut: x.resp.rut, candado: 'K-1' })).json().error.codigo).toBe('YA_PUESTO');

@@ -11,7 +11,7 @@ interface Pendiente {
   id: string; codigo: string; solicitud_id: string | null; solicitud_codigo: string | null; orden_id?: string | null; orden_codigo?: string | null; orden_titulo?: string | null; prioridad: keyof typeof NOMBRES_PRIORIDAD; maquina: string; ubicacion: string | null;
   iniciado_en: string; terminado_en: string | null; candados: string | null; en_camino_en: string | null; firmado_en: string | null;
   rechazado_en: string | null; motivo_rechazo: string | null; tecnico: string; tecnico_telefono?: string | null; en_camino: string | null;
-  grupal?: boolean; modo?: string;
+  grupal?: boolean; modo?: string; caja_departamental?: string | null;
   puntos?: { punto: string; ubicacion: string; energia: string; candado: string; responsable: string; telefono: string | null; en: string }[];
   candados_puestos?: { candado: string; tipo: string; responsable: string; telefono: string | null; empresa: string | null; en: string }[];
 }
@@ -36,7 +36,7 @@ function EquiposBloqueados({ lista }: { lista: Pendiente[] }) {
               <div className="cabecera" style={{ marginBottom: 4 }}><b>🔒 {maquina}</b><span className="estado rojo">Bloqueado</span></div>
               {permisos.map((p) => (
                 <div key={p.id} style={{ fontSize: '0.9rem', marginTop: 6 }}>
-                  <div><Link to={enlace(p)} className="mono">{p.codigo}</Link> · {p.grupal ? 'Bloqueo grupal (carta Gantt)' : p.orden_id ? `Orden ${p.orden_codigo ?? ''}` : `Solicitud ${p.solicitud_codigo ?? ''}`}
+                  <div><Link to={enlace(p)} className="mono">{p.codigo}</Link> · {p.grupal ? 'Bloqueo grupal (carta Gantt)' : p.orden_id ? `Orden ${p.orden_codigo ?? ''}` : `Solicitud ${p.solicitud_codigo ?? ''}`}{p.caja_departamental ? ` · caja departamental: ${p.caja_departamental}` : ''}
                     {' · '}{p.firmado_en ? (p.modo === 'AUTOVERIFICADO' ? 'trabajo autorizado (autoverificado)' : 'trabajo autorizado') : p.terminado_en ? 'esperando firma de prevención' : 'bloqueos en curso'}
                     {' · '}desde {fechaHora(p.iniciado_en)}</div>
                   <div><b>Responsable del bloqueo:</b> {p.tecnico}{tel(p.tecnico_telefono)}</div>

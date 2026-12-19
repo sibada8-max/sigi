@@ -14,7 +14,7 @@ interface Retiro { id: string; codigo: string; candado_id: string; estado: 'SOLI
   solicitado_por: string; solicitado_en: string; prevencion: string | null; aprobado_prevencion_en: string | null; supervision: string | null; aprobado_supervision_en: string | null;
   rechazado_por: string | null; motivo_rechazo: string | null; ejecutado_por: string | null; ejecutado_en: string | null; observaciones_ejecucion: string | null; aprobe: boolean }
 interface Detalle {
-  permiso: { id: string; terminado_en: string | null; firmado_en: string | null; retiro_declarado_en: string | null; grupal: boolean; solicitud_id: string | null };
+  permiso: { id: string; terminado_en: string | null; firmado_en: string | null; retiro_declarado_en: string | null; grupal: boolean; solicitud_id: string | null; caja_departamental: string | null };
   caja: { lista: boolean; faltan: string[]; avisada_en: string | null };
   ordenes: { id: string; codigo: string; titulo: string; estado: string }[];
   ficha: { obligatoria: boolean } | null; puntos: Punto[]; candados: Candado[]; retiros: Retiro[];
@@ -82,7 +82,7 @@ export function PanelCandados({ permisoId, alCambiar }: { permisoId: string; alC
             </table></div>
           </>
         )}
-      <h4>Candados en la caja departamental</h4>
+      <h4>Candados en la caja departamental{p.caja_departamental ? ` · ${p.caja_departamental}` : ''}</h4>
       <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>Dentro de la caja: las llaves de los bloqueos de los técnicos de turno. En las argollas: el candado personal de cada persona que trabaja y el del supervisor (primero en poner, último en sacar{yo.exige_supervisor ? '' : '; en fallas es opcional'}).</p>
       {candados.length === 0 ? <p className="vacio">Aún no hay candados en la caja. Cada persona que trabaja pone el suyo.</p> : (
         <ul className="lista-limpia">{candados.map((c) => {

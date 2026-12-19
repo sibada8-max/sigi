@@ -54,7 +54,7 @@ interface DetalleOrden extends Omit<FilaOrden, 'loto'> {
 type Esp = 'ELEC' | 'MEC';
 interface BloqueoPedido {
   quien: string | null; empresa: string | null; pedido_en: string | null; contratista_codigo: string | null; personas: number | null; ubicacion: string | null;
-  origen: 'PROCEDIMIENTO' | 'TECNICO'; mi_especialidad: Esp | null; solo_bloqueo: boolean; puede_registrar: boolean;
+  origen: 'PROCEDIMIENTO' | 'TECNICO'; mi_especialidad: Esp | null; solo_bloqueo: boolean; puede_registrar: boolean; caja_departamental: string | null;
   puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string; especialidad: Esp; obligatorio: boolean; candado: string | null; registrado_por: string | null }[];
   registros: { especialidad: Esp; candados: string; registrado_en: string; tecnico: string; equipos: { equipo: string; candado: string }[]; pide_otra: boolean }[];
 }
@@ -222,7 +222,7 @@ export function DetalleOrden() {
       {dialogo === 'loto-candados' && bp && <DialogoCandadosBloqueo ruta={`/ordenes/${id}/loto/candados-bloqueo`} bp={bp}
         alListo={(r) => hecho(r.terminado ? 'Candados registrados: bloqueos terminados. Se avisó a prevención para que revise en terreno y autorice.' : `Candados registrados. Falta el técnico ${r.pendientes.map((x) => NOMBRE_ESP[x]).join(' y ')} de turno.`)}
         alCerrar={() => setDialogo(null)} />}
-      {dialogo === 'loto-terminar' && <DialogoBloqueos ruta={`/ordenes/${id}/loto/terminar`} alListo={() => hecho('Bloqueos terminados: se avisó a prevención y a los ejecutores para que pongan su candado personal.')} alCerrar={() => setDialogo(null)} />}
+      {dialogo === 'loto-terminar' && <DialogoBloqueos ruta={`/ordenes/${id}/loto/terminar`} caja={loto?.caja_departamental ?? null} alListo={() => hecho('Bloqueos terminados: se avisó a prevención y a los ejecutores para que pongan su candado personal.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-firmar' && <DialogoFirma ruta={`/ordenes/${id}/loto/firmar`} alListo={() => hecho('Permiso LOTO firmado: la orden quedó en ejecución.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'loto-rechazar' && <DialogoMotivo titulo="Pedir corrección de bloqueos" ruta={`/ordenes/${id}/loto/rechazar`} alListo={() => hecho('Corrección solicitada.')} alCerrar={() => setDialogo(null)} />}
       {dialogo === 'incumplir' && <DialogoMotivo titulo="Registrar incumplimiento" ayuda="La orden queda incumplida y el plan continúa con el periodo siguiente." ruta={`/ordenes/${id}/incumplir`} alListo={() => hecho('Incumplimiento registrado.')} alCerrar={() => setDialogo(null)} />}
@@ -245,6 +245,7 @@ function BloqueoPedidoTarjeta({ bp, titulo, codigo, maquina }: { bp: BloqueoPedi
     <div className="alerta aviso" style={{ marginBottom: 10 }}>
       <b>Bloqueo pedido{bp.quien ? ` por ${bp.quien}` : ''}</b>{bp.pedido_en ? ` · ${fechaHora(bp.pedido_en)}` : ''}
       <div>Trabajo: "{titulo}" ({codigo}{bp.contratista_codigo ? ` · ${bp.contratista_codigo}` : ''}) en {maquina}{bp.ubicacion ? ` · ${bp.ubicacion}` : ''}{bp.personas ? ` · ${bp.personas} persona(s)` : ''}</div>
+      <div><b>Caja departamental de este trabajo:</b> {bp.caja_departamental ?? 'la indica el primer técnico que registra sus candados'}</div>
       {grupos.length > 0 ? grupos.map((g) => (
         <div key={g.e} style={{ marginTop: 6 }}>
           <b>Técnico {NOMBRE_ESP[g.e]} de turno{bp.mi_especialidad === g.e ? ' (usted)' : ''}:</b>{g.reg ? <> registrado por {g.reg.tecnico} ({fechaHora(g.reg.registrado_en)})</> : ' pendiente'}
@@ -281,9 +282,9 @@ function DialogoCandadosBloqueo({ ruta, bp, alListo, alCerrar }: { ruta: string;
   const otra: Esp = bp.mi_especialidad === 'ELEC' ? 'MEC' : 'ELEC';
   const [cand, setCand] = useState<Record<string, string>>(Object.fromEntries(mios.map((p) => [p.id, p.candado ?? ''])));
   const [equipos, setEquipos] = useState<{ equipo: string; candado: string }[]>(proc || mios.length ? [] : [{ equipo: '', candado: '' }]);
-  const [otraEsp, setOtraEsp] = useState(false); const [ok, setOk] = useState(false);
+  const [otraEsp, setOtraEsp] = useState(false); const [ok, setOk] = useState(false); const [caja, setCaja] = useState(bp.caja_departamental ?? '');
   const m = useMutation({ mutationFn: () => api.post<{ terminado: boolean; pendientes: Esp[] }>(ruta, { puntos: mios.map((p) => ({ punto_id: p.id, candado: cand[p.id] ?? '' })),
-    equipos, otra_especialidad: otraEsp, confirmado: ok }), onSuccess: alListo });
+    equipos, otra_especialidad: otraEsp, caja_departamental: caja || undefined, confirmado: ok }), onSuccess: alListo });
   const e = erroresDeCampo(m.error);
   return (
     <Modal titulo="Registrar mis candados" alCerrar={alCerrar}>
@@ -312,6 +313,7 @@ function DialogoCandadosBloqueo({ ruta, bp, alListo, alCerrar }: { ruta: string;
         {!proc && !bp.registros.some((r) => r.especialidad === otra) && (
           <label className="casilla"><input type="checkbox" checked={otraEsp} onChange={(x) => setOtraEsp(x.target.checked)} /> También debe bloquear el técnico {NOMBRE_ESP[otra]} de turno</label>
         )}
+        <CampoCaja valor={caja} alCambiar={setCaja} error={e.caja_departamental} />
         <label className="casilla"><input type="checkbox" checked={ok} onChange={(x) => setOk(x.target.checked)} required /> Verifiqué energía cero y dejé las llaves en la caja de bloqueo departamental</label>
         <button className="btn peligro" type="submit" disabled={m.isPending || !ok}>Registrar candados</button>
       </form>
@@ -333,10 +335,20 @@ function DialogoSimple({ titulo, ruta, ayuda, campo, alListo, alCerrar }: { titu
   );
 }
 
-function DialogoBloqueos({ ruta, alListo, alCerrar }: { ruta: string; alListo: () => void; alCerrar: () => void }) {
-  const [candados, setCandados] = useState(''); const [llaves, setLlaves] = useState(false); const [personal, setPersonal] = useState('');
+/** Caja de bloqueo departamental del trabajo (v0.17.0): cada trabajo de la carta Gantt usa la suya. */
+function CampoCaja({ valor, alCambiar, error }: { valor: string; alCambiar: (v: string) => void; error?: string }) {
+  return (
+    <div className="campo"><label htmlFor="caja-dep">Caja departamental de este trabajo *</label>
+      <input id="caja-dep" required maxLength={100} placeholder="Ej.: Caja 3 · tablero moldeadora" value={valor} onChange={(x) => alCambiar(x.target.value)} />
+      {error && <span className="error">{error}</span>}
+      <small style={{ color: 'var(--gris-3)' }}>Cada trabajo lleva su propio bloqueo y su propia caja: anote el número o la ubicación para que los ejecutores, el supervisor y prevención sepan dónde poner su candado.</small></div>
+  );
+}
+
+function DialogoBloqueos({ ruta, caja: cajaInicial, alListo, alCerrar }: { ruta: string; caja: string | null; alListo: () => void; alCerrar: () => void }) {
+  const [candados, setCandados] = useState(''); const [llaves, setLlaves] = useState(false); const [personal, setPersonal] = useState(''); const [caja, setCaja] = useState(cajaInicial ?? '');
   const [metodologia, setMetodologia] = useState(metodologiaVacia()); const [area, setArea] = useState(''); const [empresa, setEmpresa] = useState('PLANTA');
-  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, candado_personal: personal || undefined, llaves_en_caja: llaves,
+  const m = useMutation({ mutationFn: () => api.post(ruta, { candados, candado_personal: personal || undefined, llaves_en_caja: llaves, caja_departamental: caja || undefined,
     metodologia: metodologiaCuerpo(metodologia), area_solicitante: area || null, empresa: empresa || null }), onSuccess: alListo });
   const e = erroresDeCampo(m.error);
   return (
@@ -347,6 +359,7 @@ function DialogoBloqueos({ ruta, alListo, alCerrar }: { ruta: string; alListo: (
         <div className="campo"><label htmlFor="cand-personal">Su candado personal (solo si usted también trabaja en la orden)</label><input id="cand-personal" value={personal} onChange={(x) => setPersonal(x.target.value)} />
           {e.candado_personal && <span className="error">{e.candado_personal}</span>}
           <small style={{ color: 'var(--gris-3)' }}>Las llaves de sus bloqueos quedan dentro de la caja. Los ejecutores ponen su candado personal en las argollas.</small></div>
+        <CampoCaja valor={caja} alCambiar={setCaja} error={e.caja_departamental} />
         <label className="casilla"><input type="checkbox" checked={llaves} onChange={(x) => setLlaves(x.target.checked)} required /> Dejé las llaves en la caja de bloqueo departamental</label>
         <CamposVerificador metodologia={metodologia} alCambiar={setMetodologia} area={area} alCambiarArea={setArea} empresa={empresa} alCambiarEmpresa={setEmpresa} error={e.metodologia} />
         <button className="btn peligro" type="submit" disabled={m.isPending}>Declarar bloqueos terminados</button>

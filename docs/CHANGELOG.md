@@ -2,6 +2,22 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.17.0] Un bloqueo LOTO y una caja departamental por cada trabajo de la carta Gantt · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): cada trabajo de la carta Gantt debe llevar su bloqueo según su procedimiento o, si no hay procedimiento, lo que decida el técnico. Los trabajos de una detención no siempre son en la misma zona de la máquina, así que se necesitan varias cajas departamentales.
+
+### Cambiado
+- Programa de mantención: el botón "Bloqueo grupal LOTO" se reemplaza por "Pedir bloqueos por trabajo". Crea un permiso LOTO por cada trabajo elegido (de cualquier máquina del programa), cada uno con su propia caja. Si uno de los trabajos no puede pedir bloqueo, no se crea ninguno.
+- Los técnicos de turno reciben un aviso por trabajo con lo que hay que bloquear en ese trabajo: los equipos del procedimiento de prevención o, sin procedimiento con equipos, ellos deciden qué bloquear (un candado por equipo). Prevención recibe un solo aviso con la lista de permisos.
+- Quien pide los bloqueos desde la carta Gantt (por ejemplo, el supervisor) no queda como trabajador del permiso: puede poner su candado de supervisor en cada caja.
+- La firma de prevención de un trabajo inicia solo ese trabajo. Los candados de una caja no se mezclan con los de otra.
+- En trabajos con procedimiento ya no se advierte por los demás puntos de la ficha de la máquina (pueden ser de otra zona). La ficha obligatoria que marque prevención sigue rigiendo.
+- Los bloqueos grupales que ya existan siguen funcionando hasta cerrarse; no se crean nuevos.
+
+### Agregado
+- Caja departamental de cada trabajo (número o ubicación), obligatoria en órdenes al declarar los bloqueos ("Terminé los bloqueos" o "Registrar mis candados"). Se muestra en la orden, en el aviso a prevención y a los ejecutores, en "Permisos LOTO" y en el programa.
+- Migración 030 (`permiso_loto.caja_departamental`).
+
 ## [0.16.2] La carta Gantt "PLANIFICACIÓN DETENCIÓN TPM 2" se lee completa · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): la carta Gantt de TPM 2 (17-11-2026, formato de Danilo Fernández) no se podía usar.

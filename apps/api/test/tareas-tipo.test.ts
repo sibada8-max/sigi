@@ -110,7 +110,7 @@ describe('Tareas tipo cargadas por prevención (v0.9.0)', () => {
     const lotoDet = (await tec.c.get(`/api/loto/${pl.id}/candados`)).json();
     expect(lotoDet.puntos.find((x: { id: string }) => x.id === p1.id).exigido_procedimiento).toBe(true);
     expect(lotoDet.puntos.find((x: { id: string }) => x.id === p2.id).exigido_procedimiento).toBe(false);
-    const terminar = { candados: 'C-1', candado_personal: 'CP-T', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
+    const terminar = { candados: 'C-1', candado_personal: 'CP-T', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: METODOLOGIA_OK };
     const sinPunto = (await tec.c.post(`/api/ordenes/${tc.orden_id}/loto/terminar`, terminar)).json();
     expect(sinPunto.error).toMatchObject({ codigo: 'PUNTOS_PENDIENTES' });
     expect(sinPunto.error.mensaje).toContain('V-AIRE-1');

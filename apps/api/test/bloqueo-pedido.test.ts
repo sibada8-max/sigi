@@ -75,20 +75,20 @@ describe('Bloqueo pedido por la contratista al técnico de turno', () => {
     // La orden muestra el pedido al técnico, que solo bloquea.
     const det = (await ele.c.get(`/api/ordenes/${oid}`)).json();
     expect(det.bloqueo_pedido).toMatchObject({ quien: 'Luis Pérez (Limpiezas Sur SpA)', origen: 'PROCEDIMIENTO', solo_bloqueo: true, mi_especialidad: 'ELEC', puede_registrar: false });
-    expect((await ele.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pE.id, candado: '12' }], confirmado: true })).json().error.codigo).toBe('SIN_LOTO');
+    expect((await ele.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pE.id, candado: '12' }], caja_departamental: 'Caja 2', confirmado: true })).json().error.codigo).toBe('SIN_LOTO');
     expect((await ele.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).statusCode).toBe(201);
     expect((await ele.c.get(`/api/ordenes/${oid}`)).json().bloqueo_pedido.puede_registrar).toBe(true);
 
     // Solo candados: no se aceptan puntos de otra especialidad ni sin confirmar energía cero y llaves.
     expect((await ele.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pE.id, candado: '12' }] })).statusCode).toBe(400);
-    expect((await ele.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pN.id, candado: '13' }], confirmado: true })).json().error.codigo).toBe('OTRA_ESPECIALIDAD');
-    const r1 = (await ele.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pE.id, candado: '12' }], confirmado: true })).json();
+    expect((await ele.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pN.id, candado: '13' }], caja_departamental: 'Caja 2', confirmado: true })).json().error.codigo).toBe('OTRA_ESPECIALIDAD');
+    const r1 = (await ele.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pE.id, candado: '12' }], caja_departamental: 'Caja 2', confirmado: true })).json();
     expect(r1).toMatchObject({ terminado: false, pendientes: ['MEC'] });
     // Prevención no autoriza el permiso de la contratista antes de que estén los bloqueos.
     const ptId = (await app.db.selectFrom('trabajo_contratista').select('permiso_trabajo_id').where('id', '=', r.id).executeTakeFirstOrThrow()).permiso_trabajo_id!;
     expect((await prev.c.post(`/api/permisos-trabajo/${ptId}/autorizar`, { credencial: cred, revisado: true })).json().error.codigo).toBe('BLOQUEOS_PENDIENTES');
 
-    const r2 = (await mec.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pN.id, candado: '20' }], confirmado: true })).json();
+    const r2 = (await mec.c.post(`/api/ordenes/${oid}/loto/candados-bloqueo`, { puntos: [{ punto_id: pN.id, candado: '20' }], caja_departamental: 'Caja 2', confirmado: true })).json();
     expect(r2).toMatchObject({ terminado: true, pendientes: [] });
     const lp = await app.db.selectFrom('permiso_loto').selectAll().where('orden_id', '=', oid).executeTakeFirstOrThrow();
     expect(lp.terminado_en).toBeTruthy();
@@ -134,7 +134,7 @@ describe('Bloqueo pedido por la contratista al técnico de turno', () => {
       duracion_estimada_min: 60, requiere_loto: true, responsable_id: ele.id })).json();
     expect((await ele.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).statusCode).toBe(201);
     expect((await ele.c.get(`/api/ordenes/${o.id}`)).json().bloqueo_pedido.solo_bloqueo).toBe(false);
-    expect((await ele.c.post(`/api/ordenes/${o.id}/loto/candados-bloqueo`, { candados: '5', confirmado: true })).json().error.codigo).toBe('TAMBIEN_EJECUTA');
+    expect((await ele.c.post(`/api/ordenes/${o.id}/loto/candados-bloqueo`, { candados: '5', caja_departamental: 'Caja 2', confirmado: true })).json().error.codigo).toBe('TAMBIEN_EJECUTA');
   });
   it('sin procedimiento con equipos, el técnico indica qué bloquea (un candado por equipo) y prevención lo revisa al autorizar', async () => {
     const cred = { password: PASS };
@@ -162,13 +162,15 @@ describe('Bloqueo pedido por la contratista al técnico de turno', () => {
     expect((await ele.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).statusCode).toBe(201);
     expect((await ele.c.get(`/api/ordenes/${oid}`)).json().bloqueo_pedido.puede_registrar).toBe(true);
     const url = `/api/ordenes/${oid}/loto/candados-bloqueo`;
-    expect((await ele.c.post(url, { confirmado: true })).statusCode).toBe(400);
-    expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba de pasta B-1', candado: '' }], confirmado: true })).statusCode).toBe(400);
-    expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba B-1', candado: '7' }, { equipo: 'Agitador', candado: '7' }], confirmado: true })).json().error.mensaje).toMatch(/repetido/);
+    // v0.17.0: cada trabajo usa su propia caja departamental y el técnico la indica.
+    expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba B-1', candado: '7' }], confirmado: true })).json().error.campos.caja_departamental).toBeTruthy();
+    expect((await ele.c.post(url, { caja_departamental: 'Caja 2', confirmado: true })).statusCode).toBe(400);
+    expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba de pasta B-1', candado: '' }], caja_departamental: 'Caja 2', confirmado: true })).statusCode).toBe(400);
+    expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba B-1', candado: '7' }, { equipo: 'Agitador', candado: '7' }], caja_departamental: 'Caja 2', confirmado: true })).json().error.mensaje).toMatch(/repetido/);
     // El eléctrico indica sus equipos y pide que también bloquee el mecánico.
-    expect((await ele.c.post(url, { equipos: [{ equipo: 'Motor bomba B-1 (TG-3/Q1)', candado: '7' }, { equipo: 'Agitador (TG-3/Q2)', candado: '8' }], otra_especialidad: true, confirmado: true })).json())
+    expect((await ele.c.post(url, { equipos: [{ equipo: 'Motor bomba B-1 (TG-3/Q1)', candado: '7' }, { equipo: 'Agitador (TG-3/Q2)', candado: '8' }], otra_especialidad: true, caja_departamental: 'Caja 2', confirmado: true })).json())
       .toMatchObject({ terminado: false, pendientes: ['MEC'] });
-    expect((await mec.c.post(url, { equipos: [{ equipo: 'Válvula de vapor V-3', candado: '21' }], confirmado: true })).json()).toMatchObject({ terminado: true });
+    expect((await mec.c.post(url, { equipos: [{ equipo: 'Válvula de vapor V-3', candado: '21' }], caja_departamental: 'Caja 2', confirmado: true })).json()).toMatchObject({ terminado: true });
     const lp = await app.db.selectFrom('permiso_loto').selectAll().where('orden_id', '=', oid).executeTakeFirstOrThrow();
     expect(lp.candados).toContain('Motor bomba B-1 (TG-3/Q1): 7');
     expect(lp.candados).toContain('Válvula de vapor V-3: 21');
