@@ -11,6 +11,7 @@ import { BarrasDiaMes, GraficoColumnas, Leyenda, ParteDelMes, COLOR_DIA, COLOR_S
 import { useEspera } from './Solicitudes';
 import { DialogoAsignarTecnico, DialogoPrioridad } from './Atencion';
 import { ListaOrdenes } from './Preventivo';
+import { IndicadoresOee } from './IndicadoresOee';
 import type { FilaOrden } from './Ordenes';
 
 interface FilaSol {
@@ -159,14 +160,15 @@ const restarDias = (f: string, n: number) => { const x = new Date(`${f}T12:00:00
 
 /** Indicadores: vista del día con su peso en el mes (gráficos) y vista por periodo (tablas). */
 function Indicadores() {
-  const [vista, setVista] = useState<'dia' | 'periodo'>('dia');
+  const [vista, setVista] = useState<'dia' | 'oee' | 'periodo'>('dia');
   return (
     <div>
       <div className="acciones" style={{ marginBottom: 12 }}>
         <button className={`btn chico ${vista === 'dia' ? '' : 'secundario'}`} onClick={() => setVista('dia')}>Día y mes (gráficos)</button>
+        <button className={`btn chico ${vista === 'oee' ? '' : 'secundario'}`} onClick={() => setVista('oee')}>OEE, MTBF y MTTR (BEST)</button>
         <button className={`btn chico ${vista === 'periodo' ? '' : 'secundario'}`} onClick={() => setVista('periodo')}>Periodo (tablas)</button>
       </div>
-      {vista === 'dia' ? <IndicadoresDia /> : <IndicadoresPeriodo />}
+      {vista === 'dia' ? <IndicadoresDia /> : vista === 'oee' ? <IndicadoresOee /> : <IndicadoresPeriodo />}
     </div>
   );
 }
@@ -317,7 +319,7 @@ function IndicadoresPeriodo() {
               <tbody>{i.preventivo_por_tecnico.length === 0 ? <tr><td colSpan={4} className="vacio">Sin órdenes en el periodo</td></tr> : i.preventivo_por_tecnico.map((t) => (
                 <tr key={t.tecnico}><td>{t.tecnico}</td><td>{t.asignadas}</td><td>{t.ejecutadas}</td><td>{t.incumplidas}</td></tr>))}</tbody></table></div>
           </div>
-          <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>MTTR, MTBF, disponibilidad y exportación a Excel y PDF se agregan con el dashboard gerencial (etapa 7).</p>
+          <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)' }}>OEE, disponibilidad, MTBF y MTTR están en "OEE, MTBF y MTTR (BEST)". La exportación a Excel y PDF llega con el dashboard gerencial (etapa 7).</p>
         </>
       )}
     </div>

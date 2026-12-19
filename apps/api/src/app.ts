@@ -17,6 +17,8 @@ import { rutasArchivos } from './modules/archivos/rutas';
 import { rutasProduccion } from './modules/produccion/rutas';
 import { rutasMantenimiento } from './modules/mantenimiento/rutas';
 import { rutasSupervision } from './modules/supervision/rutas';
+import { rutasOee } from './modules/supervision/oee';
+import { rutasCalidad } from './modules/calidad/rutas';
 import { rutasPreventivo } from './modules/preventivo/rutas';
 import { rutasPrevencion } from './modules/prevencion/rutas';
 import { rutasContratistas } from './modules/contratistas/rutas';
@@ -87,6 +89,8 @@ export async function construirApp(opciones: { config?: Partial<Config>; logger?
   await app.register(rutasProduccion, { prefix: '/api' });
   await app.register(rutasMantenimiento, { prefix: '/api' });
   await app.register(rutasSupervision, { prefix: '/api' });
+  await app.register(rutasOee, { prefix: '/api' });
+  await app.register(rutasCalidad, { prefix: '/api' });
   await app.register(rutasPreventivo, { prefix: '/api' });
   await app.register(rutasPrevencion, { prefix: '/api' });
   await app.register(rutasContratistas, { prefix: '/api' });

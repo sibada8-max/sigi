@@ -43,6 +43,9 @@ export function Estructura() {
           campos={[{ nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
             { nombre: 'zona_horaria', etiqueta: 'Zona horaria', obligatorio: true, porDefecto: 'America/Santiago', ayuda: 'Ej.: America/Santiago. Define el turno vigente.' },
             { nombre: 'direccion', etiqueta: 'Dirección' },
+            { nombre: 'oee_base', etiqueta: 'Tiempo planificado del OEE', tipo: 'select', obligatorio: true, porDefecto: 'CALENDARIO',
+              opciones: () => [{ valor: 'CALENDARIO', texto: '24 horas menos detenciones planificadas' }, { valor: 'REGISTRO', texto: 'Solo con registro de producción abierto' }],
+              ayuda: 'Base de la disponibilidad en Supervisión → Indicadores → OEE.' },
             ...(!sap ? [] : [{ nombre: 'sap_centro', etiqueta: 'Centro SAP', ayuda: 'Para exportar a SAP PM (ej.: CH01). Opcional.' },
             { nombre: 'sap_grupo_planificacion', etiqueta: 'Grupo de planificación SAP', ayuda: 'Hasta 3 caracteres. Opcional.' },
             { nombre: 'sap_clase_aviso_falla', etiqueta: 'Clase de aviso SAP para fallas', porDefecto: 'M1' },
@@ -129,7 +132,7 @@ export function MaquinasAdmin() {
         { titulo: 'Ubicación', valor: (f, c) => rutaArea(c, f.area_id) }, { titulo: 'Fabricante / modelo', valor: (f) => [f.fabricante, f.modelo].filter(Boolean).join(' · ') || '—' },
         { titulo: 'N.º serie', valor: (f) => t(f.numero_serie) },
         ...(sap ? [{ titulo: 'SAP', valor: (f: Record<string, unknown>) => [f.sap_ubicacion_tecnica, f.sap_equipo].filter(Boolean).join(' · ') || '—' }] : []),
-        { titulo: 'Producción', valor: (f) => (f.produccion_por_gpm ? `Golpes por minuto · ${Number(f.piezas_por_golpe)} moldes` : 'Volumen / contador') }]}
+        { titulo: 'Producción', valor: (f) => (f.produccion_por_gpm ? `Golpes por minuto · ${Number(f.piezas_por_golpe)} moldes${f.gpm_nominal ? ` · nominal ${Number(f.gpm_nominal)} GPM` : ''}` : 'Volumen / contador') }]}
       campos={[
         { nombre: 'area_id', etiqueta: 'Área', tipo: 'select', obligatorio: true, opciones: (c) => c.areas.map((a) => ({ valor: a.id, texto: rutaArea(c, a.id) })) },
         { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre', obligatorio: true },
@@ -140,6 +143,8 @@ export function MaquinasAdmin() {
           ayuda: 'Con golpes por minuto, el operador informa los GPM y sus cambios, y SIGI calcula golpes y bandejas.' },
         { nombre: 'piezas_por_golpe', etiqueta: 'Moldes (bandejas por golpe)', porDefecto: '1',
           ayuda: 'Rige cuando el formato asignado no define sus propias bandejas por golpe.' },
+        { nombre: 'gpm_nominal', etiqueta: 'GPM nominal (velocidad estándar)',
+          ayuda: 'Para el rendimiento del OEE. Vacío = sin OEE en esta máquina. Un formato puede tener el suyo.' },
         ...(!sap ? [] : [
           { nombre: 'sap_ubicacion_tecnica', etiqueta: 'Ubicación técnica SAP', ayuda: 'Ej.: 2501-NV1-410. Se puede vincular en bloque con "Vincular con SAP (IH06)".' },
           { nombre: 'sap_equipo', etiqueta: 'Equipo SAP', ayuda: 'Número de equipo en SAP PM (opcional si hay ubicación técnica).' },
@@ -253,13 +258,17 @@ export function TiposDetencion() {
       columnas={[{ titulo: 'Orden', valor: (f) => t(f.orden) }, { titulo: 'Código', valor: (f) => <span className="mono">{t(f.codigo)}</span> }, { titulo: 'Nombre', valor: (f) => t(f.nombre) },
         { titulo: 'Categoría', valor: (f) => (f.categoria === 'TECNICA' ? 'Técnica' : 'Operacional') },
         { titulo: 'Especialidad', valor: (f, c) => (f.especialidad_id ? nombre(c.especialidades, f.especialidad_id) : '—') },
-        { titulo: 'Solicitud', valor: (f) => NOMBRE_MODO[String(f.solicitud_modo)] ?? '—' }]}
+        { titulo: 'Solicitud', valor: (f) => NOMBRE_MODO[String(f.solicitud_modo)] ?? '—' },
+        { titulo: 'OEE', valor: (f) => (f.planificada ? 'Planificada' : 'Resta disponibilidad') }]}
       campos={[
         { nombre: 'codigo', etiqueta: 'Código', obligatorio: true }, { nombre: 'nombre', etiqueta: 'Nombre (texto del botón)', obligatorio: true },
         { nombre: 'categoria', etiqueta: 'Categoría', tipo: 'select', obligatorio: true, opciones: () => [{ valor: 'TECNICA', texto: 'Técnica' }, { valor: 'OPERACIONAL', texto: 'Operacional' }] },
         { nombre: 'especialidad_id', etiqueta: 'Especialidad requerida', tipo: 'select', opciones: (c) => opc(c.especialidades), ayuda: 'Se asigna a la solicitud generada.' },
         { nombre: 'solicitud_modo', etiqueta: 'Solicitud de mantenimiento', tipo: 'select', obligatorio: true, opciones: () => Object.entries(NOMBRE_MODO).map(([valor, texto]) => ({ valor, texto })) },
         { nombre: 'orden', etiqueta: 'Orden en pantalla', porDefecto: '100' },
+        { nombre: 'planificada', etiqueta: 'En el OEE', tipo: 'select', obligatorio: true, porDefecto: 'false',
+          opciones: () => [{ valor: 'false', texto: 'No planificada: resta disponibilidad' }, { valor: 'true', texto: 'Planificada: sale del tiempo planificado' }],
+          ayuda: 'Solo las operacionales pueden ser planificadas (por ejemplo, una parada programada).' },
       ]} />
   );
 }

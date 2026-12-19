@@ -267,7 +267,8 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
         if (ok.length !== new Set(d.maquinas).size) throw new ErrorSigi(400, 'VALIDACION', 'Solo se pueden elegir máquinas que registran producción por GPM', { campos: { maquinas: 'Máquina no válida' } });
       }
       const cod = d.codigo ?? (d.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'FORMATO');
-      const valores = { nombre: d.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, colores, descripcion: d.descripcion ?? null, activo: d.activo };
+      const valores = { nombre: d.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, colores, descripcion: d.descripcion ?? null, activo: d.activo,
+        ...(d.gpm_nominal !== undefined ? { gpm_nominal: d.gpm_nominal } : {}) };
       let fila;
       let antes = null;
       if (id) {
@@ -284,8 +285,8 @@ export const rutasProduccion: FastifyPluginAsync = async (app) => {
       if (d.maquinas.length) await trx.insertInto('formato_maquina').values([...new Set(d.maquinas)].map((maquina_id) => ({ formato_id: fila.id, maquina_id }))).execute();
       await registrarEvento(trx, {
         tipo: id ? 'FORMATO_MODIFICADO' : 'FORMATO_CREADO', usuarioId: u.id, entidad: 'formato_fabricacion', entidadId: fila.id,
-        datos: { codigo: fila.codigo, nombre: fila.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, colores, maquinas: d.maquinas, activo: d.activo,
-          ...(antes ? { antes: { nombre: antes.nombre, piezas_por_golpe: antes.piezas_por_golpe, colores: antes.colores, activo: antes.activo } } : {}) }, ip,
+        datos: { codigo: fila.codigo, nombre: fila.nombre, piezas_por_golpe: d.piezas_por_golpe ?? null, gpm_nominal: fila.gpm_nominal, colores, maquinas: d.maquinas, activo: d.activo,
+          ...(antes ? { antes: { nombre: antes.nombre, piezas_por_golpe: antes.piezas_por_golpe, gpm_nominal: antes.gpm_nominal, colores: antes.colores, activo: antes.activo } } : {}) }, ip,
       });
       return { ...fila, maquinas: d.maquinas };
     });

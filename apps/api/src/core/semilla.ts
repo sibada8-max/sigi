@@ -87,7 +87,7 @@ export async function semillaPlanta(db: Db) {
     const planta = await trx.insertInto('planta').values({ codigo: 'P1', nombre: 'Planta Principal' }).returning('id').executeTakeFirstOrThrow();
     const dep = await trx.insertInto('departamento').values([
       { planta_id: planta.id, nombre: 'Producción' }, { planta_id: planta.id, nombre: 'Mantenimiento' },
-      { planta_id: planta.id, nombre: 'Prevención de Riesgos' }, { planta_id: planta.id, nombre: 'Gerencia' },
+      { planta_id: planta.id, nombre: 'Prevención de Riesgos' }, { planta_id: planta.id, nombre: 'Control de calidad' }, { planta_id: planta.id, nombre: 'Gerencia' },
     ]).returning(['id', 'nombre']).execute();
     const id = (n: string) => dep.find((d) => d.nombre === n)!.id;
     await trx.insertInto('puesto_trabajo').values([
@@ -99,6 +99,7 @@ export async function semillaPlanta(db: Db) {
       { departamento_id: id('Mantenimiento'), nombre: 'Supervisor mecánico' },
       { departamento_id: id('Prevención de Riesgos'), nombre: 'Prevencionista de riesgos' },
       { departamento_id: id('Gerencia'), nombre: 'Gerente de planta' },
+      { departamento_id: id('Control de calidad'), nombre: 'Inspector de control de calidad' },
     ]).execute();
   });
   await aplicarEstructuraPlanta(db);

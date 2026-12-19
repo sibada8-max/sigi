@@ -10,6 +10,7 @@ interface Maestro { id: Auto<string>; activo: Generated<boolean>; creado_en: Aut
 export interface PlantaT extends Maestro { codigo: string; nombre: string; direccion: string | null; zona_horaria: Generated<string>;
   sap_centro: string | null; sap_grupo_planificacion: string | null; sap_clase_aviso_falla: Generated<string>;
   sap_clase_orden_correctiva: Generated<string>; sap_clase_orden_preventiva: Generated<string>; sap_clase_orden_programada: Generated<string>;
+  oee_base: Generated<'CALENDARIO' | 'REGISTRO'>;
 }
 export interface NaveT extends Maestro { planta_id: string; codigo: string; nombre: string }
 export interface AreaT extends Maestro { nave_id: string; codigo: string; nombre: string }
@@ -32,6 +33,7 @@ export interface MaquinaT extends Maestro {
   modelo: string | null; numero_serie: string | null; fecha_instalacion: ColumnType<string | null, string | null | undefined, string | null>;
   descripcion: string | null; produccion_por_gpm: Generated<boolean>;
   piezas_por_golpe: ColumnType<string, number | string | undefined, number | string>;
+  gpm_nominal: ColumnType<string | null, number | string | null | undefined, number | string | null>;
   sap_equipo: string | null; sap_ubicacion_tecnica: string | null; sap_centro_coste: string | null; sap_grupo_planificacion: string | null;
 }
 export interface PermisoT { codigo: string; modulo: string; descripcion: string; etapa: number }
@@ -73,7 +75,7 @@ export interface AuditoriaT {
 // ---- Etapa 2 ----
 export interface TipoDetencionT extends Maestro {
   codigo: string; nombre: string; categoria: 'TECNICA' | 'OPERACIONAL'; especialidad_id: string | null;
-  solicitud_modo: 'SIEMPRE' | 'NUNCA' | 'OPCIONAL'; orden: Generated<number>;
+  solicitud_modo: 'SIEMPRE' | 'NUNCA' | 'OPCIONAL'; orden: Generated<number>; planificada: Generated<boolean>;
 }
 export interface ArchivoT {
   id: Auto<string>; nombre_original: string; tipo_mime: string; tamano_bytes: number; sha256: string; ruta: string;
@@ -86,6 +88,7 @@ export interface RegistroProduccionT {
   volumen_producido: Num; unidad: Generated<string>; observaciones: string | null; origen_datos: Generated<string>;
   cerrado_por: string | null; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
   golpes_brutos: Num; produccion_bruta: Num; segundos_marcha: ColumnType<number | null, number | null | undefined, number | null>;
+  piezas_rechazadas: Num; causa_rechazo: string | null; rechazo_registrado_por: string | null; rechazo_registrado_en: TsNull;
 }
 export interface RegistroGpmT {
   id: Auto<string>; registro_produccion_id: string; maquina_id: string; gpm: ColumnType<string, number | string, never>; piezas_por_golpe: ColumnType<string, number | string, never>; formato_id: string | null; color: string | null;
@@ -93,6 +96,7 @@ export interface RegistroGpmT {
 }
 export interface FormatoFabricacionT {
   id: Auto<string>; codigo: string; nombre: string; piezas_por_golpe: ColumnType<string | null, number | string | null | undefined, number | string | null>;
+  gpm_nominal: ColumnType<string | null, number | string | null | undefined, number | string | null>;
   colores: ColumnType<string[], string[] | undefined, string[]>; descripcion: string | null; activo: Generated<boolean>; creado_en: Auto<Date>; actualizado_en: Auto<Date>;
 }
 export interface MaquinaFormatoT {
