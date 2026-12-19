@@ -7,7 +7,7 @@ Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene adem
 Luis Sibada envió el flow-sheet de la Nave 1 (líneas Keyes y Hartmann, planta pulpa). SIGI reconoce sus equipos al decidir qué parte de la máquina interviene un trabajo sin procedimiento:
 - Preparación de pasta: pulper, pera de vaciado, cajas de nivel y de mezcla, turbo refinador, turbo separador.
 - Vacío y agua: separador de agua de la bomba de vacío, agua blanca, agua clarificada, clarificador.
-- Según la presentación de preparación de pasta (Keyes I, Hartmann, Keyes II), prevención puede dividir la pasta en dos partes: **Disgregación** (pulper, pera de vaciado, bombas P-01 y B-01) y **Depuración** (HDC, Belcor, zaranda, despastillador, turbo separador, clasificador horizontal CH3, diábolo finer, cubas y agitadores). Se agregan a las partes sugeridas.
+- Según la presentación de preparación de pasta (Keyes I, Hartmann, Keyes II), prevención puede dividir la pasta en dos partes: **Disgregación** (pulper, pera de vaciado, bombas P-01 y B-01) y **Depuración** (HDC, Belcor, zaranda, despastillador, turbo separador, clasificador horizontal CH3, diábolo finer, cubas, agitadores y el fibersorter de Hartmann 1 con sus junk traps). Se agregan a las partes sugeridas.
 
 ## [0.17.0] Un bloqueo LOTO y una caja departamental por cada trabajo de la carta Gantt · 2026-12-19
 

@@ -19,6 +19,7 @@ describe('Parte de la máquina que interviene el trabajo', () => {
     const PASTA = ['Disgregación', 'Depuración', 'Moldeadora'];
     expect(partesDelTrabajo({ equipo: 'P. PASTA', titulo: 'Cambio de correas pulper Keyes II' }, PASTA)).toEqual(['Disgregación']);
     expect(partesDelTrabajo({ equipo: null, titulo: 'Cambio de tamiz zaranda' }, PASTA)).toEqual(['Depuración']);
+    expect(partesDelTrabajo({ equipo: 'Fibersorter H1', titulo: 'Cambio de válvula junk trap' }, PASTA)).toEqual(['Depuración']);
     expect(partesDelTrabajo({ equipo: null, titulo: 'Revisión bomba P-01' }, PASTA)).toEqual(['Disgregación']);
   });
   it('TPM: formación, pre-secado y secado por separado; "pre-secado" no cuenta como "secado"', () => {
