@@ -121,7 +121,7 @@ describe('Permisos de trabajo por tipo (9.3; decisión 4: solo prevención autor
     expect(sin.json().error.mensaje).toMatch(/LOTO/);
     // LOTO completo, pero con el permiso de trabajo sin autorizar la firma LOTO no deja iniciar la orden.
     const pl = (await x.tec.c.post(`/api/ordenes/${o.id}/loto/iniciar`, {})).json();
-    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, metodologia: METODOLOGIA_OK })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/ordenes/${o.id}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: METODOLOGIA_OK })).statusCode).toBe(200);
     expect((await x.sup.c.post(`/api/loto/${pl.id}/candado-supervisor`, { candado: 'S-1' })).statusCode).toBe(201);
     // Decisión de Luis Sibada: el supervisor ya no firma el LOTO; solo prevención.
     expect((await x.sup.c.post(`/api/ordenes/${o.id}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(403);

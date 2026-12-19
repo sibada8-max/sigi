@@ -123,7 +123,7 @@ await modal(sp).getByLabel(/Retiré mi candado personal de la caja/).check(); aw
 await modal(sp).waitFor({ state: 'detached' }); await sp.reload(); await sp.getByText('LOTO_RETIRO_DECLARADO').waitFor();
 await shot(sp, '93-orden-cerrada-candados'); paso('el supervisor retira su candado al final y el permiso queda cerrado');
 
-// Bloqueo grupal de la carta Gantt: un bloqueo de los técnicos de turno para dos trabajos de Hartmann 2.
+// Carta Gantt v0.17.0: cada trabajo lleva su propio bloqueo y su propia caja departamental (Luis Sibada, 2026-12-19).
 const progs = await (await sp.request.get(B + '/api/programas')).json();
 const prog = progs.find((p) => p.titulo === 'Detención H2-H3');
 if (!prog) throw new Error('falta el programa del recorrido de etapa 4');
@@ -138,33 +138,43 @@ for (const [titulo, resp] of [['Cambio de cuchillos del moldeador', 'Díaz'], ['
   if (!ro.ok()) throw new Error(`orden: ${await ro.text()}`);
 }
 await sp.goto(`${B}/app/programas/${prog.id}`);
-await sp.getByRole('button', { name: 'Bloqueo grupal LOTO' }).click();
-await modal(sp).locator('#bg-maq').selectOption({ label: 'Hartmann 2' });
+if (await sp.getByRole('button', { name: 'Bloqueo grupal LOTO' }).count()) throw new Error('ya no debe existir el bloqueo grupal');
+await sp.getByRole('button', { name: 'Pedir bloqueos por trabajo' }).click();
 await modal(sp).getByLabel(/Cambio de cuchillos del moldeador/).check(); await modal(sp).getByLabel(/Revisión de reductor del stacker/).check();
-await shot(sp, '94-bloqueo-grupal-dialogo');
-await enviar(sp); await modal(sp).getByText(/Se avisó a/).waitFor(); await modal(sp).locator('button.btn:not(.secundario)', { hasText: 'Cerrar' }).click();
-await sp.getByText('Técnicos de turno bloqueando').waitFor();
-paso('el supervisor pide un bloqueo grupal de Hartmann 2 para dos trabajos de la carta Gantt');
+await shot(sp, '94-bloqueos-por-trabajo-dialogo');
+await enviar(sp); await modal(sp).getByText(/uno por trabajo/).first().waitFor(); await modal(sp).locator('button.btn:not(.secundario)', { hasText: 'Cerrar' }).click();
+await sp.getByText('Bloqueos LOTO de los trabajos').waitFor();
+paso('el supervisor pide los bloqueos de dos trabajos de la carta Gantt: un permiso LOTO por trabajo');
 const grupo = (await (await sp.request.get(`${B}/api/programas/${prog.id}`)).json());
 const og = grupo.ordenes.filter((o) => /cuchillos|reductor/.test(o.titulo));
+const cuchillos = og.find((k) => /cuchillos/.test(k.titulo)); const reductor = og.find((k) => /reductor/.test(k.titulo));
 const an2 = await sesion('tecnico1', 'Tecnico-2027');
-await an2.goto(`${B}/app/ordenes/${og[0].id}`); await an2.getByText(/Bloqueo grupal: cubre 2 trabajos/).waitFor();
-await an2.getByRole('button', { name: 'Terminé los bloqueos' }).click();
-await an2.fill('#cand', 'C-21 tablero, C-22 válvula'); await modal(an2).getByLabel(/llaves en la caja/).check(); await enviar(an2);
-await an2.getByText(/se avisó a prevención y a los ejecutores/).waitFor();
+for (const [o, cand, caja] of [[cuchillos, 'C-21 tablero moldeador', 'Caja 1 · moldeador'], [reductor, 'C-31 tablero stacker', 'Caja 2 · stacker']]) {
+  await an2.goto(`${B}/app/ordenes/${o.id}`);
+  await an2.getByRole('button', { name: 'Terminé los bloqueos' }).click();
+  await an2.fill('#cand', cand); await an2.fill('#caja-dep', caja); await modal(an2).getByLabel(/llaves en la caja/).check(); await enviar(an2);
+  await an2.getByText(/se avisó a prevención y a los ejecutores/).waitFor();
+}
 await an2.context().close();
-for (const [u, c, o] of [[ma, 'Candado azul MD-03', og.find((k) => /cuchillos/.test(k.titulo))], [await sesion('tecnico2', 'Tecnico-2027'), 'Candado verde TV-11', og.find((k) => /reductor/.test(k.titulo))]]) {
+paso('la técnica de turno bloquea cada trabajo por separado y anota su caja departamental');
+// Cada ejecutor pone su candado solo en la caja de SU trabajo; el supervisor pone el suyo en cada caja.
+for (const [u, c, o] of [[ma, 'Candado azul MD-03', cuchillos], [await sesion('tecnico2', 'Tecnico-2027'), 'Candado verde TV-11', reductor]]) {
   await u.goto(`${B}/app/ordenes/${o.id}`); await u.getByRole('button', { name: 'Poner mi candado personal' }).click();
   await u.fill('#cp-cand', c); await enviar(u); await u.getByText(c).first().waitFor();
 }
-await sp.goto(`${B}/app/ordenes/${og[0].id}`); await sp.getByRole('button', { name: 'Poner candado de supervisor' }).click();
-await sp.fill('#cs-cand', 'Candado supervisor S-01'); await enviar(sp); await sp.getByText('Candado supervisor S-01').waitFor();
-await pv.goto(`${B}/app/ordenes/${og[1].id}`); await pv.getByRole('button', { name: 'Firmar permiso LOTO' }).click();
+for (const [o, c] of [[cuchillos, 'Candado supervisor S-01'], [reductor, 'Candado supervisor S-02']]) {
+  await sp.goto(`${B}/app/ordenes/${o.id}`); await sp.getByRole('button', { name: 'Poner candado de supervisor' }).click();
+  await sp.fill('#cs-cand', c); await enviar(sp); await sp.getByText(c).waitFor();
+}
+await sp.getByText('Candados en la caja departamental · Caja 2 · stacker').waitFor();
+await shot(sp, '96-caja-de-cada-trabajo');
+// Prevención firma el trabajo de los cuchillos: solo ese inicia; el del reductor sigue esperando su firma.
+await pv.goto(`${B}/app/ordenes/${cuchillos.id}`); await pv.getByRole('button', { name: 'Firmar permiso LOTO' }).click();
 await modal(pv).getByLabel(/Revisé en terreno/).check(); await pv.fill('#cred', 'Prevencion-2027'); await enviar(pv);
 await pv.getByText(/Permiso LOTO firmado/).waitFor();
-await sp.goto(`${B}/app/programas/${prog.id}`); await sp.getByText('Firmado: trabajos en ejecución').waitFor();
-const est = (await (await sp.request.get(`${B}/api/programas/${prog.id}`)).json()).ordenes.filter((o) => /cuchillos|reductor/.test(o.titulo)).map((o) => o.estado);
-if (est.some((e) => e !== 'EN_EJECUCION')) throw new Error(`las dos órdenes deben quedar en ejecución: ${est}`);
-await shot(sp, '95-bloqueo-grupal-firmado'); paso('una sola firma de prevención deja en ejecución los dos trabajos del bloqueo grupal');
+const est = Object.fromEntries((await (await sp.request.get(`${B}/api/programas/${prog.id}`)).json()).ordenes.filter((o) => /cuchillos|reductor/.test(o.titulo)).map((o) => [o.titulo, o.estado]));
+if (est['Cambio de cuchillos del moldeador'] !== 'EN_EJECUCION' || est['Revisión de reductor del stacker'] !== 'ESPERA_BLOQUEO') throw new Error(`cada trabajo inicia con su propia firma: ${JSON.stringify(est)}`);
+await sp.goto(`${B}/app/programas/${prog.id}`); await sp.getByText('Firmado: trabajo en ejecución').waitFor(); await sp.getByText('Esperando candados y firma').waitFor();
+await shot(sp, '95-bloqueos-por-trabajo-programa'); paso('cada firma de prevención deja en ejecución solo su trabajo; el otro sigue esperando la suya');
 console.log('errores de consola:', errores.length ? errores : 'ninguno');
 await browser.close();

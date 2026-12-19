@@ -119,7 +119,7 @@ describe('Verificador LOTO (formato de prevención V 0.2)', () => {
       requiere_loto: true, responsable_id: x.tec.id })).json().id;
     await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
     const pl = (await x.tec.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).json();
-    const term = { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, area_solicitante: 'Producción Nave 1', empresa: 'PLANTA' };
+    const term = { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, caja_departamental: 'Caja 1', area_solicitante: 'Producción Nave 1', empresa: 'PLANTA' };
     expect((await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, term)).statusCode).toBe(400);
     const conNo = METODOLOGIA_OK.map((m) => (m.n === 2 ? { ...m, respuesta: 'NO' } : m));
     expect((await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, { ...term, metodologia: conNo })).json().error.campos.metodologia).toMatch(/Pregunta 2 en NO/);

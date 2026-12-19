@@ -10,7 +10,7 @@ import { subirDocumento } from '../pages/Preventivo';
 
 type Energia = (typeof TIPOS_ENERGIA)[number];
 interface Punto { id: string; codigo: string; orden: number; ubicacion: string; descripcion: string; tipo_energia: Energia; dispositivo: string; foto_id: string | null;
-  instrucciones: string; metodo_verificacion: string; activo: boolean }
+  instrucciones: string; metodo_verificacion: string; activo: boolean; parte: string | null }
 interface Seguridad {
   ficha: { energias: Energia[]; otras_energias: string | null; observaciones: string | null; obligatoria: boolean; actualizado_en: string; actualizada_por_nombre: string | null;
     revisada_en: string | null; revisada_por_nombre: string | null } | null;
@@ -20,7 +20,7 @@ interface Seguridad {
 }
 
 /** Ficha de energías peligrosas y puntos de aislamiento de la máquina (sección 10), con documentos vigentes de prevención. */
-export function SeguridadMaquina({ maquinaId }: { maquinaId: string }) {
+export function SeguridadMaquina({ maquinaId, maquina = '' }: { maquinaId: string; maquina?: string }) {
   const { puede } = useSesion();
   const q = useQuery({ queryKey: ['seguridad-maquina', maquinaId], queryFn: () => api.get<Seguridad>(`/maquinas/${maquinaId}/seguridad`) });
   const [dialogo, setDialogo] = useState<null | 'ficha' | 'nuevo' | Punto>(null);
@@ -51,10 +51,10 @@ export function SeguridadMaquina({ maquinaId }: { maquinaId: string }) {
       {puntos.length > 0 && (
         <>
           <div className="tabla-caja"><table>
-            <thead><tr><th>Punto</th><th>Energía</th><th>Ubicación y dispositivo</th><th>Cómo aislar</th><th>Verificar energía cero</th><th>Foto</th>{gestiona && <th />}</tr></thead>
+            <thead><tr><th>Punto</th><th>Parte</th><th>Energía</th><th>Ubicación y dispositivo</th><th>Cómo aislar</th><th>Verificar energía cero</th><th>Foto</th>{gestiona && <th />}</tr></thead>
             <tbody>{visibles.map((p) => (
               <tr key={p.id} style={p.activo ? undefined : { color: 'var(--gris-3)' }}>
-                <td className="mono">{p.codigo}{!p.activo && <div>(inactivo)</div>}</td><td>{NOMBRES_ENERGIA[p.tipo_energia]}</td>
+                <td className="mono">{p.codigo}{!p.activo && <div>(inactivo)</div>}</td><td>{p.parte ?? '—'}</td><td>{NOMBRES_ENERGIA[p.tipo_energia]}</td>
                 <td>{p.descripcion}<div style={{ fontSize: '0.8rem', color: 'var(--gris-3)' }}>{p.ubicacion} · {p.dispositivo}</div></td>
                 <td>{p.instrucciones}</td><td>{p.metodo_verificacion}</td>
                 <td>{p.foto_id ? <a href={`/api/archivos/${p.foto_id}`} target="_blank" rel="noreferrer"><img src={`/api/archivos/${p.foto_id}`} alt={`Punto ${p.codigo}`} style={{ width: 64, height: 48, objectFit: 'cover', borderRadius: 4 }} /></a> : '—'}</td>
@@ -75,7 +75,7 @@ export function SeguridadMaquina({ maquinaId }: { maquinaId: string }) {
         </>
       )}
       {dialogo === 'ficha' && <DialogoFicha maquinaId={maquinaId} ficha={ficha} alCerrar={() => setDialogo(null)} />}
-      {dialogo && dialogo !== 'ficha' && <DialogoPunto maquinaId={maquinaId} punto={dialogo === 'nuevo' ? null : dialogo} siguiente={puntos.length + 1} alCerrar={() => setDialogo(null)} />}
+      {dialogo && dialogo !== 'ficha' && <DialogoPunto maquinaId={maquinaId} maquina={maquina} punto={dialogo === 'nuevo' ? null : dialogo} siguiente={puntos.length + 1} partes={[...new Set(puntos.map((p) => p.parte).filter((x): x is string => !!x))]} alCerrar={() => setDialogo(null)} />}
     </div>
   );
 }
@@ -106,17 +106,25 @@ function DialogoFicha({ maquinaId, ficha, alCerrar }: { maquinaId: string; ficha
   );
 }
 
-function DialogoPunto({ maquinaId, punto, siguiente, alCerrar }: { maquinaId: string; punto: Punto | null; siguiente: number; alCerrar: () => void }) {
+/**
+ * Partes sugeridas según los planos eléctricos: línea Hartmann (preparación de pasta, vacío y agua, moldeadora, secador,
+ * stacker) y termoformadora TPM de 3 estaciones (formación U1/D1, pre-secado U2/D2, secado U3/D3, regadera, hidráulica, stacker).
+ */
+const PARTES_HARTMANN = ['Moldeadora', 'Secador', 'Stacker', 'Preparación de pasta', 'Vacío y agua', 'Calentador de aire'];
+const PARTES_TPM = ['Formación', 'Pre-secado', 'Secado', 'Regadera', 'Hidráulica', 'Stacker', 'Pasta y circulación'];
+const partesSugeridas = (maquina: string) => (/tpm/i.test(maquina) ? PARTES_TPM : /hartmann|keyes/i.test(maquina) ? PARTES_HARTMANN : [...PARTES_HARTMANN, ...PARTES_TPM]);
+
+function DialogoPunto({ maquinaId, maquina, punto, siguiente, partes, alCerrar }: { maquinaId: string; maquina: string; punto: Punto | null; siguiente: number; partes: string[]; alCerrar: () => void }) {
   const qc = useQueryClient();
   const [d, setD] = useState({ codigo: punto?.codigo ?? `P${siguiente}`, orden: punto?.orden ?? siguiente, ubicacion: punto?.ubicacion ?? '', descripcion: punto?.descripcion ?? '',
     tipo_energia: punto?.tipo_energia ?? ('ELECTRICA' as Energia), dispositivo: punto?.dispositivo ?? '', instrucciones: punto?.instrucciones ?? '',
-    metodo_verificacion: punto?.metodo_verificacion ?? '', activo: punto?.activo ?? true });
+    metodo_verificacion: punto?.metodo_verificacion ?? '', activo: punto?.activo ?? true, parte: punto?.parte ?? '' });
   const [fotoId, setFotoId] = useState<string | null>(punto?.foto_id ?? null);
   const [foto, setFoto] = useState<File | null>(null);
   const m = useMutation({
     mutationFn: async () => {
       const foto_id = foto ? await subirDocumento(foto) : fotoId;
-      const cuerpo = { ...d, foto_id };
+      const cuerpo = { ...d, parte: d.parte || null, foto_id };
       return punto ? api.put(`/seguridad/puntos/${punto.id}`, cuerpo) : api.post(`/maquinas/${maquinaId}/seguridad/puntos`, cuerpo);
     },
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['seguridad-maquina', maquinaId] }); alCerrar(); },
@@ -138,6 +146,11 @@ function DialogoPunto({ maquinaId, punto, siguiente, alCerrar }: { maquinaId: st
             {TIPOS_ENERGIA.map((t) => <option key={t} value={t}>{NOMBRES_ENERGIA[t]}</option>)}</select></div>
         </div>
         {campo('descripcion', 'Descripción del punto')}
+        <div className="campo"><label htmlFor="pa-parte">Parte de la máquina</label>
+          <input id="pa-parte" list="pa-partes" maxLength={80} placeholder="Ej.: Moldeadora, Secador, Stacker" value={d.parte} onChange={(x) => setD({ ...d, parte: x.target.value })} />
+          <datalist id="pa-partes">{[...new Set([...partes, ...partesSugeridas(maquina)])].map((x) => <option key={x} value={x} />)}</datalist>
+          {e.parte && <span className="error">{e.parte}</span>}
+          <small style={{ color: 'var(--gris-3)' }}>Un trabajo bloquea solo la parte que interviene: si se trabaja en el stacker no se bloquea la moldeadora. SIGI la reconoce por el equipo de la carta Gantt o el nombre del trabajo.</small></div>
         <div className="rejilla">{campo('ubicacion', 'Ubicación')}{campo('dispositivo', 'Dispositivo de aislamiento (interruptor, válvula…)')}</div>
         {campo('instrucciones', 'Cómo aislar', true)}
         {campo('metodo_verificacion', 'Cómo verificar energía cero', true)}

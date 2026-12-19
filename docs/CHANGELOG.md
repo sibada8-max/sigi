@@ -2,6 +2,25 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.17.0] Un bloqueo LOTO y una caja departamental por cada trabajo de la carta Gantt · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): cada trabajo de la carta Gantt debe llevar su bloqueo según su procedimiento o, si no hay procedimiento, lo que decida el técnico. Los trabajos de una detención no siempre son en la misma zona de la máquina, así que se necesitan varias cajas departamentales.
+
+### Cambiado
+- Programa de mantención: el botón "Bloqueo grupal LOTO" se reemplaza por "Pedir bloqueos por trabajo". Crea un permiso LOTO por cada trabajo elegido (de cualquier máquina del programa), cada uno con su propia caja. Si uno de los trabajos no puede pedir bloqueo, no se crea ninguno.
+- Los técnicos de turno reciben un aviso por trabajo con lo que hay que bloquear en ese trabajo: los equipos del procedimiento de prevención o, sin procedimiento con equipos, ellos deciden qué bloquear (un candado por equipo). Prevención recibe un solo aviso con la lista de permisos.
+- Quien pide los bloqueos desde la carta Gantt (por ejemplo, el supervisor) no queda como trabajador del permiso: puede poner su candado de supervisor en cada caja.
+- La firma de prevención de un trabajo inicia solo ese trabajo. Los candados de una caja no se mezclan con los de otra.
+- Se bloquea solo el entorno del trabajo, no la máquina entera (Luis Sibada: "si voy a trabajar en el stacker no es necesario bloquear la moldeadora"). Con procedimiento, sus equipos. Sin procedimiento, los puntos de la parte de la máquina que se interviene, reconocida por el equipo de la carta Gantt o el nombre del trabajo, más lo que decida el técnico de turno. Con ficha obligatoria, los puntos de esa parte son obligatorios; las demás partes no.
+- En fallas y en bloqueos grupales antiguos la ficha obligatoria sigue exigiendo todos los puntos de la máquina.
+- Los bloqueos grupales que ya existan siguen funcionando hasta cerrarse; no se crean nuevos.
+
+### Agregado
+- Caja departamental de cada trabajo (número o ubicación), obligatoria en órdenes al declarar los bloqueos ("Terminé los bloqueos" o "Registrar mis candados"). Se muestra en la orden, en el aviso a prevención y a los ejecutores, en "Permisos LOTO" y en el programa.
+- Parte de la máquina en cada punto de aislamiento (Moldeadora, Secador, Stacker...), editable por prevención en la ficha de la máquina.
+- Partes sugeridas según los planos eléctricos: líneas Hartmann (preparación de pasta, vacío y agua, moldeadora, secador, stacker, calentador de aire) y termoformadora TPM de 3 estaciones (formación U1/D1, pre-secado U2/D2, secado U3/D3, regadera, hidráulica, stacker, pasta y circulación). Se reconocen nombres alternativos de la carta Gantt ("P.Pasta", "moldeador", "formación", "secado", "apilador", "regaderas") y "pre-secado" no cuenta como "secado".
+- Migración 030 (`permiso_loto.caja_departamental`, `punto_aislamiento.parte`, regla de ficha obligatoria por trabajo).
+
 ## [0.16.2] La carta Gantt "PLANIFICACIÓN DETENCIÓN TPM 2" se lee completa · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): la carta Gantt de TPM 2 (17-11-2026, formato de Danilo Fernández) no se podía usar.

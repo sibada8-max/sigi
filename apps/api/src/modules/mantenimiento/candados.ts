@@ -9,16 +9,20 @@ import { ErrorSigi, noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
 import { consultaMaquinas } from '../activos/consultas';
 import { crearNotificacion, prevencionistasDestino, publicarAviso, supervisoresDestino } from '../notificaciones/servicio';
+import { puntosABloquear } from './bloqueo-pedido';
 
 const idParam = z.object({ id: z.string().uuid() });
 const nombre = (u: UsuarioSesion) => `${u.nombres} ${u.apellidos}`;
 type Permiso = { id: string; codigo: string; maquina_id: string; solicitud_id: string | null; orden_id: string | null; iniciado_por: string;
-  terminado_en: Date | null; firmado_en: Date | null; retiro_declarado_en: Date | null; grupal?: boolean; exige_supervisor?: boolean; modo?: string };
+  terminado_en: Date | null; firmado_en: Date | null; retiro_declarado_en: Date | null; grupal?: boolean; exige_supervisor?: boolean; modo?: string; caja_departamental?: string | null };
 
 /** Quienes trabajan bajo el permiso: técnicos de la intervención, o responsable, ejecutores e iniciador de la orden. */
 export async function trabajadoresPermiso(trx: Trx | Db, p: Pick<Permiso, 'solicitud_id' | 'orden_id' | 'iniciado_por'> & { id?: string }): Promise<Set<string>> {
   // En el bloqueo grupal quien lo pide (por ejemplo, el supervisor que organiza la carta Gantt) no trabaja por eso bajo el permiso.
-  const ids = new Set<string>(p.solicitud_id || p.orden_id ? [p.iniciado_por] : []);
+  // Lo mismo cuando pide los bloqueos por trabajo desde la carta Gantt (v0.17.0): el permiso queda con programa_id.
+  const desdePrograma = p.orden_id && p.id
+    ? !!(await trx.selectFrom('permiso_loto').select('programa_id').where('id', '=', p.id).executeTakeFirst())?.programa_id : false;
+  const ids = new Set<string>((p.solicitud_id || p.orden_id) && !desdePrograma ? [p.iniciado_por] : []);
   if (p.solicitud_id) {
     for (const t of await trx.selectFrom('intervencion').select('tecnico_id').where('solicitud_id', '=', p.solicitud_id).where('reemplazada_en', 'is', null).execute()) ids.add(t.tecnico_id);
   }
@@ -154,7 +158,7 @@ export async function avisarCajaLista(trx: Trx, permisoId: string, usuarioId: st
   const e = await estadoCaja(trx, permisoId);
   if (!e.lista || (e.avisada_en && !opciones.manual)) return false;
   const p = await trx.selectFrom('permiso_loto as p').innerJoin('maquina as m', 'm.id', 'p.maquina_id')
-    .select(['p.id', 'p.codigo', 'p.maquina_id', 'p.orden_id', 'p.solicitud_id', 'p.en_camino_por', 'm.nombre as maquina']).where('p.id', '=', permisoId).executeTakeFirstOrThrow();
+    .select(['p.id', 'p.codigo', 'p.maquina_id', 'p.orden_id', 'p.solicitud_id', 'p.en_camino_por', 'p.caja_departamental', 'm.nombre as maquina']).where('p.id', '=', permisoId).executeTakeFirstOrThrow();
   const ordenes = await ordenesPermiso(trx, p);
   const ctr = ordenes.length ? await trx.selectFrom('trabajo_contratista as t').innerJoin('empresa_contratista as e', 'e.id', 't.empresa_id').leftJoin('permiso_trabajo as pt', 'pt.id', 't.permiso_trabajo_id')
     .select(['t.id', 't.orden_id', 'e.razon_social as empresa', 'pt.id as permiso_id', 'pt.codigo as permiso_codigo']).where('t.orden_id', 'in', ordenes).executeTakeFirst() : undefined;
@@ -166,7 +170,7 @@ export async function avisarCajaLista(trx: Trx, permisoId: string, usuarioId: st
   await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', ordenId: ordenes[0] ?? undefined, solicitudId: p.solicitud_id ?? undefined, maquinaId: p.maquina_id, prioridad: 'ALTA',
     requiereReconocimiento: true, trabajoContratistaId: ctr?.id, permisoTrabajoId: ctr?.permiso_id ?? undefined,
     titulo: `Todo listo para firmar · ${p.maquina} · ${p.codigo}`,
-    cuerpo: `${opciones.manual ? `${opciones.manual} avisa: ` : ''}bloqueos terminados con las llaves en la caja departamental y en las argollas están todos los candados (${lista}). `
+    cuerpo: `${opciones.manual ? `${opciones.manual} avisa: ` : ''}bloqueos terminados con las llaves en la caja departamental${p.caja_departamental ? ` ${p.caja_departamental}` : ''} y en las argollas están todos los candados (${lista}). `
       + (ctr ? `Revise en terreno, autorice el permiso de trabajo${ctr.permiso_codigo ? ` ${ctr.permiso_codigo}` : ''} y firme el LOTO para que ${ctr.empresa} inicie.` : 'Revise en terreno y firme el LOTO para que inicie el trabajo.'),
     destinatarios: dest.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
   await registrarEvento(trx, { tipo: 'LOTO_CAJA_LISTA', usuarioId, entidad: 'permiso_loto', entidadId: p.id, maquinaId: p.maquina_id, solicitudId: p.solicitud_id,
@@ -193,6 +197,21 @@ export async function revisarPuntos(trx: Trx, p: Permiso): Promise<string | null
   if (exigidos.length) {
     throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `El procedimiento de prevención exige bloquear ${exigidos.map((x) => x.codigo).join(', ')}`);
   }
+  // Trabajo de una orden (v0.17.0, Luis Sibada): se bloquea solo el entorno del trabajo. Con procedimiento, sus equipos;
+  // sin él, los puntos de la parte de la máquina que se interviene (obligatorios con ficha obligatoria) y lo que decida el
+  // técnico de turno. Las demás partes (moldeadora, secador, stacker...) no se bloquean ni se advierten.
+  if (p.orden_id && !p.grupal) {
+    const { origen, puntos, partes } = await puntosABloquear(trx, p.orden_id, p.id);
+    if (origen === 'PROCEDIMIENTO') return null;
+    const pendientes = puntos.filter((x) => x.obligatorio && !x.candado);
+    if (pendientes.length) {
+      throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `La ficha de la máquina es obligatoria: falta registrar el bloqueo de ${pendientes.map((x) => x.codigo).join(', ')} (${partes.join(' y ')})`);
+    }
+    if (!total.n) return 'La máquina no tiene ficha de puntos de aislamiento: el bloqueo se registró sin puntos.';
+    const sinParte = puntos.filter((x) => x.de_la_parte && !x.candado);
+    if (sinParte.length) return `Sin procedimiento con equipos: el técnico de turno decidió qué bloquear (no bloqueó ${sinParte.map((x) => x.codigo).join(', ')} de ${partes.join(' y ')}); prevención lo revisa en terreno.`;
+    return partes.length ? null : 'Sin procedimiento con equipos ni parte de la máquina reconocida: el técnico de turno decidió qué bloquear; prevención lo revisa en terreno.';
+  }
   if (f?.obligatoria && faltan.length) {
     throw new ErrorSigi(409, 'PUNTOS_PENDIENTES', `La ficha de la máquina es obligatoria: falta registrar el bloqueo de ${faltan.map((x) => x.codigo).join(', ')}`);
   }
@@ -211,7 +230,7 @@ export const rutasCandados: FastifyPluginAsync = async (app) => {
   const gestionaRetiro = exigirPermiso('loto.retiro.aprobar_prevencion', 'loto.retiro.aprobar_supervision');
 
   async function permisoVisible(trx: Trx | Db, u: UsuarioSesion, id: string, bloquear = false): Promise<Permiso> {
-    let q = trx.selectFrom('permiso_loto').select(['id', 'codigo', 'maquina_id', 'solicitud_id', 'orden_id', 'iniciado_por', 'terminado_en', 'firmado_en', 'retiro_declarado_en', 'grupal', 'exige_supervisor', 'modo'])
+    let q = trx.selectFrom('permiso_loto').select(['id', 'codigo', 'maquina_id', 'solicitud_id', 'orden_id', 'iniciado_por', 'terminado_en', 'firmado_en', 'retiro_declarado_en', 'grupal', 'exige_supervisor', 'modo', 'caja_departamental'])
       .where('id', '=', id);
     if (bloquear) q = q.forUpdate();
     const p = await q.executeTakeFirst();

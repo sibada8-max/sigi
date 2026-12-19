@@ -15,6 +15,44 @@ export const NOMBRE_ESPECIALIDAD: Record<Especialidad, string> = { ELEC: 'eléct
 export interface PuntoABloquear {
   id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string;
   especialidad: Especialidad; obligatorio: boolean; candado: string | null; registrado_por: string | null;
+  /** Parte de la máquina del punto (v0.17.0) y si es la parte que interviene este trabajo. */
+  parte: string | null; de_la_parte: boolean;
+}
+
+/** Texto sin tildes ni mayúsculas, para comparar "Stacker H2" con la parte "stacker". */
+const normal = (t: string | null | undefined) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Partes de la máquina que interviene la orden (v0.17.0, Luis Sibada 2026-12-19: "si voy a trabajar en el stacker no es
+ * necesario bloquear la moldeadora"). Se reconoce la parte por el equipo de la carta Gantt o, si no, por el título.
+ */
+/**
+ * Otras formas de nombrar cada parte en la carta Gantt y en el plano eléctrico de Hartmann 2/3 (secciones =STOCK, =VACWT,
+ * =MM, =DRYING y =AT del plano): "P.Pasta", "moldeador", "secado", "apilador"...
+ */
+const ALIAS_PARTE: Record<string, string[]> = {
+  moldeadora: ['moldeador', 'moldeo', 'formacion', 'moulding machine'], secador: ['secado', 'pre secado', 'dryer', 'drying'],
+  stacker: ['apilador', 'stacker line', 'comprimator', 'separador de bandejas'], 'preparacion de pasta': ['p pasta', 'pasta', 'pulper', 'stock'],
+  'vacio y agua': ['vacio', 'bomba de vacio', 'agua blanca', 'white water'], 'calentador de aire': ['air heater', 'quemador'],
+  // TPM (termoformadora de 3 estaciones, plano CMPC-TM1500C-01): formación U1/D1, pre-secado U2/D2, secado U3/D3.
+  formacion: ['estacion de formacion', 'formado', 'forming', 'u1', 'd1'], 'pre secado': ['presecado', 'u2', 'd2'], secado: ['u3', 'd3'],
+  regadera: ['regaderas', 'rociado', 'spray', 'aspersion'], hidraulica: ['hidraulico', 'hydraulic', 'bomba hidraulica', 'central hidraulica'],
+  'pasta y circulacion': ['p pasta', 'pasta', 'circulacion', 'bomba de circulacion', 'slurry'],
+};
+
+export function partesDelTrabajo(o: { equipo: string | null; titulo: string }, partes: (string | null)[]): string[] {
+  const enEquipo = ` ${normal(o.equipo)} `; const enTitulo = ` ${normal(o.titulo)} `;
+  const unicas = [...new Set(partes.filter((x): x is string => !!x && normal(x).length > 1))];
+  const nombres = (x: string) => [normal(x), ...(ALIAS_PARTE[normal(x)] ?? [])];
+  // Se buscan primero los nombres más largos y se tachan del texto, para que "pre secado" no cuente también como "secado".
+  const en = (texto: string) => {
+    const hallados = new Set<string>(); let t = texto;
+    const pares = unicas.flatMap((x) => nombres(x).map((n) => ({ x, n }))).sort((a, b) => b.n.length - a.n.length);
+    for (const { x, n } of pares) if (t.includes(` ${n} `)) { hallados.add(x); t = t.split(` ${n} `).join('  '); }
+    return unicas.filter((x) => hallados.has(x));
+  };
+  const porEquipo = en(enEquipo);
+  return porEquipo.length ? porEquipo : en(enTitulo);
 }
 
 /**
@@ -23,7 +61,7 @@ export interface PuntoABloquear {
  * procedimiento con equipos, el técnico de turno indica qué bloquea y prevención lo revisa al autorizar. En ese caso se
  * ofrecen como sugerencia los puntos de la ficha de la máquina (no obligatorios) y el técnico puede agregar otros.
  */
-export async function puntosABloquear(db: Db | Trx, ordenId: string, permisoId?: string | null): Promise<{ origen: 'PROCEDIMIENTO' | 'TECNICO'; puntos: PuntoABloquear[] }> {
+export async function puntosABloquear(db: Db | Trx, ordenId: string, permisoId?: string | null): Promise<{ origen: 'PROCEDIMIENTO' | 'TECNICO'; puntos: PuntoABloquear[]; partes: string[] }> {
   const registro = permisoId
     ? sql<string | null>`(SELECT b.candado FROM loto_punto_bloqueo b WHERE b.permiso_loto_id = ${permisoId}::uuid AND b.punto_id = pa.id)`
     : sql<string | null>`NULL::text`;
@@ -34,17 +72,26 @@ export async function puntosABloquear(db: Db | Trx, ordenId: string, permisoId?:
     .innerJoin('procedimiento_trabajo as pr', (j) => j.onRef('pr.familia_id', '=', 'o.procedimiento_familia_id').on('pr.estado', '=', 'VIGENTE'))
     .innerJoin('procedimiento_punto as pp', 'pp.procedimiento_id', 'pr.id')
     .innerJoin('punto_aislamiento as pa', (j) => j.onRef('pa.id', '=', 'pp.punto_id').onRef('pa.maquina_id', '=', 'o.maquina_id').on('pa.activo', '=', true))
-    .select(['pa.id', 'pa.codigo', 'pa.tipo_energia', 'pa.descripcion', 'pa.ubicacion', 'pa.dispositivo',
-      sql<Especialidad>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad'), sql<boolean>`true`.as('obligatorio'),
+    .select(['pa.id', 'pa.codigo', 'pa.tipo_energia', 'pa.descripcion', 'pa.ubicacion', 'pa.dispositivo', 'pa.parte',
+      sql<Especialidad>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad'), sql<boolean>`true`.as('obligatorio'), sql<boolean>`true`.as('de_la_parte'),
       registro.as('candado'), quien.as('registrado_por')])
     .where('o.id', '=', ordenId).orderBy('pa.orden').orderBy('pa.codigo').execute();
-  if (delProcedimiento.length) return { origen: 'PROCEDIMIENTO', puntos: delProcedimiento };
+  if (delProcedimiento.length) return { origen: 'PROCEDIMIENTO', puntos: delProcedimiento, partes: [] };
+  // Sin procedimiento con equipos: los puntos de la parte de la máquina que se interviene (obligatorios si prevención marcó
+  // la ficha como obligatoria) y el técnico de turno decide qué más bloquear. Las demás partes no se bloquean.
+  const o = await db.selectFrom('orden_trabajo as o').leftJoin('maquina_ficha_loto as f', 'f.maquina_id', 'o.maquina_id')
+    .select(['o.equipo', 'o.titulo', 'f.obligatoria']).where('o.id', '=', ordenId).executeTakeFirstOrThrow();
   const ficha = await db.selectFrom('orden_trabajo as o').innerJoin('punto_aislamiento as pa', 'pa.maquina_id', 'o.maquina_id')
-    .select(['pa.id', 'pa.codigo', 'pa.tipo_energia', 'pa.descripcion', 'pa.ubicacion', 'pa.dispositivo',
-      sql<Especialidad>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad'), sql<boolean>`false`.as('obligatorio'),
+    .select(['pa.id', 'pa.codigo', 'pa.tipo_energia', 'pa.descripcion', 'pa.ubicacion', 'pa.dispositivo', 'pa.parte',
+      sql<Especialidad>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad'),
       registro.as('candado'), quien.as('registrado_por')])
     .where('o.id', '=', ordenId).where('pa.activo', '=', true).orderBy('pa.orden').orderBy('pa.codigo').execute();
-  return { origen: 'TECNICO', puntos: ficha };
+  const partes = partesDelTrabajo(o, ficha.map((x) => x.parte));
+  const esDeLaParte = (x: { parte: string | null }) => !!x.parte && partes.some((q) => normal(q) === normal(x.parte));
+  const puntos = ficha.map((x) => ({ ...x, de_la_parte: esDeLaParte(x), obligatorio: !!o.obligatoria && esDeLaParte(x) }))
+    // Primero la parte que se interviene.
+    .sort((a, b) => Number(b.de_la_parte) - Number(a.de_la_parte));
+  return { origen: 'TECNICO', puntos, partes };
 }
 
 /** Una línea por punto: "E-01 Interruptor principal · Tablero TG-1 (candado y tarjeta)". */
@@ -79,7 +126,7 @@ export async function solicitanteBloqueo(db: Db | Trx, ordenId: string) {
  */
 export async function avisarBloqueoPedido(trx: Trx, ordenId: string, opciones: { quien: string; excluir?: string[]; trabajoContratistaId?: string; extra?: { usuarioId: string; motivo: MotivoDestino }[] }) {
   const s = await solicitanteBloqueo(trx, ordenId);
-  const { puntos, origen } = await puntosABloquear(trx, ordenId);
+  const { puntos, origen, partes } = await puntosABloquear(trx, ordenId);
   const turno = (await tecnicosTurnoBloqueo(trx, s.maquina_id)).filter((x) => !opciones.excluir?.includes(x));
   const esp = turno.length
     ? await trx.selectFrom('usuario as u').innerJoin('especialidad as e', 'e.id', 'u.especialidad_id').select(['u.id', 'e.codigo']).where('u.id', 'in', turno).execute()
@@ -95,10 +142,10 @@ export async function avisarBloqueoPedido(trx: Trx, ordenId: string, opciones: {
     for (const codigo of ['ELEC', 'MEC'] as const) {
       const ids = esp.filter((x) => x.codigo === codigo).map((x) => x.id);
       if (!ids.length) continue;
-      const sugeridos = puntos.filter((p) => p.especialidad === codigo);
+      const sugeridos = puntos.filter((p) => p.especialidad === codigo && (!partes.length || p.de_la_parte));
       await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId, trabajoContratistaId: opciones.trabajoContratistaId, maquinaId: s.maquina_id, prioridad: 'ALTA', requiereReconocimiento: true,
         titulo: `Bloqueo pedido por ${opciones.quien} · ${s.maquina} · ${s.codigo}`,
-        cuerpo: `Solicita: ${opciones.quien}. Trabajo: "${s.titulo}" (${s.codigo}${s.contratista ? ` · ${s.contratista.codigo}` : ''})${s.ubicacion_trabajo ? ` en ${s.ubicacion_trabajo}` : ''}. No hay procedimiento con los equipos a bloquear: usted indica en SIGI qué equipos bloquea, con un candado por cada uno.${sugeridos.length ? ` Ficha de la máquina: ${sugeridos.map(textoPunto).join('; ')}.` : ''}`,
+        cuerpo: `Solicita: ${opciones.quien}. Trabajo: "${s.titulo}" (${s.codigo}${s.contratista ? ` · ${s.contratista.codigo}` : ''})${s.ubicacion_trabajo ? ` en ${s.ubicacion_trabajo}` : ''}. No hay procedimiento con los equipos a bloquear: usted indica en SIGI qué equipos bloquea, con un candado por cada uno.${partes.length ? ` Se interviene solo ${partes.join(' y ')}: bloquee esa parte, no la máquina entera.` : ''}${sugeridos.length ? ` ${partes.length ? `Puntos de ${partes.join(' y ')}` : 'Ficha de la máquina'}${sugeridos.some((p) => p.obligatorio) ? ' (obligatorios)' : ''}: ${sugeridos.map(textoPunto).join('; ')}.` : ''}`,
         destinatarios: ids.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })) });
       avisados.push(...ids);
     }

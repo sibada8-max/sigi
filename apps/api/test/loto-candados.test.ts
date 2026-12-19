@@ -26,7 +26,7 @@ async function escenario() {
   return { ...e, maquina, prev, tec, tec2, sup, mec };
 }
 
-const punto = { codigo: 'P1', ubicacion: 'Tablero TF-1', descripcion: 'Interruptor principal', tipo_energia: 'ELECTRICA', dispositivo: 'Q1',
+const punto = { codigo: 'P1', parte: 'Contactores', ubicacion: 'Tablero TF-1', descripcion: 'Interruptor principal', tipo_energia: 'ELECTRICA', dispositivo: 'Q1',
   instrucciones: 'Abrir Q1 y colocar pinza', metodo_verificacion: 'Detector de tensión' };
 
 describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisiones de planta)', () => {
@@ -41,10 +41,9 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const oid = r.json().id;
     await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
     const pl = (await x.tec.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).json();
-    const terminar = { candados: 'Pinza PZ-1', candado_personal: 'CP-ROJO-07', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
-    // Ficha obligatoria: sin el punto no se terminan los bloqueos (API y base de datos).
+    const terminar = { candados: 'Pinza PZ-1', candado_personal: 'CP-ROJO-07', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: METODOLOGIA_OK };
+    // Ficha obligatoria: sin los puntos de la parte que interviene el trabajo ("contactores") no se terminan los bloqueos.
     expect((await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, terminar)).json().error.codigo).toBe('PUNTOS_PENDIENTES');
-    await expect(app.db.updateTable('permiso_loto').set({ terminado_en: new Date(), candados: 'x', llaves_en_caja: true, metodologia: JSON.stringify(METODOLOGIA_OK) }).where('id', '=', pl.id).execute()).rejects.toThrow(/obligatoria/);
     expect((await x.tec.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1' })).statusCode).toBe(400); // sin energía cero
     expect((await x.sup.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1', energia_cero: true })).statusCode).toBe(403); // no es técnico de turno
     expect((await x.tec2.c.post(`/api/loto/${pl.id}/puntos`, { punto_id: pa.id, candado: 'PZ-1', energia_cero: true })).json().error.codigo).toBe('NO_TURNO'); // horario administrativo
@@ -136,7 +135,7 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const oid = r.json().id;
     await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
     const pl = (await x.tec.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).json();
-    const t = await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, metodologia: METODOLOGIA_OK });
+    const t = await x.tec.c.post(`/api/ordenes/${oid}/loto/terminar`, { candados: 'C-1', candado_personal: 'CP-1', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: METODOLOGIA_OK });
     expect(t.json().advertencia).toMatch(/no tiene ficha/);
     // El ejecutor de horario administrativo no declara los bloqueos: los hace el técnico de turno.
     expect((await x.tec2.c.post(`/api/loto/${pl.id}/candados`, { candado: 'CP-2' })).statusCode).toBe(201);
@@ -150,7 +149,7 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     expect((await app.db.selectFrom('permiso_loto').select('retiro_declarado_en').where('id', '=', pl.id).executeTakeFirstOrThrow()).retiro_declarado_en).not.toBeNull();
   });
 
-  it('bloqueo grupal de la carta Gantt: un bloqueo de los técnicos de turno para varios trabajos; cada ejecutor pone y saca su candado', async () => {
+  it('bloqueo grupal antiguo de la carta Gantt: sigue funcionando hasta cerrarse; cada ejecutor pone y saca su candado', async () => {
     const x = await escenario();
     const otra = (await admin.post('/api/admin/maquinas', { area_id: x.area.id, codigo: `LCB-${n}`, nombre: `Bobinadora ${n}` })).json();
     const prog = await x.sup.c.post('/api/programas', { titulo: 'Detención Laminadora', fecha: '2030-02-01' });
@@ -165,12 +164,13 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const ords = (await x.sup.c.get(`/api/programas/${pid}`)).json().ordenes as { id: string; titulo: string; codigo: string }[];
     const o = (t: string) => ords.find((k) => k.titulo === t)!.id;
     await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('programa_id', '=', pid).execute();
-    // Solo órdenes de la misma máquina y que intervienen el equipo.
-    expect((await x.sup.c.post(`/api/programas/${pid}/bloqueos`, { maquina_id: x.maquina.id, ordenes_ids: [o('Cambio de rodamientos'), o('Limpieza exterior')] })).statusCode).toBe(400);
-    expect((await x.sup.c.post(`/api/programas/${pid}/bloqueos`, { maquina_id: x.maquina.id, ordenes_ids: [o('Cambio de rodamientos'), o('Tensado de correa')] })).statusCode).toBe(400);
-    const g = await x.sup.c.post(`/api/programas/${pid}/bloqueos`, { maquina_id: x.maquina.id, ordenes_ids: [o('Cambio de rodamientos'), o('Revisión de motor')] });
-    expect(g.statusCode).toBe(201);
-    const pl = g.json();
+    // v0.17.0: la carta Gantt ya no crea bloqueos grupales (cada trabajo lleva el suyo). Un grupal que ya exista sigue funcionando:
+    // se crea aquí directo en la base para comprobar que se puede terminar y cerrar.
+    const codigoG = (await sql<{ c: string }>`SELECT sigi_siguiente_codigo('LOTO') AS c`.execute(app.db)).rows[0]!.c;
+    const pl = await app.db.insertInto('permiso_loto').values({ codigo: codigoG, maquina_id: x.maquina.id, grupal: true, programa_id: pid, iniciado_por: x.sup.id, prevencionistas_avisados: 1 })
+      .returningAll().executeTakeFirstOrThrow();
+    for (const t of ['Cambio de rodamientos', 'Revisión de motor']) await app.db.insertInto('permiso_loto_orden').values({ permiso_loto_id: pl.id, orden_id: o(t), agregado_por: x.sup.id }).execute();
+    await app.db.updateTable('orden_trabajo').set({ estado: 'ESPERA_BLOQUEO' }).where('id', 'in', [o('Cambio de rodamientos'), o('Revisión de motor')]).execute();
     expect(pl.grupal).toBe(true);
     // La orden cubierta no abre otro permiso.
     expect((await x.tec.c.post(`/api/ordenes/${o('Revisión de motor')}/loto/iniciar`, {})).json().error.codigo).toBe('ESTADO');
@@ -178,7 +178,7 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     expect(detOrden.estado).toBe('ESPERA_BLOQUEO');
     expect(detOrden.loto[0].ordenes_cubiertas).toHaveLength(2);
     // Los bloqueos los declara el técnico de turno (no el ejecutor de horario administrativo).
-    const terminar = { candados: 'C-10', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
+    const terminar = { candados: 'C-10', llaves_en_caja: true, caja_departamental: 'Caja 1', metodologia: METODOLOGIA_OK };
     expect((await x.tec2.c.post(`/api/ordenes/${o('Cambio de rodamientos')}/loto/terminar`, terminar)).json().error.codigo).toBe('NO_TURNO');
     expect((await x.tec.c.post(`/api/ordenes/${o('Cambio de rodamientos')}/loto/terminar`, terminar)).statusCode).toBe(200);
     // Cada ejecutor pone su candado; el supervisor el suyo; prevención firma una vez y ambas órdenes pasan a ejecución.
@@ -201,5 +201,86 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     const prog2 = (await x.sup.c.get(`/api/programas/${pid}`)).json();
     expect(prog2.bloqueos).toHaveLength(1);
     expect(prog2.bloqueos[0].retiro_declarado_en).not.toBeNull();
+  });
+  it('carta Gantt v0.17.0: un bloqueo y una caja departamental por trabajo, según procedimiento o lo que decide el técnico', async () => {
+    const x = await escenario();
+    const otra = (await admin.post('/api/admin/maquinas', { area_id: x.area.id, codigo: `LCT-${n}`, nombre: `Secador ${n}` })).json();
+    const pid = (await x.sup.c.post('/api/programas', { titulo: 'Detención por trabajo', fecha: '2030-02-02' })).json().id;
+    for (const t of [
+      { maquina_id: x.maquina.id, titulo: 'Lubricación estaciones', requiere_loto: true, responsable_id: x.tec2.id },
+      { maquina_id: x.maquina.id, titulo: 'Revisión sensores puertas', requiere_loto: true, responsable_id: x.tec2.id },
+      { maquina_id: x.maquina.id, titulo: 'Limpieza tablero exterior', requiere_loto: false, responsable_id: x.tec2.id },
+      { maquina_id: otra.id, titulo: 'Cambio flexible regadera', requiere_loto: true, responsable_id: x.tec2.id },
+    ]) expect((await x.sup.c.post('/api/ordenes', { ...t, fecha_programada: '2030-02-02', duracion_estimada_min: 60, programa_id: pid })).statusCode).toBe(201);
+    const ords = (await x.sup.c.get(`/api/programas/${pid}`)).json().ordenes as { id: string; titulo: string; codigo: string }[];
+    const o = (t: string) => ords.find((k) => k.titulo === t)!.id;
+    await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('programa_id', '=', pid).execute();
+    // Un trabajo que no interviene el equipo no pide bloqueo, y nada se crea si uno falla.
+    expect((await x.sup.c.post(`/api/programas/${pid}/bloqueos`, { ordenes_ids: [o('Lubricación estaciones'), o('Limpieza tablero exterior')] })).statusCode).toBe(400);
+    expect(await app.db.selectFrom('permiso_loto').select('id').where('orden_id', '=', o('Lubricación estaciones')).executeTakeFirst()).toBeUndefined();
+    const r = await x.sup.c.post(`/api/programas/${pid}/bloqueos`, { ordenes_ids: [o('Lubricación estaciones'), o('Revisión sensores puertas'), o('Cambio flexible regadera')] });
+    expect(r.statusCode).toBe(201);
+    const permisos = r.json().permisos as { id: string; codigo: string; orden_id: string }[];
+    expect(permisos).toHaveLength(3);
+    expect(new Set(permisos.map((k) => k.codigo)).size).toBe(3);
+    // Cada orden tiene SU permiso (no grupal) y queda esperando su bloqueo.
+    for (const k of permisos) {
+      const pl = await app.db.selectFrom('permiso_loto').selectAll().where('id', '=', k.id).executeTakeFirstOrThrow();
+      expect(pl).toMatchObject({ grupal: false, orden_id: k.orden_id, programa_id: pid });
+      expect((await app.db.selectFrom('orden_trabajo').select('estado').where('id', '=', k.orden_id).executeTakeFirstOrThrow()).estado).toBe('ESPERA_BLOQUEO');
+    }
+    // Prevención recibe un solo aviso con la lista de permisos.
+    const avisos = await app.db.selectFrom('notificacion as no').innerJoin('notificacion_destinatario as nd', 'nd.notificacion_id', 'no.id').select(['no.titulo', 'no.cuerpo'])
+      .where('nd.usuario_id', '=', x.prev.id).where('no.tipo', '=', 'SOLICITUD_BLOQUEO').where('no.titulo', 'like', '%programa%').execute();
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.cuerpo).toContain('caja departamental');
+    // La orden pide la caja departamental al declarar los bloqueos; cada trabajo guarda la suya.
+    const sinCaja = { candados: 'C-1', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
+    const t1 = await x.tec.c.post(`/api/ordenes/${o('Lubricación estaciones')}/loto/terminar`, sinCaja);
+    expect(t1.statusCode).toBe(400);
+    expect(t1.json().error.campos.caja_departamental).toBeTruthy();
+    expect((await x.tec.c.post(`/api/ordenes/${o('Lubricación estaciones')}/loto/terminar`, { ...sinCaja, caja_departamental: 'Caja 1 · estaciones' })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/ordenes/${o('Revisión sensores puertas')}/loto/terminar`, { ...sinCaja, candados: 'C-2', caja_departamental: 'Caja 2 · puertas' })).statusCode).toBe(200);
+    const cajas = await app.db.selectFrom('permiso_loto').select(['orden_id', 'caja_departamental']).where('programa_id', '=', pid).execute();
+    expect(cajas.find((k) => k.orden_id === o('Lubricación estaciones'))!.caja_departamental).toBe('Caja 1 · estaciones');
+    expect(cajas.find((k) => k.orden_id === o('Revisión sensores puertas'))!.caja_departamental).toBe('Caja 2 · puertas');
+    // Los candados de un trabajo no se mezclan con los del otro: cada caja tiene los suyos.
+    const p1 = permisos.find((k) => k.orden_id === o('Lubricación estaciones'))!; const p2 = permisos.find((k) => k.orden_id === o('Revisión sensores puertas'))!;
+    expect((await x.tec2.c.post(`/api/loto/${p1.id}/candados`, { candado: 'CP-A' })).statusCode).toBe(201);
+    expect((await x.sup.c.post(`/api/loto/${p1.id}/candado-supervisor`, { candado: 'SUP-1' })).statusCode).toBe(201);
+    expect((await x.prev.c.post(`/api/ordenes/${o('Lubricación estaciones')}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
+    // Firmar un trabajo no inicia los demás.
+    const est = await app.db.selectFrom('orden_trabajo').select(['id', 'estado']).where('programa_id', '=', pid).execute();
+    expect(est.find((k) => k.id === o('Lubricación estaciones'))!.estado).toBe('EN_EJECUCION');
+    expect(est.find((k) => k.id === o('Revisión sensores puertas'))!.estado).toBe('ESPERA_BLOQUEO');
+    expect((await x.tec2.c.get(`/api/loto/${p2.id}/candados`)).json().candados).toHaveLength(0);
+    // El programa lista un bloqueo por trabajo con su caja.
+    const prog = (await x.sup.c.get(`/api/programas/${pid}`)).json();
+    expect(prog.bloqueos).toHaveLength(3);
+    expect(prog.bloqueos.find((k: { orden_id: string }) => k.orden_id === o('Revisión sensores puertas')).caja_departamental).toBe('Caja 2 · puertas');
+  });
+  it('v0.17.0: sin procedimiento se bloquea solo la parte de la máquina que se interviene, no la máquina entera', async () => {
+    const x = await escenario();
+    const base = { tipo_energia: 'ELECTRICA', dispositivo: 'Interruptor', instrucciones: 'Abrir y bloquear', metodo_verificacion: 'Detector de tensión' };
+    const pS = (await x.prev.c.post(`/api/maquinas/${x.maquina.id}/seguridad/puntos`, { ...base, codigo: 'S1', parte: 'Stacker', ubicacion: 'TG-5', descripcion: 'Motor del stacker' })).json();
+    const pM = (await x.prev.c.post(`/api/maquinas/${x.maquina.id}/seguridad/puntos`, { ...base, codigo: 'M1', parte: 'Moldeadora', ubicacion: 'TG-1', descripcion: 'Motor de la moldeadora' })).json();
+    expect(pS.parte).toBe('Stacker');
+    expect((await x.prev.c.put(`/api/maquinas/${x.maquina.id}/seguridad/ficha`, { energias: ['ELECTRICA'], obligatoria: true })).statusCode).toBe(200);
+    const pid = (await x.sup.c.post('/api/programas', { titulo: 'Detención partes', fecha: '2030-02-03' })).json().id;
+    const oid = (await x.sup.c.post('/api/ordenes', { maquina_id: x.maquina.id, titulo: 'Revisión de reductor del stacker', requiere_loto: true, responsable_id: x.tec2.id,
+      fecha_programada: '2030-02-03', duracion_estimada_min: 60, programa_id: pid })).json().id;
+    await app.db.updateTable('orden_trabajo').set({ fecha_programada: sql`sigi_hoy_maquina(maquina_id)` as never }).where('id', '=', oid).execute();
+    expect((await x.sup.c.post(`/api/programas/${pid}/bloqueos`, { ordenes_ids: [oid] })).statusCode).toBe(201);
+    // El técnico ve que se interviene solo el stacker: su punto es obligatorio, el de la moldeadora no.
+    const bp = (await x.tec.c.get(`/api/ordenes/${oid}`)).json().bloqueo_pedido;
+    expect(bp.partes).toEqual(['Stacker']);
+    expect(bp.puntos.find((q: { id: string }) => q.id === pS.id)).toMatchObject({ de_la_parte: true, obligatorio: true });
+    expect(bp.puntos.find((q: { id: string }) => q.id === pM.id)).toMatchObject({ de_la_parte: false, obligatorio: false });
+    const url = `/api/ordenes/${oid}/loto/candados-bloqueo`;
+    expect((await x.tec.c.post(url, { puntos: [{ punto_id: pM.id, candado: '9' }], caja_departamental: 'Caja stacker', confirmado: true })).json().error.mensaje).toMatch(/S1/);
+    // Basta el stacker: la moldeadora no se bloquea y los bloqueos quedan terminados.
+    const r = (await x.tec.c.post(url, { puntos: [{ punto_id: pS.id, candado: '5' }], caja_departamental: 'Caja stacker', confirmado: true })).json();
+    expect(r).toMatchObject({ terminado: true });
+    expect(r.advertencia).toBeNull();
   });
 });
