@@ -196,8 +196,8 @@ export const ROLES_INICIALES: readonly DefinicionRol[] = [
   },
   {
     codigo: 'PREPARADOR_PASTA', nombre: 'Preparador de pasta',
-    descripcion: 'Prepara la pasta (depende del jefe de turno): notifica fallas y detenciones de sus equipos, confirma la puesta en marcha y consulta la producción.',
-    permisos: ['maquinas.ver', 'falla.registrar', 'puesta_marcha.confirmar', 'produccion.ver'],
+    descripcion: 'Prepara la pasta (depende del jefe de turno). Mismas funciones que el operador: registra producción y notifica fallas en sus máquinas.',
+    permisos: ['maquinas.ver', 'produccion.registrar', 'falla.registrar', 'puesta_marcha.confirmar'],
   },
   {
     codigo: 'CONTROL_CALIDAD', nombre: 'Control de calidad',
