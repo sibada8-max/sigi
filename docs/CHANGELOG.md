@@ -2,6 +2,20 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.12.1] Sonido de las notificaciones · 2026-12-19
+
+Pedido de Luis Sibada (2026-12-19): las notificaciones no hacían sonar el celular ni el PC. Con el Wi-Fi local (http) SIGI suena mientras está abierto; con la pantalla bloqueada o SIGI cerrado se necesitará el servidor con HTTPS (decisión ya tomada: después de presentar SIGI a la planta).
+
+### Corregido
+- **Toda notificación nueva suena** (dos tonos cortos y vibración), no solo las alertas que exigen reconocimiento. Las alertas siguen con su alarma repetida hasta reconocerlas.
+- **El sonido se desbloquea con el primer toque, clic o tecla en cualquier parte de SIGI.** Antes, después de recargar o abrir SIGI, el audio quedaba bloqueado hasta presionar "Activar sonido" (en la primera vez) y no sonaba nada.
+- **Al volver a SIGI** (pantalla del celular apagada y encendida, cambio de aplicación) el audio se reactiva solo; antes el navegador lo dejaba suspendido.
+- El botón de la barra superior ahora dice "Toque para activar el sonido" en amarillo, y parpadea en rojo si hay una alerta sin sonido.
+
+### Agregado
+- **Mi cuenta · Sonido de notificaciones**: "Probar aviso" y "Probar alerta crítica" para comprobar el volumen del equipo.
+- **Avisos de Windows o del celular** (en el PC servidor `localhost` o con HTTPS): con SIGI minimizado o en otra pestaña aparece el aviso del sistema con su sonido, y al tocarlo abre la solicitud u orden. No se duplica si el equipo ya tiene push activado.
+
 ## [0.11.0] Permisos de trabajo y verificador LOTO según los formatos de prevención · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): que los permisos de SIGI sigan los formatos en papel que usa prevención de riesgos de CHIMOLSA ("Permisos y verificadores 3.xlsx" y "Verificador Operacional - LOTO.pdf", V 0.2). Luis eligió "Sí, todo como en el papel"; prevención sigue firmando siempre y ningún control anterior se quita. Prevención usa las dos versiones (permiso de trabajo CHIMOLSA y verificador operacional CMPC 2024) "cada uno dependiendo el trabajo": quedan como tipos separados.

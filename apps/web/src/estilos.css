@@ -168,6 +168,8 @@ tr.inactivo td { color: var(--gris-3); }
 .punto-conexion { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--gris-2); margin: 0 6px; }
 .punto-conexion.ok { background: var(--verde); }
 .campana { position: relative; }
+.btn.sin-sonido { border-color: #e0a100; background: #fff8e1; color: #6b4e00; font-weight: 700; }
+.btn.sin-sonido.urgente { border-color: var(--rojo); background: #fff1f1; color: var(--rojo); animation: pulso 1.2s ease-in-out infinite; }
 .insignia { position: absolute; top: -6px; right: -6px; background: var(--rojo); color: #fff; border-radius: 9px; font-size: 0.7rem; padding: 1px 5px; font-weight: 700; }
 .fases { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .fases div { background: var(--gris-1, #f1f3f5); border-radius: 6px; padding: 8px; text-align: center; }
