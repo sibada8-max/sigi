@@ -54,9 +54,9 @@ interface DetalleOrden extends Omit<FilaOrden, 'loto'> {
 type Esp = 'ELEC' | 'MEC';
 interface BloqueoPedido {
   quien: string | null; empresa: string | null; pedido_en: string | null; contratista_codigo: string | null; personas: number | null; ubicacion: string | null;
-  origen: 'PROCEDIMIENTO' | 'FICHA' | 'SIN_FICHA'; mi_especialidad: Esp | null; solo_bloqueo: boolean; puede_registrar: boolean;
+  origen: 'PROCEDIMIENTO' | 'TECNICO'; mi_especialidad: Esp | null; solo_bloqueo: boolean; puede_registrar: boolean;
   puntos: { id: string; codigo: string; tipo_energia: string; descripcion: string; ubicacion: string; dispositivo: string; especialidad: Esp; obligatorio: boolean; candado: string | null; registrado_por: string | null }[];
-  registros: { especialidad: Esp; candados: string; registrado_en: string; tecnico: string }[];
+  registros: { especialidad: Esp; candados: string; registrado_en: string; tecnico: string; equipos: { equipo: string; candado: string }[]; pide_otra: boolean }[];
 }
 const NOMBRE_ESP: Record<Esp, string> = { ELEC: 'eléctrico', MEC: 'mecánico' };
 interface PermisoOrden extends Omit<PermisoLoto, 'tecnico' | 'firmado_por' | 'en_camino_por'> { iniciado_por: string; tecnico: string; firmado_por_nombre: string | null; en_camino_por_nombre: string | null }
@@ -237,8 +237,10 @@ export function DetalleOrden() {
 
 /** Lo que pidió la contratista (o el ejecutor de día): quién, para qué trabajo y qué equipos bloquear, con lo ya registrado. */
 function BloqueoPedidoTarjeta({ bp, titulo, codigo, maquina }: { bp: BloqueoPedido; titulo: string; codigo: string; maquina: string }) {
-  const grupos = (['ELEC', 'MEC'] as const).map((e) => ({ e, puntos: bp.puntos.filter((p) => p.especialidad === e), reg: bp.registros.find((r) => r.especialidad === e) }))
-    .filter((g) => g.puntos.length || g.reg);
+  const proc = bp.origen === 'PROCEDIMIENTO';
+  const grupos = (['ELEC', 'MEC'] as const).map((e) => ({ e, puntos: proc ? bp.puntos.filter((p) => p.especialidad === e) : bp.puntos.filter((p) => p.especialidad === e && p.candado),
+    reg: bp.registros.find((r) => r.especialidad === e) }))
+    .filter((g) => (proc ? g.puntos.length : 0) || g.reg);
   return (
     <div className="alerta aviso" style={{ marginBottom: 10 }}>
       <b>Bloqueo pedido{bp.quien ? ` por ${bp.quien}` : ''}</b>{bp.pedido_en ? ` · ${fechaHora(bp.pedido_en)}` : ''}
@@ -248,9 +250,12 @@ function BloqueoPedidoTarjeta({ bp, titulo, codigo, maquina }: { bp: BloqueoPedi
           <b>Técnico {NOMBRE_ESP[g.e]} de turno{bp.mi_especialidad === g.e ? ' (usted)' : ''}:</b>{g.reg ? <> registrado por {g.reg.tecnico} ({fechaHora(g.reg.registrado_en)})</> : ' pendiente'}
           <ul style={{ margin: '2px 0 0' }}>{g.puntos.map((p) => <li key={p.id}><b className="mono">{p.codigo}</b> {p.descripcion}{p.ubicacion ? ` · ${p.ubicacion}` : ''}{p.dispositivo ? ` (${p.dispositivo})` : ''}
             {p.candado ? <span className="estado verde" style={{ marginLeft: 6 }}>Candado {p.candado}</span> : null}</li>)}</ul>
-          {g.reg && !g.puntos.length && <div>Candados: {g.reg.candados}</div>}
+          {g.reg && g.reg.equipos.length > 0 && <ul style={{ margin: '2px 0 0' }}>{g.reg.equipos.map((x, i) => <li key={i}>{x.equipo} <span className="estado verde" style={{ marginLeft: 6 }}>Candado {x.candado}</span></li>)}</ul>}
+          {g.reg?.pide_otra && <div>Pidió que también bloquee el técnico {NOMBRE_ESP[g.e === 'ELEC' ? 'MEC' : 'ELEC']} de turno.</div>}
         </div>
-      )) : <div style={{ marginTop: 6 }}>La máquina no tiene ficha de puntos de aislamiento: bloquee las energías de su especialidad y anote los candados.</div>}
+      )) : null}
+      {proc ? <div style={{ marginTop: 6, fontSize: '0.9rem' }}>Un candado por cada equipo, según el procedimiento de prevención.</div>
+        : <div style={{ marginTop: 6 }}><b>Sin procedimiento con los equipos a bloquear:</b> el técnico de turno indica qué bloquea, con un candado por cada equipo, y prevención lo revisa en terreno al autorizar.</div>}
     </div>
   );
 }
@@ -266,25 +271,47 @@ function DialogoComenzar({ ruta, alListo, alCerrar }: { ruta: string; alListo: (
   );
 }
 
-/** El técnico de turno que solo bloquea anota los números de candado de su especialidad; nada más. */
+/**
+ * El técnico de turno que solo bloquea anota un número de candado por equipo. Con procedimiento, los equipos los indica
+ * prevención; sin procedimiento, él indica qué bloqueó (puede marcar los de la ficha o agregar otros).
+ */
 function DialogoCandadosBloqueo({ ruta, bp, alListo, alCerrar }: { ruta: string; bp: BloqueoPedido; alListo: (r: { terminado: boolean; pendientes: Esp[] }) => void; alCerrar: () => void }) {
+  const proc = bp.origen === 'PROCEDIMIENTO';
   const mios = bp.puntos.filter((p) => p.especialidad === bp.mi_especialidad);
+  const otra: Esp = bp.mi_especialidad === 'ELEC' ? 'MEC' : 'ELEC';
   const [cand, setCand] = useState<Record<string, string>>(Object.fromEntries(mios.map((p) => [p.id, p.candado ?? ''])));
-  const [libre, setLibre] = useState(''); const [ok, setOk] = useState(false);
-  const m = useMutation({ mutationFn: () => api.post<{ terminado: boolean; pendientes: Esp[] }>(ruta, { puntos: mios.map((p) => ({ punto_id: p.id, candado: cand[p.id] ?? '' })), candados: libre || undefined, confirmado: ok }),
-    onSuccess: alListo });
+  const [equipos, setEquipos] = useState<{ equipo: string; candado: string }[]>(proc || mios.length ? [] : [{ equipo: '', candado: '' }]);
+  const [otraEsp, setOtraEsp] = useState(false); const [ok, setOk] = useState(false);
+  const m = useMutation({ mutationFn: () => api.post<{ terminado: boolean; pendientes: Esp[] }>(ruta, { puntos: mios.map((p) => ({ punto_id: p.id, candado: cand[p.id] ?? '' })),
+    equipos, otra_especialidad: otraEsp, confirmado: ok }), onSuccess: alListo });
   const e = erroresDeCampo(m.error);
   return (
     <Modal titulo="Registrar mis candados" alCerrar={alCerrar}>
       <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
         <MensajeError error={m.error} />
-        {mios.length > 0 ? mios.map((p) => (
-          <div className="campo" key={p.id}><label htmlFor={`c-${p.id}`}>{p.codigo} {p.descripcion}{p.dispositivo ? ` (${p.dispositivo})` : ''}{p.obligatorio ? ' *' : ''}</label>
-            <input id={`c-${p.id}`} inputMode="numeric" placeholder="N.º de candado" required={p.obligatorio} value={cand[p.id] ?? ''} onChange={(x) => setCand({ ...cand, [p.id]: x.target.value })} /></div>
-        )) : (
-          <div className="campo"><label htmlFor="c-libre">Números de los candados que instaló *</label><input id="c-libre" required value={libre} onChange={(x) => setLibre(x.target.value)} placeholder="Ej.: 12, 15" />{e.candados && <span className="error">{e.candados}</span>}</div>
+        <p style={{ marginTop: 0 }}>{proc ? 'Un candado por cada equipo que indica el procedimiento de prevención. Anote el número del candado que instaló en cada uno.'
+          : 'No hay procedimiento con los equipos a bloquear: indique cada equipo que bloqueó y el número de su candado (un candado por equipo). Prevención lo revisará al autorizar.'}</p>
+        {mios.length > 0 && !proc && <b>Equipos de la ficha de la máquina (anote candado solo en los que bloqueó)</b>}
+        {mios.map((p) => (
+          <div className="campo" key={p.id}><label htmlFor={`c-${p.id}`}>{p.codigo} {p.descripcion}{p.ubicacion ? ` · ${p.ubicacion}` : ''}{proc ? ' *' : ''}</label>
+            <input id={`c-${p.id}`} inputMode="numeric" placeholder="N.º de candado" required={proc} value={cand[p.id] ?? ''} onChange={(x) => setCand({ ...cand, [p.id]: x.target.value })} /></div>
+        ))}
+        {!proc && (
+          <fieldset className="campo"><legend>{mios.length ? 'Otros equipos que bloqueó' : 'Equipos que bloqueó'}</legend>
+            {equipos.map((q, i) => (
+              <div key={i} className="rejilla-2" style={{ marginBottom: 6 }}>
+                <input aria-label={`Equipo ${i + 1}`} placeholder="Equipo (ej.: bomba de pasta B-1)" value={q.equipo} onChange={(x) => setEquipos(equipos.map((y, j) => (j === i ? { ...y, equipo: x.target.value } : y)))} />
+                <input aria-label={`Candado del equipo ${i + 1}`} inputMode="numeric" placeholder="N.º de candado" value={q.candado} onChange={(x) => setEquipos(equipos.map((y, j) => (j === i ? { ...y, candado: x.target.value } : y)))} />
+              </div>
+            ))}
+            <button type="button" className="btn secundario" onClick={() => setEquipos([...equipos, { equipo: '', candado: '' }])}>Agregar equipo</button>
+            {e.equipos && <span className="error">{e.equipos}</span>}
+          </fieldset>
         )}
         {e.puntos && <span className="error">{e.puntos}</span>}
+        {!proc && !bp.registros.some((r) => r.especialidad === otra) && (
+          <label className="casilla"><input type="checkbox" checked={otraEsp} onChange={(x) => setOtraEsp(x.target.checked)} /> También debe bloquear el técnico {NOMBRE_ESP[otra]} de turno</label>
+        )}
         <label className="casilla"><input type="checkbox" checked={ok} onChange={(x) => setOk(x.target.checked)} required /> Verifiqué energía cero y dejé las llaves en la caja de bloqueo departamental</label>
         <button className="btn peligro" type="submit" disabled={m.isPending || !ok}>Registrar candados</button>
       </form>

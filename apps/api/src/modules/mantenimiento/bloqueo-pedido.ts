@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import type { Db, Trx } from '../../core/db';
-import { crearNotificacion, type MotivoDestino } from '../notificaciones/servicio';
+import { crearNotificacion, prevencionistasDestino, type MotivoDestino } from '../notificaciones/servicio';
 import { tecnicosTurnoBloqueo } from './candados';
 
 /**
@@ -18,11 +18,12 @@ export interface PuntoABloquear {
 }
 
 /**
- * Equipos (puntos de aislamiento) que hay que bloquear para la orden: los que manda el procedimiento de prevención (tarea
- * tipo), todos obligatorios; si el procedimiento no indica puntos, los de la ficha de la máquina (obligatorios solo si la
- * ficha lo es). Sin ficha, la lista queda vacía y el técnico anota los candados que puso.
+ * Equipos (bombas, válvulas, interruptores: puntos de aislamiento) que hay que bloquear para la orden, un candado por cada
+ * uno. Luis Sibada, 2026-12-19: la cantidad de candados la define el procedimiento del prevencionista; si aún no hay
+ * procedimiento con equipos, el técnico de turno indica qué bloquea y prevención lo revisa al autorizar. En ese caso se
+ * ofrecen como sugerencia los puntos de la ficha de la máquina (no obligatorios) y el técnico puede agregar otros.
  */
-export async function puntosABloquear(db: Db | Trx, ordenId: string, permisoId?: string | null): Promise<{ origen: 'PROCEDIMIENTO' | 'FICHA' | 'SIN_FICHA'; puntos: PuntoABloquear[] }> {
+export async function puntosABloquear(db: Db | Trx, ordenId: string, permisoId?: string | null): Promise<{ origen: 'PROCEDIMIENTO' | 'TECNICO'; puntos: PuntoABloquear[] }> {
   const registro = permisoId
     ? sql<string | null>`(SELECT b.candado FROM loto_punto_bloqueo b WHERE b.permiso_loto_id = ${permisoId}::uuid AND b.punto_id = pa.id)`
     : sql<string | null>`NULL::text`;
@@ -39,12 +40,11 @@ export async function puntosABloquear(db: Db | Trx, ordenId: string, permisoId?:
     .where('o.id', '=', ordenId).orderBy('pa.orden').orderBy('pa.codigo').execute();
   if (delProcedimiento.length) return { origen: 'PROCEDIMIENTO', puntos: delProcedimiento };
   const ficha = await db.selectFrom('orden_trabajo as o').innerJoin('punto_aislamiento as pa', 'pa.maquina_id', 'o.maquina_id')
-    .leftJoin('maquina_ficha_loto as f', 'f.maquina_id', 'o.maquina_id')
     .select(['pa.id', 'pa.codigo', 'pa.tipo_energia', 'pa.descripcion', 'pa.ubicacion', 'pa.dispositivo',
-      sql<Especialidad>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad'), sql<boolean>`coalesce(f.obligatoria, false)`.as('obligatorio'),
+      sql<Especialidad>`sigi_especialidad_energia(pa.tipo_energia)`.as('especialidad'), sql<boolean>`false`.as('obligatorio'),
       registro.as('candado'), quien.as('registrado_por')])
     .where('o.id', '=', ordenId).where('pa.activo', '=', true).orderBy('pa.orden').orderBy('pa.codigo').execute();
-  return { origen: ficha.length ? 'FICHA' : 'SIN_FICHA', puntos: ficha };
+  return { origen: 'TECNICO', puntos: ficha };
 }
 
 /** Una línea por punto: "E-01 Interruptor principal · Tablero TG-1 (candado y tarjeta)". */
@@ -85,15 +85,34 @@ export async function avisarBloqueoPedido(trx: Trx, ordenId: string, opciones: {
     ? await trx.selectFrom('usuario as u').innerJoin('especialidad as e', 'e.id', 'u.especialidad_id').select(['u.id', 'e.codigo']).where('u.id', 'in', turno).execute()
     : [];
   const avisados: string[] = [];
+  if (origen === 'TECNICO') {
+    // Sin procedimiento con equipos: el técnico de turno indica qué bloquea y prevención lo revisa al autorizar.
+    const prev = await prevencionistasDestino(trx, s.maquina_id);
+    await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId, trabajoContratistaId: opciones.trabajoContratistaId, maquinaId: s.maquina_id, prioridad: 'MEDIA',
+      titulo: `Bloqueo sin procedimiento con equipos · ${s.maquina} · ${s.codigo}`,
+      cuerpo: `${opciones.quien} pidió el bloqueo para "${s.titulo}". No hay procedimiento con los equipos a bloquear: el técnico de turno indicará qué bloquea (un candado por equipo) y usted lo revisa en terreno al autorizar. Para los próximos trabajos, cargue los equipos en el procedimiento (tarea tipo).`,
+      destinatarios: prev.map((x) => ({ usuarioId: x, motivo: 'PREVENCION' as const })) });
+    for (const codigo of ['ELEC', 'MEC'] as const) {
+      const ids = esp.filter((x) => x.codigo === codigo).map((x) => x.id);
+      if (!ids.length) continue;
+      const sugeridos = puntos.filter((p) => p.especialidad === codigo);
+      await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId, trabajoContratistaId: opciones.trabajoContratistaId, maquinaId: s.maquina_id, prioridad: 'ALTA', requiereReconocimiento: true,
+        titulo: `Bloqueo pedido por ${opciones.quien} · ${s.maquina} · ${s.codigo}`,
+        cuerpo: `Solicita: ${opciones.quien}. Trabajo: "${s.titulo}" (${s.codigo}${s.contratista ? ` · ${s.contratista.codigo}` : ''})${s.ubicacion_trabajo ? ` en ${s.ubicacion_trabajo}` : ''}. No hay procedimiento con los equipos a bloquear: usted indica en SIGI qué equipos bloquea, con un candado por cada uno.${sugeridos.length ? ` Ficha de la máquina: ${sugeridos.map(textoPunto).join('; ')}.` : ''}`,
+        destinatarios: ids.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })) });
+      avisados.push(...ids);
+    }
+  }
   for (const codigo of ['ELEC', 'MEC'] as const) {
+    if (origen !== 'PROCEDIMIENTO') break;
     const ids = esp.filter((x) => x.codigo === codigo).map((x) => x.id);
     const mios = puntos.filter((p) => p.especialidad === codigo);
-    // Con puntos definidos, solo se avisa a la especialidad que tiene algo que bloquear.
-    if (!ids.length || (origen !== 'SIN_FICHA' && !mios.length)) continue;
-    const equipos = mios.length ? `Bloquee: ${mios.map(textoPunto).join('; ')}.` : `Bloquee las energías ${codigo === 'ELEC' ? 'eléctricas' : 'mecánicas, neumáticas e hidráulicas'} de ${s.maquina} (la máquina no tiene ficha de puntos de aislamiento).`;
+    // Solo se avisa a la especialidad que tiene equipos que bloquear.
+    if (!ids.length || !mios.length) continue;
+    const equipos = `Bloquee (un candado por equipo): ${mios.map(textoPunto).join('; ')}.`;
     await crearNotificacion(trx, { tipo: 'SOLICITUD_BLOQUEO', ordenId, trabajoContratistaId: opciones.trabajoContratistaId, maquinaId: s.maquina_id, prioridad: 'ALTA', requiereReconocimiento: true,
       titulo: `Bloqueo pedido por ${opciones.quien} · ${s.maquina} · ${s.codigo}`,
-      cuerpo: `Solicita: ${opciones.quien}. Trabajo: "${s.titulo}" (${s.codigo}${s.contratista ? ` · ${s.contratista.codigo}` : ''})${s.ubicacion_trabajo ? ` en ${s.ubicacion_trabajo}` : ''}. ${equipos} Usted solo registra los números de candado en SIGI.`,
+      cuerpo: `Solicita: ${opciones.quien}. Trabajo: "${s.titulo}" (${s.codigo}${s.contratista ? ` · ${s.contratista.codigo}` : ''})${s.ubicacion_trabajo ? ` en ${s.ubicacion_trabajo}` : ''}. ${equipos} Usted solo registra el número de candado de cada uno en SIGI.`,
       destinatarios: ids.map((x) => ({ usuarioId: x, motivo: 'RESPONSABLE' as const })) });
     avisados.push(...ids);
   }
