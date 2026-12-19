@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'kysely';
 import { Cliente, clienteCon, crearEstructura, nuevaApp } from './ayudas';
-import { especialidadPorTexto, interpretarCartaGantt, personasEjecutores, siglasMaquina, textosPdf, tokensMaquina } from '../src/modules/preventivo/carta-gantt';
+import { especialidadPorTexto, fechaEnTexto, interpretarCartaGantt, personasEjecutores, siglasMaquina, textosPdf, tokensMaquina } from '../src/modules/preventivo/carta-gantt';
 
 /** PDF mínimo con textos en posiciones fijas (como la carta Gantt de la planta), para no depender de archivos reales. */
 function pdfConTextos(textos: [number, number, string][]): Buffer {
@@ -39,6 +39,24 @@ const carta = (apellido: string): [number, number, string][] => [
 ];
 
 describe('Lectura de la carta Gantt (PDF)', () => {
+  it('reconoce la fecha escrita con el mes en palabras y "SOLICITUD A PRODUCCIÓN" (carta "PLANIFICACIÓN DETENCIÓN TPM 2")', () => {
+    expect(fechaEnTexto('TRABAJOS MECÁNICOS Y ELÉCTRICOS 17 NOVIEMBRE 2026')).toBe('2026-11-17');
+    expect(fechaEnTexto('Detención 3 de septiembre de 2026')).toBe('2026-09-03');
+    expect(fechaEnTexto('PROGRAMA K97_15-12-2026')).toBe('2026-12-15');
+    expect(fechaEnTexto('31 FEBRERO 2026')).toBeNull();
+    expect(fechaEnTexto('MAQUINA TPM 2')).toBeNull();
+    const t = (y: number, x: number, texto: string) => ({ x, y, texto, pagina: 1 });
+    const c = interpretarCartaGantt([
+      t(630, 84, 'PLANIFICACIÓN DETENCIÓN TPM 2'), t(581, 187, 'TRABAJOS MECÁNICOS Y ELÉCTRICOS 17 NOVIEMBRE 2026'),
+      t(548, 35, 'IT.'), t(548, 54, 'Nº OS'), t(548, 365, 'DESCRIPCIÓN A'), t(548, 768, 'SECCION'), t(548, 950, 'Espec'), t(548, 1088, 'ejec'), t(548, 1133, 'hrs'),
+      t(530, 359, 'MANT VARIAS'), t(488, 83, 'MÁQUINA TPM 2'),
+      t(461, 83, 'REVISION SERVO'), t(461, 760, 'MAQUINA'), t(461, 898, 'BERNARDO RIQUELME'), t(461, 1094, '1'), t(461, 1138, '1'),
+      t(228, 83, 'SOLICITUD A PRODUCCIÓN'), t(214, 83, 'MOLDES SIN TEMPERATURA'),
+    ]);
+    expect(c).toMatchObject({ titulo: 'PLANIFICACIÓN DETENCIÓN TPM 2', fecha: '2026-11-17', requisitos_produccion: ['MOLDES SIN TEMPERATURA'], advertencias: [] });
+    expect(c.lineas).toHaveLength(1);
+    expect(c.lineas[0]).toMatchObject({ grupo: 'MÁQUINA TPM 2', descripcion: 'REVISION SERVO', ejecutores: 'BERNARDO RIQUELME', n_ejecutores: 1, horas: 1 });
+  });
   it('interpreta título, fecha, equipos, tareas, bloqueos, franja horaria y lo que se pide a producción', async () => {
     const c = interpretarCartaGantt(await textosPdf(new Uint8Array(pdfConTextos(carta('GATICA')))));
     expect(c.titulo).toBe('PROGRAMA DE MANTENCION K97_15-12-2026');
@@ -62,6 +80,10 @@ describe('Lectura de la carta Gantt (PDF)', () => {
     expect(siglasMaquina('Hartmann 2', 'HAR-02')).toContain('H2');
     expect(personasEjecutores('J.PAIS/S. SALINAS')).toEqual([{ inicial: 'J', apellido: 'PAIS' }, { inicial: 'S', apellido: 'SALINAS' }]);
     expect(personasEjecutores('ELECTRICO TURNO')).toEqual([]);
+    expect(personasEjecutores('BERNARDO RIQUELME')).toEqual([{ inicial: null, nombre: 'BERNARDO', apellido: 'RIQUELME' }]);
+    expect(personasEjecutores('LUIS R. - ELECTRICO TURNO')).toEqual([{ inicial: null, nombre: 'LUIS', apellido: 'R' }]);
+    expect(personasEjecutores('LUIS R. - ABEL V. FREDDY Q')).toEqual([
+      { inicial: null, nombre: 'LUIS', apellido: 'R' }, { inicial: null, nombre: 'ABEL', apellido: 'V' }, { inicial: null, nombre: 'FREDDY', apellido: 'Q' }]);
     expect([...tokensMaquina('LUBRICACION PLACAS H2/H3')]).toEqual(['H2', 'H3']);
     expect([...tokensMaquina('PALANQUEO H2/3')]).toEqual(['H2', 'H3']);
     expect([...tokensMaquina('PROGRAMA DE MANTENCION H2_11-12-2026')]).toEqual(['H2']);

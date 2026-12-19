@@ -799,7 +799,8 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
     let carta;
     try {
       carta = interpretarCartaGantt(await textosPdf(new Uint8Array(datos)));
-    } catch {
+    } catch (e) {
+      req.log.warn({ err: e, archivo_id }, 'No se pudo leer la carta Gantt');
       throw new ErrorSigi(400, 'PDF_ILEGIBLE', 'No se pudo leer el PDF. Verifique que no esté dañado ni protegido con contraseña.');
     }
     // Orden fijo (por nombre): una fila para varias máquinas se divide siempre en el mismo orden.

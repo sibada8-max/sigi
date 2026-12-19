@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 /**
  * Lectura de la carta Gantt (programa de mantención) desde un PDF con texto, como el que preparan los supervisores
  * eléctrico y mecánico de la planta. La lectura solo PROPONE: el supervisor revisa cada línea y confirma antes de
@@ -60,6 +60,23 @@ const numero = (s: string | undefined) => {
   const n = Number(s.replace(',', '.'));
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
+const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+/** Fecha en el texto del título: "11-12-2026", "11/12/2026" o "17 NOVIEMBRE 2026" / "17 de noviembre de 2026" (v0.16.2). */
+export function fechaEnTexto(texto: string): string | null {
+  const iso = (d: number, m: number, a: number) => {
+    const f = new Date(Date.UTC(a, m - 1, d));
+    return f.getUTCDate() === d && f.getUTCMonth() === m - 1 ? `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
+  };
+  const n = /(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(texto);
+  if (n) return iso(Number(n[1]), Number(n[2]), Number(n[3]));
+  const plano = texto.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace('SETIEMBRE', 'SEPTIEMBRE');
+  const t = /(\d{1,2})(?:\s+DE)?\s+([A-Z]+)(?:\s+DEL?)?\s+(\d{4})/.exec(plano);
+  if (t) {
+    const mes = MESES.findIndex((m) => m === t[2] || (t[2]!.length >= 3 && m.startsWith(t[2]!)));
+    if (mes >= 0) return iso(Number(t[1]), mes + 1, Number(t[3]));
+  }
+  return null;
+}
 const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 
 /** Agrupa los textos en filas por página y posición vertical (tolerancia de 3 puntos). */
@@ -108,8 +125,7 @@ export function interpretarCartaGantt(textos: TextoPdf[]): CartaGantt {
       // Antes del encabezado: título y fecha.
       if (/PROGRAMA|MANTENCI|DETENCI/i.test(textoFila) && !res.titulo) res.titulo = textoFila;
       else res.encabezados.push(textoFila);
-      const f = /(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(textoFila);
-      if (f && !res.fecha) res.fecha = `${f[3]}-${f[2]!.padStart(2, '0')}-${f[1]!.padStart(2, '0')}`;
+      if (!res.fecha) res.fecha = fechaEnTexto(textoFila);
       continue;
     }
     const inicioFranja = horas.length ? horas[0]!.x - 6 : Infinity;
@@ -127,7 +143,7 @@ export function interpretarCartaGantt(textos: TextoPdf[]): CartaGantt {
     // El texto de una fila sin columna clara (por ejemplo, el nombre del equipo) se toma como descripción.
     const desc = normal([celdas.it && !/^\d+$/.test(celdas.it) ? celdas.it : '', celdas.os && !/^\d/.test(celdas.os) ? celdas.os : '', celdas.descripcion ?? ''].join(' '));
     if (!desc) continue;
-    if (/^SOLICITAR\s+A\s+PRODUCCI/i.test(desc)) { produccion = true; continue; }
+    if (/^SOLICIT(AR|UD)\s+(A\s+)?PRODUCCI/i.test(desc)) { produccion = true; continue; }
     if (produccion) { res.requisitos_produccion.push(desc); continue; }
     const esTarea = !!(celdas.seccion || celdas.ejecutores || celdas.ejec || celdas.hrs);
     if (!esTarea) {
@@ -162,7 +178,9 @@ export function interpretarCartaGantt(textos: TextoPdf[]): CartaGantt {
 /** Extrae los textos con su posición de un PDF (pdf.js, JavaScript puro: funciona igual en Windows y Linux). */
 export async function textosPdf(datos: Uint8Array): Promise<TextoPdf[]> {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const fuentes = join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'standard_fonts') + sep;
+  // pdf.js exige que la ruta termine en "/" (con "\\" de Windows rechazaba todo PDF: "No se pudo leer el PDF", v0.16.2).
+  // fs.readFile acepta "/" también en Windows.
+  const fuentes = `${join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'standard_fonts').replace(/\\/g, '/')}/`;
   const tarea = getDocument({ data: datos, useSystemFonts: false, disableFontFace: true, standardFontDataUrl: fuentes, verbosity: 0 });
   const doc = await tarea.promise;
   const res: TextoPdf[] = [];
@@ -270,17 +288,26 @@ export function resolverCarta(carta: CartaGantt, maquinas: MaquinaRef[], tecnico
     conocimiento.find((c) => c.tipo === tipo && c.contexto === contexto && c.clave === clave && (!c.maquina_id || maquinas.some((m) => m.id === c.maquina_id)));
   const nombreMaq = (ids: string[]) => ids.map((id) => maquinas.find((m) => m.id === id)?.nombre ?? '?').join(' / ');
 
-  const persona = (p: { inicial: string | null; apellido: string }): PersonaResuelta => {
-    const texto = `${p.inicial ? `${p.inicial}. ` : ''}${p.apellido}`;
+  const persona = (p: PersonaCarta): PersonaResuelta => {
+    const texto = p.nombre ? `${p.nombre} ${p.apellido}${p.apellido.length === 1 ? '.' : ''}` : `${p.inicial ? `${p.inicial}. ` : ''}${p.apellido}`;
     const clave = claveTexto(texto);
     const ap = sinTildes(p.apellido).split(' ')[0]!;
+    const primero = (s: string) => sinTildes(s).split(' ')[0]!;
     const inicial = (t: TecnicoRef) => !p.inicial || sinTildes(t.nombres).startsWith(p.inicial);
-    const exactos = tecnicos.filter((t) => sinTildes(t.apellidos).split(' ')[0] === ap && inicial(t));
+    const apellidoOk = (t: TecnicoRef) => (ap.length === 1 ? primero(t.apellidos).startsWith(ap) : primero(t.apellidos) === ap);
+    let exactos: TecnicoRef[];
+    if (p.nombre) {
+      // Nombre y apellido (o inicial del apellido): el nombre puede venir con una letra distinta (BERNARDO / BERNANDO).
+      const nom = primero(p.nombre);
+      const conApellido = tecnicos.filter(apellidoOk);
+      exactos = conApellido.filter((t) => primero(t.nombres) === nom);
+      if (!exactos.length && ap.length > 1) exactos = conApellido.filter((t) => distancia(primero(t.nombres), nom) <= 1);
+    } else exactos = tecnicos.filter((t) => primero(t.apellidos) === ap && inicial(t));
     if (exactos.length === 1) return { texto, clave, usuario: exactos[0]!, origen: 'NOMBRE' };
     const ap2 = conocimiento.find((c) => c.tipo === 'PERSONA' && c.clave === clave && tecnicos.some((t) => t.id === c.usuario_id));
     if (ap2) return { texto, clave, usuario: tecnicos.find((t) => t.id === ap2.usuario_id)!, origen: 'APRENDIDO' };
     if (!exactos.length && ap.length >= 4) {
-      const parecidos = tecnicos.filter((t) => distancia(sinTildes(t.apellidos).split(' ')[0]!, ap) === 1 && inicial(t));
+      const parecidos = tecnicos.filter((t) => distancia(primero(t.apellidos), ap) === 1 && inicial(t) && (!p.nombre || primero(t.nombres) === primero(p.nombre)));
       if (parecidos.length === 1) return { texto, clave, usuario: parecidos[0]!, origen: 'PARECIDO' };
     }
     return { texto, clave, usuario: null, origen: null };
@@ -337,13 +364,30 @@ export function siglasMaquina(nombre: string, codigo: string): string[] {
   return [...s].filter((x) => x.length >= 2);
 }
 
-/** Separa "E.FUENTES+L.BOSCAN" o "J.PAIS/S. SALINAS" en inicial y apellido. */
-export function personasEjecutores(texto: string | null): { inicial: string | null; apellido: string }[] {
-  if (!texto || /TURNO/i.test(texto)) return [];
-  return texto.split(/[+/,;&]|\s+Y\s+/i).map((p) => normal(p)).filter(Boolean).map((p) => {
-    const m = /^([A-ZÁÉÍÓÚÑ])\.\s*(.+)$/i.exec(p);
-    return m ? { inicial: m[1]!.toUpperCase(), apellido: m[2]! } : { inicial: null, apellido: p };
-  });
+export interface PersonaCarta { inicial: string | null; apellido: string; nombre?: string }
+
+/**
+ * Separa los ejecutores de la carta: "E.FUENTES+L.BOSCAN", "J.PAIS/S. SALINAS", nombre y apellido ("BERNARDO RIQUELME"),
+ * nombre e inicial del apellido ("LUIS R. - ABEL V. FREDDY Q"). "ELECTRICO TURNO" no es una persona: se omite (v0.16.2).
+ */
+export function personasEjecutores(texto: string | null): PersonaCarta[] {
+  if (!texto) return [];
+  const res: PersonaCarta[] = [];
+  for (const parte of texto.split(/[+/,;&]|\s+Y\s+|\s*-\s+|\s+-\s*/i).map((p) => normal(p)).filter(Boolean)) {
+    if (/TURNO/i.test(parte)) continue;
+    const ini = /^([A-ZÁÉÍÓÚÑ])\.\s*(.+)$/i.exec(parte);
+    if (ini) { res.push({ inicial: ini[1]!.toUpperCase(), apellido: ini[2]! }); continue; }
+    // "ABEL V. FREDDY Q": uno o más nombres seguidos de la inicial del apellido.
+    const conInicial = [...parte.matchAll(/([A-ZÁÉÍÓÚÑ]{2,})\s+([A-ZÑ])\.?(?=\s|$)/gi)];
+    if (conInicial.length && conInicial.map((m) => m[0]).join(' ').replace(/\s+/g, ' ') === parte.replace(/\s+/g, ' ')) {
+      for (const m of conInicial) res.push({ inicial: null, nombre: m[1]!, apellido: m[2]!.toUpperCase() });
+      continue;
+    }
+    const palabras = parte.split(' ');
+    if (palabras.length === 2 && !parte.includes('.')) { res.push({ inicial: null, nombre: palabras[0]!, apellido: palabras[1]! }); continue; }
+    res.push({ inicial: null, apellido: parte });
+  }
+  return res;
 }
 
 export const sinTildes = (s: string) => s.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Z ]/g, '').trim();
