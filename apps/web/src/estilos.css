@@ -310,3 +310,9 @@ ol.metodologia li { margin-bottom: 10px; }
 
 /* Panel de producción agrupado por nave (0.13.1). */
 .titulo-nave { font-size: 1.1rem; color: var(--marca); margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--marca-3); }
+
+/* Notificaciones estilo WhatsApp: ✓ reconocida (gris), ✓✓ lista (azul); las atendidas quedan abajo y más tenues. */
+.vistos { display: inline-block; font-weight: 700; font-size: 1.15em; letter-spacing: -0.25em; color: #8a9199; margin-left: 0.35rem; padding-right: 0.25em; }
+.vistos.dobles { color: #34b7f1; }
+tr.notif-atendida td { background: #fafbfa; }
+tr.notif-atendida td b { font-weight: 600; color: #4b5563; }
