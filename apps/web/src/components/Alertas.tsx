@@ -8,6 +8,8 @@ export interface Notificacion {
   id: string; tipo: string; titulo: string; cuerpo: string; prioridad: string; solicitud_id: string | null; orden_id?: string | null; permiso_trabajo_id?: string | null; maquina_id: string | null;
   creada_en: string; requiere_reconocimiento: boolean; motivo: string; vista_en: string | null; reconocida_en: string | null;
   repeticiones: number; push_enviado_en: string | null; repetir_seg: number | null; alerta_activa: boolean;
+  /** Ya no queda nada por hacer: el trabajo que la originó terminó (doble visto ✓✓). */
+  lista?: boolean;
 }
 export interface ListaNotificaciones { hora_servidor: string; no_vistas: number; notificaciones: Notificacion[] }
 

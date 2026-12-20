@@ -2,7 +2,7 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
-## [0.17.3] Verificador LOTO llenado como en terreno y firma sin candado personal · 2026-12-19
+## [0.17.4] Verificador LOTO llenado como en terreno y firma sin candado personal · 2026-12-20
 
 Luis Sibada corrigió el verificador operacional LOTO (que SIGI llena solo):
 - **II. Ejecutantes de los bloqueos de energías**: van los técnicos de turno que ejecutaron el bloqueo, cada uno con sus equipos y candados (puntos de la ficha, equipos indicados por especialidad o quien declaró los bloqueos terminados). Ya no aparece el supervisor que pidió el bloqueo.
@@ -10,6 +10,13 @@ Luis Sibada corrigió el verificador operacional LOTO (que SIGI llena solo):
 - **V. Autorización del trabajo**: el supervisor en su renglón (el de su candado o firma o, si no, quien pidió el bloqueo del trabajo), el solicitante del servicio y el supervisor SST (prevención), con "(en camino)" mientras viene.
 - **Firma de prevención**: para ejecutar el trabajo basta el bloqueo del técnico de turno, cuyas llaves van dentro de la caja departamental. Los candados de quienes ejecutan van en las argollas de afuera y ya no son requisito para firmar: desaparece "El permiso no se firma sin al menos un candado personal registrado" (migración 031). Se mantienen el candado del supervisor en las órdenes que lo exigen, el de cada persona contratista y que no se retire el bloqueo con candados puestos.
 - Corrección: el registro del evento ya no escribe "caja de bloqueo departamental null".
+## [0.17.3] Notificaciones estilo WhatsApp · 2026-12-20
+
+Luis Sibada: en Notificaciones las reconocidas deben quedar al final, con un visto al lado y doble visto cuando estén listas, para no equivocarse.
+- Orden: arriba lo que falta reconocer (y toda alerta activa); luego lo reconocido cuyo trabajo sigue en curso; al final lo que ya está listo. Dentro de cada grupo, la más nueva primero. El orden lo da el servidor, así lo pendiente nunca queda fuera de las 100 que se muestran.
+- ✓ gris junto a la fecha: reconocida (o vista, si es informativa), el trabajo sigue en curso. ✓✓ azul: lista, ya no queda nada por hacer.
+- "Lista" (`LISTA` en `notificaciones/servicio.ts`): pedido de bloqueo, cuando los bloqueos se terminaron, se firmaron o se retiraron (o su orden/solicitud cerró); falla o solicitud, cuando la solicitud se cerró; orden, cuando quedó ejecutada, incumplida o anulada; permiso de trabajo, al cerrarse, anularse o rechazarse; sin trabajo asociado, al reconocerla.
+- Las filas atendidas se ven más tenues y sin botón "Atender". Sin migraciones.
 
 ## [0.17.2] La caja departamental ya no se pide · 2026-12-19
 
