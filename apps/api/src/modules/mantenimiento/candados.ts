@@ -127,7 +127,8 @@ export async function exigirSinCandados(trx: Trx, permisoId: string, soloDe?: st
 
 /**
  * Caja lista para la firma de prevención: bloqueos terminados, sin firma, y en las argollas todos los candados que exigen los
- * triggers de firma (al menos un candado personal, el del supervisor en órdenes y el de cada persona contratista del trabajo).
+ * triggers de firma (el del supervisor en órdenes y el de cada persona contratista del trabajo). Desde v0.17.3 no se exige un
+ * candado personal de planta: para firmar basta el bloqueo del técnico de turno (Luis Sibada, 2026-12-19).
  * Luis Sibada (2026-12-19): cuando el supervisor pone su candado no había cómo avisar a prevención que todo quedó listo.
  */
 export async function estadoCaja(trx: Trx | Db, permisoId: string): Promise<{ lista: boolean; faltan: string[]; avisada_en: Date | null }> {
@@ -136,7 +137,6 @@ export async function estadoCaja(trx: Trx | Db, permisoId: string): Promise<{ li
   if (!p.terminado_en || p.firmado_en || p.retiro_declarado_en) return { lista: false, faltan: [], avisada_en: null };
   const activos = await trx.selectFrom('loto_candado_personal').select(['tipo', 'trabajador_contratista_id']).where('permiso_loto_id', '=', p.id).where('retirado_en', 'is', null).execute();
   const faltan: string[] = [];
-  if (!activos.some((c) => c.tipo === 'PERSONAL')) faltan.push('al menos un candado personal');
   if (p.exige_supervisor && !p.solicitud_id && !activos.some((c) => c.tipo === 'SUPERVISOR')) faltan.push('el candado del supervisor');
   const ordenes = await ordenesPermiso(trx, p);
   if (ordenes.length) {

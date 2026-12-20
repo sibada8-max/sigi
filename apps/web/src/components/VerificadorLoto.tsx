@@ -63,12 +63,12 @@ interface Verificador {
   energias: { tipo: keyof typeof NOMBRES_ENERGIA; tags: string[] }[]; candados_declarados: string | null;
   ejecutantes: { nombre: string; cargo: string | null; candados: string[] }[];
   metodologia: { n: number; pregunta: string; respuesta: Respuesta | null; observacion: string | null }[];
-  trabajadores: { nombre: string; empresa: string | null; candado: string; colocado_en: string; retirado_en: string | null; retiro_modo: string | null }[];
+  trabajadores: { nombre: string; empresa: string | null; candado: string | null; colocado_en: string | null; retirado_en: string | null; retiro_modo: string | null }[];
   autorizacion: {
-    supervisor_trabajo: { firma: Firma | null; candado: { nombre: string; candado: string; colocado_en: string } | null };
+    supervisor_trabajo: { firma: Firma | null; nombre: string | null; candado: { nombre: string; candado: string; colocado_en: string } | null };
     solicitante_servicio: { firma: Firma | null; solicitante: string | null };
     prevencion: { nombre: string | null; firmado_en: string; modo: string; observaciones: string | null; revisado_por: string | null; revision_resultado: string | null } | null;
-    bloqueos_por: string | null;
+    bloqueos_por: string | null; prevencion_en_camino: string | null;
   };
   cierre: { preguntas: { n: number; pregunta: string; respuesta: Respuesta | null; informacion: string | null }[]; responsable: string | null; cerrado_en: string | null;
     observaciones: string | null; retiro_declarado_en: string | null };
@@ -121,7 +121,8 @@ export function VerificadorLotoPagina() {
 
           <tr><th colSpan={8} className="seccion">II. EJECUTANTES DE LOS BLOQUEOS DE ENERGÍAS</th></tr>
           <tr><th>N°</th><th colSpan={2}>Nombre</th><th>Cargo</th><th colSpan={3}>N° candados</th><th>Firma</th></tr>
-          {(v.ejecutantes.length ? v.ejecutantes : [{ nombre: v.autorizacion.bloqueos_por ?? '', cargo: null, candados: v.candados_declarados ? [v.candados_declarados] : [] }]).map((e, i) => (
+          {v.ejecutantes.length === 0 && <tr><td colSpan={8} className="vacio">El técnico de turno aún no registra sus bloqueos.</td></tr>}
+          {v.ejecutantes.map((e, i) => (
             <tr key={i}><td>{i + 1}</td><td colSpan={2}>{e.nombre}</td><td>{e.cargo ?? ''}</td><td colSpan={3} className="mono">{e.candados.join(', ')}</td><td>Registrado en SIGI</td></tr>
           ))}
 
@@ -134,16 +135,16 @@ export function VerificadorLotoPagina() {
 
           <tr><th colSpan={8} className="seccion">IV. REGISTRO DE TRABAJADORES EJECUTANTES DE LA INTERVENCIÓN</th></tr>
           <tr><th>N°</th><th colSpan={2}>Nombre</th><th>N° candado</th><th>Hora inicio</th><th>Hora salida</th><th colSpan={2}>Retiro candado</th></tr>
-          {v.trabajadores.length === 0 && <tr><td colSpan={8} className="vacio">Sin candados personales registrados.</td></tr>}
+          {v.trabajadores.length === 0 && <tr><td colSpan={8} className="vacio">Sin trabajadores asignados a la tarea.</td></tr>}
           {v.trabajadores.map((t, i) => (
-            <tr key={i}><td>{i + 1}</td><td colSpan={2}>{t.nombre}{t.empresa ? ` (${t.empresa})` : ''}</td><td className="mono">{t.candado}</td><td>{fechaHora(t.colocado_en)}</td>
-              <td>{t.retirado_en ? fechaHora(t.retirado_en) : ''}</td><td colSpan={2}>{t.retirado_en ? (t.retiro_modo === 'EXCEPCIONAL' ? 'Retiro excepcional' : 'Propio, con firma') : 'Puesto'}</td></tr>
+            <tr key={i}><td>{i + 1}</td><td colSpan={2}>{t.nombre}{t.empresa ? ` (${t.empresa})` : ''}</td><td className="mono">{t.candado ?? ''}</td><td>{t.colocado_en ? fechaHora(t.colocado_en) : ''}</td>
+              <td>{t.retirado_en ? fechaHora(t.retirado_en) : ''}</td><td colSpan={2}>{!t.candado ? 'Aún sin candado' : t.retirado_en ? (t.retiro_modo === 'EXCEPCIONAL' ? 'Retiro excepcional' : 'Propio, con firma') : 'Puesto'}</td></tr>
           ))}
 
           <tr><th colSpan={8} className="seccion">V. AUTORIZACIÓN DEL TRABAJO</th></tr>
           <tr><th>Cargo</th><th colSpan={2}>Nombre</th><th>Fecha</th><th>N° candado</th><th colSpan={2}>Firma</th><th>Observación</th></tr>
           <tr><th>Supervisor de trabajo</th>
-            <td colSpan={2}>{v.autorizacion.supervisor_trabajo.firma?.nombre ?? v.autorizacion.supervisor_trabajo.candado?.nombre ?? ''}</td>
+            <td colSpan={2}>{v.autorizacion.supervisor_trabajo.nombre ?? ''}</td>
             <td>{fechaHora(v.autorizacion.supervisor_trabajo.firma?.firmado_en ?? v.autorizacion.supervisor_trabajo.candado?.colocado_en ?? null)}</td>
             <td className="mono">{v.autorizacion.supervisor_trabajo.candado?.candado ?? ''}</td>
             <td colSpan={2}>{v.autorizacion.supervisor_trabajo.firma ? 'Firmado en SIGI' : 'Pendiente'}</td><td>{v.autorizacion.supervisor_trabajo.firma?.observaciones ?? ''}</td></tr>
@@ -152,7 +153,7 @@ export function VerificadorLotoPagina() {
             <td>{fechaHora(v.autorizacion.solicitante_servicio.firma?.firmado_en ?? null)}</td><td />
             <td colSpan={2}>{v.autorizacion.solicitante_servicio.firma ? 'Firmado en SIGI' : 'Pendiente'}</td><td>{v.autorizacion.solicitante_servicio.firma?.observaciones ?? ''}</td></tr>
           <tr><th>Supervisor SST (prevención)</th>
-            <td colSpan={2}>{v.autorizacion.prevencion?.nombre ?? ''}{v.autorizacion.prevencion?.modo === 'AUTOVERIFICADO' ? ' (autoverificado sin prevención en planta)' : ''}</td>
+            <td colSpan={2}>{v.autorizacion.prevencion?.nombre ?? (v.autorizacion.prevencion_en_camino ? `${v.autorizacion.prevencion_en_camino} (en camino)` : '')}{v.autorizacion.prevencion?.modo === 'AUTOVERIFICADO' ? ' (autoverificado sin prevención en planta)' : ''}</td>
             <td>{fechaHora(v.autorizacion.prevencion?.firmado_en ?? null)}</td><td />
             <td colSpan={2}>{v.autorizacion.prevencion ? 'Firmado en SIGI' : 'Pendiente'}</td>
             <td>{v.autorizacion.prevencion?.observaciones ?? ''}{v.autorizacion.prevencion?.revisado_por ? ` Revisado por ${v.autorizacion.prevencion.revisado_por}: ${v.autorizacion.prevencion.revision_resultado}` : ''}</td></tr>

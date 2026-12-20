@@ -2,6 +2,14 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.17.4] Verificador LOTO llenado como en terreno y firma sin candado personal · 2026-12-20
+
+Luis Sibada corrigió el verificador operacional LOTO (que SIGI llena solo):
+- **II. Ejecutantes de los bloqueos de energías**: van los técnicos de turno que ejecutaron el bloqueo, cada uno con sus equipos y candados (puntos de la ficha, equipos indicados por especialidad o quien declaró los bloqueos terminados). Ya no aparece el supervisor que pidió el bloqueo.
+- **IV. Registro de trabajadores ejecutantes de la intervención**: aparecen los trabajadores que realizarán la tarea (responsable y ejecutores de la orden, y el personal contratista), con su candado personal cuando lo ponen; si aún no, "Aún sin candado".
+- **V. Autorización del trabajo**: el supervisor en su renglón (el de su candado o firma o, si no, quien pidió el bloqueo del trabajo), el solicitante del servicio y el supervisor SST (prevención), con "(en camino)" mientras viene.
+- **Firma de prevención**: para ejecutar el trabajo basta el bloqueo del técnico de turno, cuyas llaves van dentro de la caja departamental. Los candados de quienes ejecutan van en las argollas de afuera y ya no son requisito para firmar: desaparece "El permiso no se firma sin al menos un candado personal registrado" (migración 031). Se mantienen el candado del supervisor en las órdenes que lo exigen, el de cada persona contratista y que no se retire el bloqueo con candados puestos.
+- Corrección: el registro del evento ya no escribe "caja de bloqueo departamental null".
 ## [0.17.3] Notificaciones estilo WhatsApp · 2026-12-20
 
 Luis Sibada: en Notificaciones las reconocidas deben quedar al final, con un visto al lado y doble visto cuando estén listas, para no equivocarse.
