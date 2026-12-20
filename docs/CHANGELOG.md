@@ -2,6 +2,10 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.17.2] La caja departamental ya no se pide · 2026-12-19
+
+Luis Sibada: el técnico que bloquea no conoce un número de caja y las cajas departamentales no tienen número. Se quita el campo obligatorio "Caja departamental de este trabajo" y su alerta de los diálogos "Registrar mis candados" y "Declarar bloqueos" de la orden, y la línea "caja departamental: sin indicar aún" de la carta Gantt. La columna `permiso_loto.caja_departamental` queda (sin migración): si un permiso antiguo la tiene, se sigue mostrando. Cada trabajo sigue con su propio bloqueo.
+
 ## [0.17.1] Partes de la Nave 1 y de preparación de pasta · 2026-12-19
 
 Luis Sibada envió el flow-sheet de la Nave 1 (líneas Keyes y Hartmann, planta pulpa). SIGI reconoce sus equipos al decidir qué parte de la máquina interviene un trabajo sin procedimiento:

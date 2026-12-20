@@ -234,15 +234,12 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
       .where('nd.usuario_id', '=', x.prev.id).where('no.tipo', '=', 'SOLICITUD_BLOQUEO').where('no.titulo', 'like', '%programa%').execute();
     expect(avisos).toHaveLength(1);
     expect(avisos[0]!.cuerpo).toContain('caja departamental');
-    // La orden pide la caja departamental al declarar los bloqueos; cada trabajo guarda la suya.
+    // v0.17.2 (Luis): las cajas no tienen número; SIGI ya no la pide. Si alguien la indica por la API, se guarda.
     const sinCaja = { candados: 'C-1', llaves_en_caja: true, metodologia: METODOLOGIA_OK };
-    const t1 = await x.tec.c.post(`/api/ordenes/${o('Lubricación estaciones')}/loto/terminar`, sinCaja);
-    expect(t1.statusCode).toBe(400);
-    expect(t1.json().error.campos.caja_departamental).toBeTruthy();
-    expect((await x.tec.c.post(`/api/ordenes/${o('Lubricación estaciones')}/loto/terminar`, { ...sinCaja, caja_departamental: 'Caja 1 · estaciones' })).statusCode).toBe(200);
+    expect((await x.tec.c.post(`/api/ordenes/${o('Lubricación estaciones')}/loto/terminar`, sinCaja)).statusCode).toBe(200);
     expect((await x.tec.c.post(`/api/ordenes/${o('Revisión sensores puertas')}/loto/terminar`, { ...sinCaja, candados: 'C-2', caja_departamental: 'Caja 2 · puertas' })).statusCode).toBe(200);
     const cajas = await app.db.selectFrom('permiso_loto').select(['orden_id', 'caja_departamental']).where('programa_id', '=', pid).execute();
-    expect(cajas.find((k) => k.orden_id === o('Lubricación estaciones'))!.caja_departamental).toBe('Caja 1 · estaciones');
+    expect(cajas.find((k) => k.orden_id === o('Lubricación estaciones'))!.caja_departamental).toBeNull();
     expect(cajas.find((k) => k.orden_id === o('Revisión sensores puertas'))!.caja_departamental).toBe('Caja 2 · puertas');
     // Los candados de un trabajo no se mezclan con los del otro: cada caja tiene los suyos.
     const p1 = permisos.find((k) => k.orden_id === o('Lubricación estaciones'))!; const p2 = permisos.find((k) => k.orden_id === o('Revisión sensores puertas'))!;

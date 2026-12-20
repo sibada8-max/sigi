@@ -123,7 +123,7 @@ await modal(sp).getByLabel(/Retiré mi candado personal de la caja/).check(); aw
 await modal(sp).waitFor({ state: 'detached' }); await sp.reload(); await sp.getByText('LOTO_RETIRO_DECLARADO').waitFor();
 await shot(sp, '93-orden-cerrada-candados'); paso('el supervisor retira su candado al final y el permiso queda cerrado');
 
-// Carta Gantt v0.17.0: cada trabajo lleva su propio bloqueo y su propia caja departamental (Luis Sibada, 2026-12-19).
+// Carta Gantt v0.17.0: cada trabajo lleva su propio bloqueo (Luis Sibada, 2026-12-19).
 const progs = await (await sp.request.get(B + '/api/programas')).json();
 const prog = progs.find((p) => p.titulo === 'Detención H2-H3');
 if (!prog) throw new Error('falta el programa del recorrido de etapa 4');
@@ -149,10 +149,10 @@ const grupo = (await (await sp.request.get(`${B}/api/programas/${prog.id}`)).jso
 const og = grupo.ordenes.filter((o) => /cuchillos|reductor/.test(o.titulo));
 const cuchillos = og.find((k) => /cuchillos/.test(k.titulo)); const reductor = og.find((k) => /reductor/.test(k.titulo));
 const an2 = await sesion('tecnico1', 'Tecnico-2027');
-for (const [o, cand, caja] of [[cuchillos, 'C-21 tablero moldeador', 'Caja 1 · moldeador'], [reductor, 'C-31 tablero stacker', 'Caja 2 · stacker']]) {
+for (const [o, cand] of [[cuchillos, 'C-21 tablero moldeador'], [reductor, 'C-31 tablero stacker']]) {
   await an2.goto(`${B}/app/ordenes/${o.id}`);
   await an2.getByRole('button', { name: 'Terminé los bloqueos' }).click();
-  await an2.fill('#cand', cand); await an2.fill('#caja-dep', caja); await modal(an2).getByLabel(/llaves en la caja/).check(); await enviar(an2);
+  await an2.fill('#cand', cand); await modal(an2).getByLabel(/llaves en la caja/).check(); await enviar(an2);
   await an2.getByText(/se avisó a prevención y a los ejecutores/).waitFor();
 }
 await an2.context().close();
