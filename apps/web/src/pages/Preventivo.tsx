@@ -333,10 +333,10 @@ export function DetallePrograma() {
       <div className="tarjeta" style={{ padding: 0 }}>{p.ordenes.length ? <ListaOrdenes ordenes={p.ordenes} /> : <p className="vacio">Sin trabajos. Agregue las líneas de la carta Gantt.</p>}</div>
       {p.bloqueos.length > 0 && (
         <div className="tarjeta"><h2>Bloqueos LOTO de los trabajos</h2>
-          <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)', marginTop: 0 }}>Cada trabajo lleva su propio bloqueo y su propia caja departamental. En la orden de cada trabajo se ven los equipos a bloquear y allí cada ejecutor pone y retira su candado personal.</p>
+          <p style={{ fontSize: '0.85rem', color: 'var(--gris-3)', marginTop: 0 }}>Cada trabajo lleva su propio bloqueo. En la orden de cada trabajo se ven los equipos a bloquear y allí cada ejecutor pone y retira su candado personal.</p>
           <ul className="lista-limpia">{p.bloqueos.map((l) => (
             <li key={l.id} data-bloqueo={l.codigo}><b><Link to={l.orden_id ? `/app/ordenes/${l.orden_id}` : `/app/loto`}>{l.codigo}</Link></b> · {l.grupal ? `Bloqueo grupal (antiguo) de ${l.maquina}: cubre ${l.ordenes.join(', ')}` : `${l.ordenes[0] ?? ''} ${l.orden_titulo ?? ''} · ${l.maquina}`}
-              {' '}· caja departamental: {l.caja_departamental ?? <i>sin indicar aún</i>} · pedido por {l.pedido_por} · {fechaHora(l.iniciado_en)}{' '}
+              {l.caja_departamental ? ` · caja departamental: ${l.caja_departamental}` : ''} · pedido por {l.pedido_por} · {fechaHora(l.iniciado_en)}{' '}
               <span className={`estado ${l.retiro_declarado_en ? 'gris' : l.firmado_en ? 'verde' : 'amarillo'}`}>{l.retiro_declarado_en ? 'Cerrado' : l.firmado_en ? 'Firmado: trabajo en ejecución' : l.terminado_en ? 'Esperando candados y firma' : 'Técnicos de turno bloqueando'}</span></li>
           ))}</ul>
         </div>
@@ -377,7 +377,7 @@ function DialogoBloqueosPorTrabajo({ programaId, ordenes, alCerrar }: { programa
     <Modal titulo="Pedir bloqueos por trabajo" alCerrar={alCerrar}>
       {hecho ? <><div className="alerta ok">{hecho}</div><button className="btn" onClick={alCerrar}>Cerrar</button></> : (
         <form onSubmit={(x) => { x.preventDefault(); m.mutate(); }}>
-          <p style={{ fontSize: '0.9rem' }}>Cada trabajo elegido lleva <b>su propio bloqueo y su propia caja departamental</b>, porque no siempre se trabaja en la misma zona de la máquina. Se bloquea lo que indica el procedimiento de cada trabajo; si no tiene procedimiento con equipos, el técnico de turno decide qué bloquear. Cada ejecutor pone su candado en la caja de su trabajo, el supervisor el suyo y prevención firma cada permiso.</p>
+          <p style={{ fontSize: '0.9rem' }}>Cada trabajo elegido lleva <b>su propio bloqueo</b>, porque no siempre se trabaja en la misma zona de la máquina. Se bloquea lo que indica el procedimiento de cada trabajo; si no tiene procedimiento con equipos, el técnico de turno decide qué bloquear. Cada ejecutor pone su candado en la caja de su trabajo, el supervisor el suyo y prevención firma cada permiso.</p>
           <MensajeError error={m.error} />
           <div className="acciones" style={{ marginBottom: 6 }}>
             <button type="button" className="btn secundario chico" onClick={() => setSel(ordenes.map((o) => o.id))}>Marcar todos</button>

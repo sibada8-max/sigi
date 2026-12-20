@@ -162,8 +162,6 @@ describe('Bloqueo pedido por la contratista al técnico de turno', () => {
     expect((await ele.c.post(`/api/ordenes/${oid}/loto/iniciar`, {})).statusCode).toBe(201);
     expect((await ele.c.get(`/api/ordenes/${oid}`)).json().bloqueo_pedido.puede_registrar).toBe(true);
     const url = `/api/ordenes/${oid}/loto/candados-bloqueo`;
-    // v0.17.0: cada trabajo usa su propia caja departamental y el técnico la indica.
-    expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba B-1', candado: '7' }], confirmado: true })).json().error.campos.caja_departamental).toBeTruthy();
     expect((await ele.c.post(url, { caja_departamental: 'Caja 2', confirmado: true })).statusCode).toBe(400);
     expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba de pasta B-1', candado: '' }], caja_departamental: 'Caja 2', confirmado: true })).statusCode).toBe(400);
     expect((await ele.c.post(url, { equipos: [{ equipo: 'Bomba B-1', candado: '7' }, { equipo: 'Agitador', candado: '7' }], caja_departamental: 'Caja 2', confirmado: true })).json().error.mensaje).toMatch(/repetido/);

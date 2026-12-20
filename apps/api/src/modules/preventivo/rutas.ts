@@ -135,14 +135,12 @@ async function iniciarBloqueoOrden(trx: Trx, u: UsuarioSesion, o: Orden, op: { o
   return { ...p, orden_codigo: o.codigo, prevencionistas: prev, prevencionistas_notificados: prev.length, tecnicos_turno_notificados: turno.length };
 }
 
-/** Caja departamental del trabajo (v0.17.0): obligatoria en órdenes, porque cada trabajo de la carta Gantt usa la suya. */
-function cajaDepartamental(p: { caja_departamental: string | null; grupal: boolean }, indicada: string | undefined) {
-  const caja = indicada ?? p.caja_departamental ?? undefined;
-  if (!caja && !p.grupal) {
-    throw new ErrorSigi(400, 'VALIDACION', 'Indique la caja de bloqueo departamental de este trabajo (número o ubicación): cada trabajo usa la suya',
-      { campos: { caja_departamental: 'Indique la caja departamental' } });
-  }
-  return caja ?? null;
+/**
+ * Caja departamental del trabajo: opcional (v0.17.2). Luis: las cajas no tienen número y el técnico que bloquea no lo conoce,
+ * así que SIGI no la pide; se guarda solo si alguien la indica por la API.
+ */
+function cajaDepartamental(p: { caja_departamental: string | null }, indicada: string | undefined) {
+  return indicada ?? p.caja_departamental ?? null;
 }
 
 /** Valida que la matriz y el procedimiento asociados existan y tengan una versión publicada. */
