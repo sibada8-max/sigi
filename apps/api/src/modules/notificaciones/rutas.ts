@@ -6,7 +6,7 @@ import { exigirPermiso, exigirSesionActiva } from '../../core/acceso';
 import { enTransaccion } from '../../core/db';
 import { noEncontrado } from '../../core/errores';
 import { registrarEvento } from '../../core/eventos';
-import { publicarAviso, VIGENTE } from './servicio';
+import { LISTA, publicarAviso, VIGENTE } from './servicio';
 
 const idParam = z.object({ id: z.string().uuid() });
 
@@ -21,10 +21,12 @@ export const rutasNotificaciones: FastifyPluginAsync = async (app) => {
     let q = db.selectFrom('notificacion_destinatario as nd').innerJoin('notificacion as n', 'n.id', 'nd.notificacion_id')
       .leftJoin('politica_alerta as p', 'p.prioridad', 'n.prioridad')
       .select(['n.id', 'n.tipo', 'n.titulo', 'n.cuerpo', 'n.prioridad', 'n.solicitud_id', 'n.orden_id', 'n.permiso_trabajo_id', 'n.maquina_id', 'n.creada_en', 'n.requiere_reconocimiento',
-        'nd.motivo', 'nd.vista_en', 'nd.reconocida_en', 'nd.repeticiones', 'nd.push_enviado_en', 'p.repetir_seg', sql<boolean>`${VIGENTE}`.as('alerta_activa')])
+        'nd.motivo', 'nd.vista_en', 'nd.reconocida_en', 'nd.repeticiones', 'nd.push_enviado_en', 'p.repetir_seg', sql<boolean>`${VIGENTE}`.as('alerta_activa'), sql<boolean>`${LISTA}`.as('lista')])
       .where('nd.usuario_id', '=', u.id);
     if (f.solo_pendientes) q = q.where(VIGENTE);
-    const lista = await q.orderBy('n.creada_en', 'desc').limit(100).execute();
+    // Estilo WhatsApp: arriba lo que falta reconocer; luego lo reconocido en curso (✓) y al final lo listo (✓✓).
+    const lista = await q.orderBy(sql`CASE WHEN ${VIGENTE} OR (n.requiere_reconocimiento AND nd.reconocida_en IS NULL AND NOT ${LISTA}) THEN 0 WHEN NOT ${LISTA} THEN 1 ELSE 2 END`)
+      .orderBy('n.creada_en', 'desc').limit(100).execute();
     const noVistas = await db.selectFrom('notificacion_destinatario').select(sql<number>`count(*)::int`.as('n'))
       .where('usuario_id', '=', u.id).where('vista_en', 'is', null).executeTakeFirstOrThrow();
     return { hora_servidor: new Date().toISOString(), no_vistas: noVistas.n, notificaciones: lista };

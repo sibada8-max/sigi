@@ -109,6 +109,21 @@ describe('Alertas a técnicos (5.3 y 6.2)', () => {
     expect((await x.tec2.c.get('/api/notificaciones?solo_pendientes=true')).json().notificaciones).toHaveLength(0);
   });
 
+  it('estilo WhatsApp: lo que falta reconocer va arriba y lo reconocido queda abajo (✓), aunque sea más nuevo', async () => {
+    const x = await escenario();
+    const otra = (await admin.post('/api/admin/maquinas', { area_id: x.area.id, codigo: `TPM-${n}-B`, nombre: `TPM ${n} B` })).json();
+    const pendiente = await notificar(x);
+    const reconocida = await notificar(x, { maquina_id: otra.id });
+    expect((await x.tec.c.post(`/api/solicitudes/${reconocida}/reconocer`)).statusCode).toBe(200);
+    const lista = (await x.tec.c.get('/api/notificaciones')).json().notificaciones as { solicitud_id: string; reconocida_en: string | null; lista: boolean }[];
+    const iPend = lista.findIndex((z) => z.solicitud_id === pendiente);
+    const iRec = lista.findIndex((z) => z.solicitud_id === reconocida);
+    expect(iPend).toBeGreaterThanOrEqual(0);
+    expect(iRec).toBeGreaterThan(iPend);
+    expect(lista[iRec]!.reconocida_en).not.toBeNull();
+    expect(lista[iRec]!.lista).toBe(false); // reconocida, pero el trabajo sigue en curso: un solo visto
+  });
+
   it('rechazar con motivo detiene su alerta; derivar alerta a la otra especialidad', async () => {
     const x = await escenario();
     const id = await notificar(x);
@@ -168,6 +183,10 @@ describe('Intervención del técnico (6.3 a 6.5) y puesta en marcha', () => {
     const s = await estado(id);
     expect(s.estado).toBe('SOLICITUD_CERRADA');
     expect(s.cerrada_en).not.toBeNull();
+    // Estilo WhatsApp: con la solicitud cerrada, sus notificaciones quedan "listas" (✓✓).
+    const mias = (await x.tec.c.get('/api/notificaciones')).json().notificaciones.filter((z: { solicitud_id: string }) => z.solicitud_id === id);
+    expect(mias.length).toBeGreaterThan(0);
+    expect(mias.every((z: { lista: boolean }) => z.lista)).toBe(true);
 
     const detalle = (await x.tec.c.get(`/api/solicitudes/${id}`)).json();
     expect(detalle.tiempos.ESPERA).toBeGreaterThanOrEqual(0);

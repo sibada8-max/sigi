@@ -171,6 +171,27 @@ export const VIGENTE = sql<boolean>`(
       THEN EXISTS (SELECT 1 FROM orden_trabajo o WHERE o.id = n.orden_id AND o.estado = 'PROGRAMADA')
     ELSE true END)`;
 
+/**
+ * La notificación está "lista" (doble visto ✓✓, estilo WhatsApp) cuando ya no queda nada por hacer:
+ * el trabajo que la originó terminó. Un pedido de bloqueo queda listo cuando los bloqueos se terminaron;
+ * una falla, cuando la solicitud se cerró; una orden, cuando se ejecutó o se anuló; un permiso de trabajo, al cerrarse.
+ * Sin trabajo asociado, queda lista al reconocerla (o al verla, si es informativa).
+ */
+export const LISTA = sql<boolean>`(CASE
+    WHEN n.tipo = 'SOLICITUD_BLOQUEO'
+      THEN EXISTS (SELECT 1 FROM permiso_loto b WHERE (b.solicitud_id = n.solicitud_id OR b.orden_id = n.orden_id
+                     OR EXISTS (SELECT 1 FROM permiso_loto_orden po WHERE po.permiso_loto_id = b.id AND po.orden_id = n.orden_id))
+                   AND (b.terminado_en IS NOT NULL OR b.firmado_en IS NOT NULL OR b.retiro_declarado_en IS NOT NULL))
+        OR EXISTS (SELECT 1 FROM orden_trabajo o WHERE o.id = n.orden_id AND o.estado IN ('EJECUTADA', 'INCUMPLIDA', 'ANULADA'))
+        OR EXISTS (SELECT 1 FROM solicitud_mantenimiento s WHERE s.id = n.solicitud_id AND s.cerrada_en IS NOT NULL)
+    WHEN n.solicitud_id IS NOT NULL
+      THEN EXISTS (SELECT 1 FROM solicitud_mantenimiento s WHERE s.id = n.solicitud_id AND s.cerrada_en IS NOT NULL)
+    WHEN n.orden_id IS NOT NULL
+      THEN EXISTS (SELECT 1 FROM orden_trabajo o WHERE o.id = n.orden_id AND o.estado IN ('EJECUTADA', 'INCUMPLIDA', 'ANULADA'))
+    WHEN n.permiso_trabajo_id IS NOT NULL
+      THEN EXISTS (SELECT 1 FROM permiso_trabajo pt WHERE pt.id = n.permiso_trabajo_id AND pt.estado IN ('CERRADO', 'ANULADO', 'RECHAZADO'))
+    ELSE (nd.reconocida_en IS NOT NULL OR (NOT n.requiere_reconocimiento AND nd.vista_en IS NOT NULL)) END)`;
+
 export interface ResultadoAlertas { push: number; repeticiones: number; escaladas: number }
 
 let pushConfigurado: string | null = null;

@@ -2,6 +2,14 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.17.3] Notificaciones estilo WhatsApp · 2026-12-20
+
+Luis Sibada: en Notificaciones las reconocidas deben quedar al final, con un visto al lado y doble visto cuando estén listas, para no equivocarse.
+- Orden: arriba lo que falta reconocer (y toda alerta activa); luego lo reconocido cuyo trabajo sigue en curso; al final lo que ya está listo. Dentro de cada grupo, la más nueva primero. El orden lo da el servidor, así lo pendiente nunca queda fuera de las 100 que se muestran.
+- ✓ gris junto a la fecha: reconocida (o vista, si es informativa), el trabajo sigue en curso. ✓✓ azul: lista, ya no queda nada por hacer.
+- "Lista" (`LISTA` en `notificaciones/servicio.ts`): pedido de bloqueo, cuando los bloqueos se terminaron, se firmaron o se retiraron (o su orden/solicitud cerró); falla o solicitud, cuando la solicitud se cerró; orden, cuando quedó ejecutada, incumplida o anulada; permiso de trabajo, al cerrarse, anularse o rechazarse; sin trabajo asociado, al reconocerla.
+- Las filas atendidas se ven más tenues y sin botón "Atender". Sin migraciones.
+
 ## [0.17.2] La caja departamental ya no se pide · 2026-12-19
 
 Luis Sibada: el técnico que bloquea no conoce un número de caja y las cajas departamentales no tienen número. Se quita el campo obligatorio "Caja departamental de este trabajo" y su alerta de los diálogos "Registrar mis candados" y "Declarar bloqueos" de la orden, y la línea "caja departamental: sin indicar aún" de la carta Gantt. La columna `permiso_loto.caja_departamental` queda (sin migración): si un permiso antiguo la tiene, se sigue mostrando. Cada trabajo sigue con su propio bloqueo.
