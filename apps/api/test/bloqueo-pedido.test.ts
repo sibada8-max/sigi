@@ -176,6 +176,12 @@ describe('Bloqueo pedido por la contratista al técnico de turno', () => {
     const ptId = (await app.db.selectFrom('trabajo_contratista').select('permiso_trabajo_id').where('id', '=', r.id).executeTakeFirstOrThrow()).permiso_trabajo_id!;
     expect((await p.pedir('POST', '/api/portal/candados', { rut: resp.rut, candado: 'K-5' })).statusCode).toBe(200);
     expect((await prev.c.post(`/api/permisos-trabajo/${ptId}/autorizar`, { credencial: cred, revisado: true })).statusCode).toBe(200);
+    // Verificador LOTO (v0.17.3): II = los técnicos de turno que bloquearon, cada uno con sus equipos; IV = el personal contratista.
+    const v = (await prev.c.get(`/api/loto/${lp.id}/verificador`)).json();
+    expect(v.ejecutantes).toHaveLength(2);
+    expect(v.ejecutantes[0].candados).toEqual(['Motor bomba B-1 (TG-3/Q1): 7', 'Agitador (TG-3/Q2): 8']);
+    expect(v.ejecutantes[1].candados).toEqual(['Válvula de vapor V-3: 21']);
+    expect(v.trabajadores).toMatchObject([{ nombre: 'Juan Díaz', empresa: 'Bombas SpA', candado: 'K-5' }]);
     void cred;
   });
 });

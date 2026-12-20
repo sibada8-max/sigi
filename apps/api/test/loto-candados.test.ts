@@ -243,9 +243,23 @@ describe('LOTO por punto, candado personal y retiro excepcional (etapa 5, decisi
     expect(cajas.find((k) => k.orden_id === o('Revisión sensores puertas'))!.caja_departamental).toBe('Caja 2 · puertas');
     // Los candados de un trabajo no se mezclan con los del otro: cada caja tiene los suyos.
     const p1 = permisos.find((k) => k.orden_id === o('Lubricación estaciones'))!; const p2 = permisos.find((k) => k.orden_id === o('Revisión sensores puertas'))!;
-    expect((await x.tec2.c.post(`/api/loto/${p1.id}/candados`, { candado: 'CP-A' })).statusCode).toBe(201);
+    // v0.17.3 (Luis): para firmar basta el bloqueo del técnico de turno; los candados personales van después, en las argollas.
     expect((await x.sup.c.post(`/api/loto/${p1.id}/candado-supervisor`, { candado: 'SUP-1' })).statusCode).toBe(201);
     expect((await x.prev.c.post(`/api/ordenes/${o('Lubricación estaciones')}/loto/firmar`, { credencial: cred, bloqueos_revisados: true })).statusCode).toBe(200);
+    expect((await x.tec2.c.post(`/api/loto/${p1.id}/candados`, { candado: 'CP-A' })).statusCode).toBe(201);
+    // Verificador: II = técnico de turno que bloqueó (no quien pidió), IV = quienes ejecutan la tarea, V = supervisor y prevención.
+    const nombre = async (id: string) => { const q = await app.db.selectFrom('usuario').select(['nombres', 'apellidos']).where('id', '=', id).executeTakeFirstOrThrow(); return `${q.nombres} ${q.apellidos}`; };
+    const v = (await x.prev.c.get(`/api/loto/${p1.id}/verificador`)).json();
+    expect(v.ejecutantes.map((q: { nombre: string }) => q.nombre)).toEqual([await nombre(x.tec.id)]);
+    expect(v.ejecutantes[0].candados).toEqual(['C-1']);
+    expect(v.autorizacion.supervisor_trabajo.nombre).toBe(await nombre(x.sup.id));
+    expect(v.autorizacion.prevencion.nombre).toBe(await nombre(x.prev.id));
+    expect(v.trabajadores).toMatchObject([{ nombre: await nombre(x.tec2.id), candado: 'CP-A' }]);
+    // En el otro trabajo aún nadie pone su candado: igual aparece quien ejecuta y, como supervisor, quien pidió el bloqueo.
+    const v2 = (await x.prev.c.get(`/api/loto/${p2.id}/verificador`)).json();
+    expect(v2.trabajadores).toMatchObject([{ nombre: await nombre(x.tec2.id), candado: null }]);
+    expect(v2.autorizacion.supervisor_trabajo.nombre).toBe(await nombre(x.sup.id));
+    expect(v2.encabezado.supervisor).toBe(await nombre(x.sup.id));
     // Firmar un trabajo no inicia los demás.
     const est = await app.db.selectFrom('orden_trabajo').select(['id', 'estado']).where('programa_id', '=', pid).execute();
     expect(est.find((k) => k.id === o('Lubricación estaciones'))!.estado).toBe('EN_EJECUCION');

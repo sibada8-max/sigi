@@ -161,9 +161,9 @@ export function DetalleOrden() {
     : contratista && o.estado !== 'ESPERA_BLOQUEO' ? null : o.estado === 'PROGRAMADA' ? (o.requiere_loto ? 'esta orden interviene el equipo: comience los bloqueos LOTO; prevención debe revisar y firmar antes de iniciar.' : 'cuando comience, presione "Iniciar trabajo".')
     : o.estado === 'ESPERA_BLOQUEO' ? (!loto?.terminado_en
       ? (bp?.solo_bloqueo ? (bp.puede_registrar ? 'instale los candados en los equipos de su especialidad, verifique energía cero, deje las llaves en la caja y registre los números de candado.' : 'su parte está registrada; falta la otra especialidad o la revisión de prevención.')
-        : o.soy_tecnico_turno ? 'bloquee los puntos de su especialidad (eléctrico o mecánico de turno), deje las llaves en la caja y declare los bloqueos.' : 'los técnicos de turno están bloqueando la máquina. Cuando terminen, ponga su candado personal en la caja.')
+        : o.soy_tecnico_turno ? 'bloquee los puntos de su especialidad (eléctrico o mecánico de turno), deje las llaves en la caja y declare los bloqueos.' : 'los técnicos de turno están bloqueando la máquina. Cuando terminen y prevención firme, ponga su candado personal en las argollas de la caja.')
       : contratista ? 'el personal contratista registra su candado personal y el supervisor el suyo; luego prevención revisa los bloqueos en terreno, autoriza el permiso y firma.'
-      : 'cada ejecutor pone su candado personal en la caja y el supervisor el suyo; luego prevención revisa y firma.')
+      : 'prevención revisa en terreno el bloqueo del técnico de turno y firma (el supervisor pone su candado si la orden lo exige). Cada ejecutor pone su candado personal en las argollas de afuera de la caja antes de comenzar.')
     : o.estado === 'EN_EJECUCION' ? 'al terminar, presione "Trabajo finalizado" y confirme con su clave.' : null;
   return (
     <div>

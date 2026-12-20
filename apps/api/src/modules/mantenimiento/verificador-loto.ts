@@ -41,14 +41,16 @@ async function aviso(trx: Trx, p: Permiso) {
  * IV. trabajadores con su candado, V. autorización y VI. cierre.
  */
 export async function verificadorLoto(db: Db, p: Permiso) {
-  const [maquina, trabajo, puntos, candados, firmas, personas] = await Promise.all([
+  const ordenes = p.orden_id ? [p.orden_id] : p.solicitud_id ? [] : await ordenesPermiso(db, p);
+  const ordenesQ = ordenes.length ? ordenes : ['00000000-0000-0000-0000-000000000000'];
+  const [maquina, trabajo, puntos, candados, firmas, personas, porEspecialidad, terminoEvento, asignados] = await Promise.all([
     db.selectFrom('maquina as m').leftJoin('area as a', 'a.id', 'm.area_id').select(['m.codigo', 'm.nombre', 'a.nombre as area']).where('m.id', '=', p.maquina_id).executeTakeFirst(),
     p.solicitud_id
       ? db.selectFrom('solicitud_mantenimiento as s').innerJoin('usuario as x', 'x.id', 's.creada_por')
         .select(['s.codigo', 's.descripcion', sql<string>`x.nombres || ' ' || x.apellidos`.as('solicitante')]).where('s.id', '=', p.solicitud_id).executeTakeFirst()
       : db.selectFrom('orden_trabajo as o').leftJoin('usuario as x', 'x.id', 'o.creada_por')
         .select(['o.codigo', 'o.titulo as descripcion', sql<string | null>`x.nombres || ' ' || x.apellidos`.as('solicitante')])
-        .where('o.id', 'in', p.orden_id ? [p.orden_id] : (await ordenesPermiso(db, p)).concat('00000000-0000-0000-0000-000000000000')).orderBy('o.codigo').execute(),
+        .where('o.id', 'in', ordenesQ).orderBy('o.codigo').execute(),
     db.selectFrom('loto_punto_bloqueo as b').innerJoin('punto_aislamiento as pa', 'pa.id', 'b.punto_id').innerJoin('usuario as x', 'x.id', 'b.registrado_por')
       .leftJoin('puesto_trabajo as pt', 'pt.id', 'x.puesto_trabajo_id').leftJoin('especialidad as e', 'e.id', 'x.especialidad_id')
       .select(['pa.codigo', 'pa.tipo_energia', 'pa.dispositivo', 'pa.ubicacion', 'b.candado', 'b.registrado_en', 'b.registrado_por',
@@ -56,23 +58,75 @@ export async function verificadorLoto(db: Db, p: Permiso) {
       .where('b.permiso_loto_id', '=', p.id).orderBy('pa.orden').orderBy('pa.codigo').execute(),
     db.selectFrom('loto_candado_personal as c').leftJoin('usuario as x', 'x.id', 'c.usuario_id')
       .leftJoin('trabajador_contratista as w', 'w.id', 'c.trabajador_contratista_id').leftJoin('empresa_contratista as ec', 'ec.id', 'w.empresa_id')
-      .select(['c.candado', 'c.tipo', 'c.colocado_en', 'c.retirado_en', 'c.retiro_modo',
+      .select(['c.candado', 'c.tipo', 'c.colocado_en', 'c.retirado_en', 'c.retiro_modo', 'c.usuario_id', 'c.trabajador_contratista_id',
         sql<string>`coalesce(x.nombres || ' ' || x.apellidos, w.nombres || ' ' || w.apellidos)`.as('nombre'), 'ec.razon_social as empresa'])
       .where('c.permiso_loto_id', '=', p.id).orderBy('c.colocado_en').execute(),
     db.selectFrom('loto_firma as f').innerJoin('usuario as x', 'x.id', 'f.usuario_id')
       .select(['f.rol', 'f.usuario_id', 'f.firmado_en', 'f.observaciones', sql<string>`x.nombres || ' ' || x.apellidos`.as('nombre')])
       .where('f.permiso_loto_id', '=', p.id).execute(),
     db.selectFrom('usuario').select(['id', sql<string>`nombres || ' ' || apellidos`.as('nombre')])
-      .where('id', 'in', [p.iniciado_por, p.firmado_por, p.cierre_por, p.revisado_por].filter((x): x is string => !!x)).execute(),
+      .where('id', 'in', [p.iniciado_por, p.firmado_por, p.cierre_por, p.revisado_por, p.en_camino_por].filter((x): x is string => !!x)).execute(),
+    // Técnicos de turno que registraron sus candados por especialidad (bloqueo pedido, v0.16.0).
+    db.selectFrom('loto_bloqueo_especialidad as b').innerJoin('usuario as x', 'x.id', 'b.usuario_id')
+      .leftJoin('puesto_trabajo as pt', 'pt.id', 'x.puesto_trabajo_id').leftJoin('especialidad as e', 'e.id', 'x.especialidad_id')
+      .select(['b.usuario_id', 'b.candados', 'b.equipos', sql<string>`x.nombres || ' ' || x.apellidos`.as('nombre'), sql<string | null>`coalesce(pt.nombre, e.nombre)`.as('cargo')])
+      .where('b.permiso_loto_id', '=', p.id).orderBy('b.registrado_en').execute(),
+    // Quien declaró los bloqueos terminados (el técnico de turno que bloqueó).
+    db.selectFrom('evento as ev').innerJoin('usuario as x', 'x.id', 'ev.usuario_id')
+      .leftJoin('puesto_trabajo as pt', 'pt.id', 'x.puesto_trabajo_id').leftJoin('especialidad as e', 'e.id', 'x.especialidad_id')
+      .select(['ev.usuario_id', sql<string>`x.nombres || ' ' || x.apellidos`.as('nombre'), sql<string | null>`coalesce(pt.nombre, e.nombre)`.as('cargo')])
+      .where('ev.entidad', '=', 'permiso_loto').where('ev.entidad_id', '=', p.id).where('ev.tipo', '=', 'LOTO_BLOQUEOS_TERMINADOS')
+      .orderBy('ev.ocurrido_en', 'desc').executeTakeFirst(),
+    // IV. Quienes ejecutan la tarea: responsable y ejecutores de la orden, y el personal contratista del trabajo.
+    Promise.all([
+      db.selectFrom('orden_trabajo as o').innerJoin('usuario as x', 'x.id', 'o.responsable_id')
+        .select(['x.id', sql<string>`x.nombres || ' ' || x.apellidos`.as('nombre')]).where('o.id', 'in', ordenesQ).where('o.tipo', '!=', 'CONTRATISTA').execute(),
+      db.selectFrom('orden_ejecutor as oe').innerJoin('usuario as x', 'x.id', 'oe.usuario_id')
+        .select(['x.id', sql<string>`x.nombres || ' ' || x.apellidos`.as('nombre')]).where('oe.orden_id', 'in', ordenesQ).execute(),
+      db.selectFrom('trabajo_contratista as t').innerJoin('trabajo_contratista_trabajador as tw', 'tw.trabajo_id', 't.id')
+        .innerJoin('trabajador_contratista as w', 'w.id', 'tw.trabajador_id').innerJoin('empresa_contratista as ec', 'ec.id', 'w.empresa_id')
+        .select(['w.id', sql<string>`w.nombres || ' ' || w.apellidos`.as('nombre'), 'ec.razon_social as empresa']).where('t.orden_id', 'in', ordenesQ).where('t.estado', '!=', 'ANULADO').execute(),
+    ]).then(([resp, ejec, ctr]) => {
+      const vistos = new Set<string>();
+      const planta = [...resp, ...ejec].filter((x) => !vistos.has(x.id) && !!vistos.add(x.id))
+        .map((x) => ({ usuario_id: x.id as string | null, trabajador_contratista_id: null as string | null, nombre: x.nombre, empresa: null as string | null }));
+      return [...planta, ...ctr.map((x) => ({ usuario_id: null as string | null, trabajador_contratista_id: x.id as string | null, nombre: x.nombre, empresa: x.empresa as string | null }))];
+    }),
   ]);
   const persona = (id: string | null) => (id ? personas.find((x) => x.id === id)?.nombre ?? null : null);
   const trabajos = Array.isArray(trabajo) ? trabajo : trabajo ? [trabajo] : [];
-  // II. Ejecutantes: una fila por persona con sus candados (el papel trae 3 columnas; aquí van todos).
+  // II. Ejecutantes de los bloqueos: los técnicos de turno que bloquearon, con sus candados (no quien pidió el bloqueo).
+  // Luis Sibada (2026-12-19): va el técnico de turno que ejecutó el bloqueo, no el supervisor.
   const ejecutantes = new Map<string, { nombre: string; cargo: string | null; candados: string[] }>();
-  for (const x of puntos) {
-    const e = ejecutantes.get(x.registrado_por) ?? { nombre: x.ejecutante, cargo: x.cargo, candados: [] };
-    e.candados.push(x.candado); ejecutantes.set(x.registrado_por, e);
+  const agregar = (id: string, nombre: string, cargo: string | null, cand: string[]) => {
+    const e = ejecutantes.get(id) ?? { nombre, cargo, candados: [] };
+    for (const c of cand) if (c && !e.candados.includes(c)) e.candados.push(c);
+    ejecutantes.set(id, e);
+  };
+  for (const x of puntos) agregar(x.registrado_por, x.ejecutante, x.cargo, [`${x.codigo}: ${x.candado}`]);
+  for (const x of porEspecialidad) {
+    agregar(x.usuario_id, x.nombre, x.cargo, x.equipos.length ? x.equipos.map((q) => `${q.equipo}: ${q.candado}`) : [x.candados]);
   }
+  if (!ejecutantes.size && terminoEvento) agregar(terminoEvento.usuario_id!, terminoEvento.nombre, terminoEvento.cargo, p.candados ? [p.candados] : []);
+  if (!ejecutantes.size && p.solicitud_id && p.terminado_en) {
+    // Fallas antiguas sin evento: el técnico de turno que atendió es quien comenzó los bloqueos.
+    agregar(p.iniciado_por, persona(p.iniciado_por) ?? '', null, p.candados ? [p.candados] : []);
+  }
+  // IV. Trabajadores que ejecutan la tarea, con su candado personal en las argollas de la caja (si ya lo pusieron).
+  const personales = candados.filter((c) => c.tipo === 'PERSONAL');
+  const usados = new Set<(typeof personales)[number]>();
+  const trabajadores = asignados.map((a) => {
+    const c = personales.filter((k) => (a.usuario_id && k.usuario_id === a.usuario_id) || (a.trabajador_contratista_id && k.trabajador_contratista_id === a.trabajador_contratista_id));
+    c.forEach((k) => usados.add(k));
+    const k = c.find((x) => !x.retirado_en) ?? c[c.length - 1];
+    return { nombre: a.nombre, empresa: a.empresa, candado: k?.candado ?? null, colocado_en: k?.colocado_en ?? null, retirado_en: k?.retirado_en ?? null, retiro_modo: k?.retiro_modo ?? null };
+  });
+  for (const k of personales) {
+    if (!usados.has(k)) trabajadores.push({ nombre: k.nombre, empresa: k.empresa, candado: k.candado, colocado_en: k.colocado_en, retirado_en: k.retirado_en, retiro_modo: k.retiro_modo });
+  }
+  // V. Supervisor: el de su candado o firma; si no, el supervisor que pidió el bloqueo del trabajo desde la carta o la orden.
+  const pidio = p.orden_id || p.grupal ? persona(p.iniciado_por) : null;
+  const pidioEsTecnico = ejecutantes.has(p.iniciado_por);
   const energias = new Map<string, string[]>();
   for (const x of puntos) energias.set(x.tipo_energia, [...(energias.get(x.tipo_energia) ?? []), x.codigo]);
   const supCandado = candados.find((c) => c.tipo === 'SUPERVISOR');
@@ -81,7 +135,7 @@ export async function verificadorLoto(db: Db, p: Permiso) {
     id: p.id, codigo: p.codigo, version: 'V 0.2',
     encabezado: {
       equipo: maquina ? `${maquina.codigo} · ${maquina.nombre}` : null, fecha: p.iniciado_en, area_solicitante: p.area_solicitante ?? maquina?.area ?? null,
-      empresa: p.empresa, supervisor: supCandado?.nombre ?? firma('SUPERVISOR_TRABAJO')?.nombre ?? null,
+      empresa: p.empresa, supervisor: supCandado?.nombre ?? firma('SUPERVISOR_TRABAJO')?.nombre ?? (pidioEsTecnico ? null : pidio),
       trabajo: trabajos.map((t) => `${t.codigo}: ${t.descripcion ?? ''}`).join(' · ') || null, grupal: p.grupal,
     },
     energias: [...energias.entries()].map(([tipo, tags]) => ({ tipo, tags })),
@@ -92,12 +146,13 @@ export async function verificadorLoto(db: Db, p: Permiso) {
       const r = p.metodologia?.find((x) => x.n === i + 1);
       return { n: i + 1, pregunta, respuesta: r?.respuesta ?? null, observacion: r?.observacion ?? null };
     }),
-    trabajadores: candados.filter((c) => c.tipo === 'PERSONAL'),
+    trabajadores,
     autorizacion: {
-      supervisor_trabajo: { firma: firma('SUPERVISOR_TRABAJO'), candado: supCandado ? { nombre: supCandado.nombre, candado: supCandado.candado, colocado_en: supCandado.colocado_en } : null },
+      supervisor_trabajo: { firma: firma('SUPERVISOR_TRABAJO'), nombre: supCandado?.nombre ?? firma('SUPERVISOR_TRABAJO')?.nombre ?? (pidioEsTecnico ? null : pidio), candado: supCandado ? { nombre: supCandado.nombre, candado: supCandado.candado, colocado_en: supCandado.colocado_en } : null },
       solicitante_servicio: { firma: firma('SOLICITANTE_SERVICIO'), solicitante: trabajos[0]?.solicitante ?? null },
       prevencion: p.firmado_en ? { nombre: persona(p.firmado_por), firmado_en: p.firmado_en, modo: p.modo, observaciones: p.observaciones_prevencion,
         revisado_por: persona(p.revisado_por), revision_resultado: p.revision_resultado } : null,
+      prevencion_en_camino: !p.firmado_en ? persona(p.en_camino_por) : null,
       bloqueos_por: persona(p.iniciado_por),
     },
     cierre: {

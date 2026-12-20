@@ -94,7 +94,7 @@ async function avisarBloqueosTerminados(trx: Trx, u: UsuarioSesion, o: Orden, p:
     for (const x of await ejecutoresOrden(trx, oc)) if (x.usuarioId !== u.id) ejec.set(x.usuarioId, x);
   }
   await crearNotificacion(trx, { tipo: 'BLOQUEOS_TERMINADOS', ordenId: o.id, maquinaId: o.maquina_id, prioridad: 'ALTA', titulo: `Ponga su candado personal · ${p.codigo}`,
-    cuerpo: `${nombre(u)} terminó los bloqueos de "${o.titulo}"; las llaves están en ${caja}. Ponga su candado personal en las argollas de esa caja antes de la firma de prevención.`,
+    cuerpo: `${nombre(u)} terminó los bloqueos de "${o.titulo}"; las llaves están en ${caja}. Ponga su candado personal en las argollas de afuera de esa caja antes de comenzar el trabajo.`,
     destinatarios: [...ejec.values()] });
 }
 
@@ -729,7 +729,7 @@ export const rutasPreventivo: FastifyPluginAsync = async (app) => {
         ...datosVerificador({ metodologia: [1, 2, 3, 4, 5, 6].map((n) => ({ n, respuesta: 'SI' as const, observacion: obs })), area_solicitante: null,
           empresa: o.tipo === 'CONTRATISTA' ? 'EECC' : null }, p) }).where('id', '=', p.id).execute();
       await registrarEvento(trx, { tipo: 'LOTO_BLOQUEOS_TERMINADOS', usuarioId: u.id, entidad: 'permiso_loto', entidadId: p.id, maquinaId: o.maquina_id,
-        observaciones: `Candados: ${todos}. Llaves en caja de bloqueo departamental ${caja}.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id, ordenes: await ordenesPermiso(trx, p) }, ip: req.ip });
+        observaciones: `Candados: ${todos}. Llaves en caja de bloqueo departamental${caja ? ` ${caja}` : ''}.${advertencia ? ` ${advertencia}` : ''}`, datos: { orden: id, ordenes: await ordenesPermiso(trx, p) }, ip: req.ip });
       await avisarBloqueosTerminados(trx, u, o, { ...p, caja_departamental: caja }, todos, advertencia);
       await avisarCajaLista(trx, p.id, u.id);
       return { terminado: true, pendientes: [], advertencia };
