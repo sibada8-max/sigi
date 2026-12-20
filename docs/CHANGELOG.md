@@ -2,6 +2,14 @@
 
 Formato: una entrada por entrega, la más reciente arriba. Cada etapa tiene además su informe en `docs/etapas/`.
 
+## [0.17.1] Partes de la Nave 1 y de preparación de pasta · 2026-12-19
+
+Luis Sibada envió el flow-sheet de la Nave 1 (líneas Keyes y Hartmann, planta pulpa). SIGI reconoce sus equipos al decidir qué parte de la máquina interviene un trabajo sin procedimiento:
+- Preparación de pasta: pulper, pera de vaciado, cajas de nivel y de mezcla, turbo refinador, turbo separador.
+- Vacío y agua: separador de agua de la bomba de vacío, agua blanca, agua clarificada, clarificador.
+- Numeración de Hartmann 2 y Hartmann 3 (indicada por Luis): un motor, bomba o válvula de 4 cifras que empieza en 1 es de H2 y en 2 es de H3 (motor 1204 → Hartmann 2, 2204 → Hartmann 3). El importador de la carta Gantt usa ese número para asignar la máquina cuando la tarea no dice H2 ni H3 ("el número del motor lo dice"), solo si la carta es de esas máquinas. En la ficha de seguridad, SIGI avisa si un punto de Hartmann 2 nombra un equipo 2xxx o uno de Hartmann 3 nombra un 1xxx.
+- Según la presentación de preparación de pasta (Keyes I, Hartmann, Keyes II), prevención puede dividir la pasta en dos partes: **Disgregación** (pulper, pera de vaciado, bombas P-01 y B-01) y **Depuración** (HDC, Belcor, zaranda, despastillador, turbo separador, clasificador horizontal CH3, diábolo finer, cubas, agitadores y el fibersorter de Hartmann 1 con sus junk traps). Se agregan a las partes sugeridas.
+
 ## [0.17.0] Un bloqueo LOTO y una caja departamental por cada trabajo de la carta Gantt · 2026-12-19
 
 Pedido de Luis Sibada (2026-12-19): cada trabajo de la carta Gantt debe llevar su bloqueo según su procedimiento o, si no hay procedimiento, lo que decida el técnico. Los trabajos de una detención no siempre son en la misma zona de la máquina, así que se necesitan varias cajas departamentales.
